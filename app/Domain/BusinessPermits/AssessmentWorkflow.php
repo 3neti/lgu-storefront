@@ -104,6 +104,17 @@ class AssessmentWorkflow
         });
     }
 
+    public function assertApprovedSnapshot(object $assessment): void
+    {
+        if ($assessment->status !== 'approved' || ! $assessment->approved_by || ! $assessment->approved_hash
+            || ! $assessment->verified_by || ! $assessment->verified_hash
+            || ! hash_equals($assessment->approved_hash, $assessment->snapshot_hash ?? '')
+            || ! hash_equals($assessment->verified_hash, $assessment->snapshot_hash ?? '')) {
+            throw ValidationException::withMessages(['payment' => 'Payment requires an approved, verified assessment.']);
+        }
+        $this->checkSnapshot($assessment);
+    }
+
     private function lockForDecision(int $assessmentId, string $status): object
     {
         $assessment = DB::table('business_permit_assessments')->where('id', $assessmentId)->lockForUpdate()->first();

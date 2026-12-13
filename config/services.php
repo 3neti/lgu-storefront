@@ -49,6 +49,14 @@ return [
         ],
     ],
 
+    'x_change_qr' => [
+        'enabled' => env('XCHANGE_QR_ENABLED', false),
+        'base_url' => env('XCHANGE_QR_BASE_URL'),
+        'client_id' => env('XCHANGE_QR_CLIENT_ID'),
+        'client_secret' => env('XCHANGE_QR_CLIENT_SECRET'),
+        'settlement_rail' => env('XCHANGE_QR_SETTLEMENT_RAIL', 'INSTAPAY'),
+    ],
+
     'facebook' => [
         'client_id' => env('FACEBOOK_CLIENT_ID'),
         'client_secret' => env('FACEBOOK_CLIENT_SECRET'),

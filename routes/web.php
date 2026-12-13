@@ -2,6 +2,7 @@
 
 use App\Http\Controllers\BusinessPermitApplicationController;
 use App\Http\Controllers\Domain\BusinessPermits\AssessmentController;
+use App\Http\Controllers\Domain\BusinessPermits\PaymentController;
 use App\Http\Controllers\Domain\BusinessPermits\StaffReviewController;
 use App\Http\Controllers\Domain\BusinessPermits\SubmitApplicationController;
 use App\Http\Middleware\RememberPermitApplicationDestination;
@@ -16,6 +17,9 @@ Route::middleware([AuthenticateCustomer::class, NoCacheMiddleware::class])->grou
     Route::get('/business-permits/{businessPermit}/edit', [BusinessPermitApplicationController::class, 'edit'])->name('business-permits.edit');
     Route::put('/business-permits/{businessPermit}', [BusinessPermitApplicationController::class, 'update'])->name('business-permits.update');
     Route::post('/business-permits/{businessPermit}/submit', SubmitApplicationController::class)->name('business-permits.submit');
+    Route::get('/permit-payments/{payment}', [PaymentController::class, 'show'])->name('business-permits.payment.show');
+    Route::post('/permit-payments/{payment}/initiate', [PaymentController::class, 'initiate'])->middleware('throttle:10,1')->name('business-permits.payment.initiate');
+    Route::post('/permit-payments/{payment}/check', [PaymentController::class, 'check'])->middleware('throttle:30,1')->name('business-permits.payment.check');
 });
 
 Route::prefix(config('app.admin_url'))->middleware(['admin', NoCacheMiddleware::class])->group(function () {
@@ -34,3 +38,5 @@ Route::prefix(config('app.admin_url'))->middleware(['admin', NoCacheMiddleware::
     Route::post('/permit-assessments/{assessment}/verify', [AssessmentController::class, 'verify'])->name('admin.permit-assessments.verify');
     Route::post('/permit-assessments/{assessment}/approve', [AssessmentController::class, 'approve'])->name('admin.permit-assessments.approve');
 });
+
+Route::prefix(config('app.admin_url'))->middleware(['admin', NoCacheMiddleware::class])->post('/permit-assessments/{assessment}/payment', [PaymentController::class, 'prepare'])->name('admin.permit-payments.prepare');

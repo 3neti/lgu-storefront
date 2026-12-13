@@ -1,0 +1,58 @@
+<?php
+
+namespace App\Http\Controllers\Domain\BusinessPermits;
+
+use App\Domain\BusinessPermits\PaymentWorkflow;
+use App\Domain\BusinessPermits\XChangePartnerClient;
+use App\Http\Controllers\Controller;
+use Illuminate\Http\Client\ConnectionException;
+use Illuminate\Http\Client\RequestException;
+use Illuminate\Http\RedirectResponse;
+use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\Crypt;
+use Illuminate\View\View;
+use RuntimeException;
+
+class PaymentController extends Controller
+{
+    public function prepare(int $assessment, PaymentWorkflow $workflow): RedirectResponse
+    {
+        $workflow->prepare($assessment, auth()->guard('admin')->id());
+
+        return redirect()->route('admin.permit-assessments.show', $assessment)->with('status', 'Payment request prepared for the approved assessment.');
+    }
+
+    public function show(int $payment, PaymentWorkflow $workflow, XChangePartnerClient $client): View
+    {
+        $record = $workflow->ownedPayment($payment, auth()->guard('customer')->id());
+        $workflow->validateCurrent($record);
+        $qr = $record->status === 'awaiting_payment' && $record->qr_image && $record->qr_expires_at && now()->lt(Carbon::parse($record->qr_expires_at, 'UTC'))
+            ? Crypt::decryptString($record->qr_image) : null;
+
+        return view('business-permits.payment', ['payment' => $record, 'qr' => $qr, 'enabled' => $client->enabled()]);
+    }
+
+    public function initiate(int $payment, PaymentWorkflow $workflow): RedirectResponse
+    {
+        $workflow->ownedPayment($payment, auth()->guard('customer')->id());
+        try {
+            $workflow->initiate($payment, auth()->guard('customer')->id());
+        } catch (ConnectionException|RequestException|RuntimeException $exception) {
+            return back()->withErrors(['payment' => 'Payment instructions are unavailable. The same request can be retried; do not pay twice.']);
+        }
+
+        return redirect()->route('business-permits.payment.show', $payment)->with('status', 'Payment instructions are ready.');
+    }
+
+    public function check(int $payment, PaymentWorkflow $workflow): RedirectResponse
+    {
+        $workflow->ownedPayment($payment, auth()->guard('customer')->id());
+        try {
+            $workflow->check($payment, auth()->guard('customer')->id());
+        } catch (ConnectionException|RequestException|RuntimeException $exception) {
+            return back()->withErrors(['payment' => 'Payment status could not be checked. Do not pay again while confirmation is pending.']);
+        }
+
+        return redirect()->route('business-permits.payment.show', $payment)->with('status', 'Payment status checked.');
+    }
+}

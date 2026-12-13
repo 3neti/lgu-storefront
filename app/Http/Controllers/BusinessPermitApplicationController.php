@@ -53,7 +53,9 @@ class BusinessPermitApplicationController extends Controller
 
         $correction = DB::table('business_permit_application_events')->where('application_id', $businessPermit->id)->where('to_status', 'changes_requested')->latest('id')->value('note');
 
-        return view('business-permits.form', ['application' => $businessPermit, 'product' => null, 'correction' => $correction]);
+        $paymentId = DB::table('business_permit_payment_requests as payments')->join('business_permit_assessments as assessments', 'assessments.id', '=', 'payments.assessment_id')->where('assessments.application_id', $businessPermit->id)->value('payments.id');
+
+        return view('business-permits.form', ['application' => $businessPermit, 'product' => null, 'correction' => $correction, 'paymentId' => $paymentId]);
     }
 
     public function update(SaveBusinessPermitApplicationRequest $request, BusinessPermitApplication $businessPermit, ApplicationWorkflow $workflow): RedirectResponse

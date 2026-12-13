@@ -1,0 +1,161 @@
+<?php
+
+namespace App\Domain\BusinessPermits;
+
+use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\Crypt;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Str;
+use Illuminate\Validation\ValidationException;
+use UnexpectedValueException;
+
+class PaymentWorkflow
+{
+    public function __construct(private AssessmentWorkflow $assessments, private XChangePartnerClient $client) {}
+
+    public function prepare(int $assessmentId, int $staffId): int
+    {
+        return DB::transaction(function () use ($assessmentId, $staffId) {
+            $assessment = DB::table('business_permit_assessments')->where('id', $assessmentId)->lockForUpdate()->first();
+            abort_unless($assessment, 404);
+            $this->assessments->assertApprovedSnapshot($assessment);
+            if ($assessment->currency !== 'PHP' || ! preg_match('/\A([0-9]+)\.([0-9]{2})\z/', $assessment->submitted_total, $parts)) {
+                throw ValidationException::withMessages(['payment' => 'The approved amount is invalid.']);
+            }
+            $amount = (int) $parts[1] * 100 + (int) $parts[2];
+            if ($amount <= 0) {
+                throw ValidationException::withMessages(['payment' => 'The approved amount must be positive.']);
+            }
+            $existing = DB::table('business_permit_payment_requests')->where('assessment_id', $assessmentId)->first();
+            if ($existing) {
+                $this->ensureMatches($existing, $assessment);
+
+                return $existing->id;
+            }
+
+            $id = DB::table('business_permit_payment_requests')->insertGetId([
+                'assessment_id' => $assessmentId, 'assessment_hash' => $assessment->approved_hash, 'amount_minor' => $amount, 'currency' => 'PHP', 'status' => 'ready',
+                'external_reference' => 'lgu-'.Str::lower((string) Str::ulid()), 'issue_key' => (string) Str::uuid(), 'attempt_key' => (string) Str::uuid(),
+                'binding_secret' => Crypt::encryptString((string) random_int(100000, 999999)), 'prepared_by' => $staffId, 'created_at' => now(), 'updated_at' => now(),
+            ]);
+            $this->record($id, 'prepared', 'admin', $staffId);
+
+            return $id;
+        });
+    }
+
+    public function initiate(int $paymentId, int $customerId): void
+    {
+        Cache::lock('permit-payment:'.$paymentId, 120)->block(5, function () use ($paymentId, $customerId) {
+            $payment = $this->ownedPayment($paymentId, $customerId);
+            $this->validateCurrent($payment);
+            if ($payment->status !== 'ready') {
+                throw ValidationException::withMessages(['payment' => 'A payment attempt already exists or requires review. Do not pay again.']);
+            }
+            if (! $this->client->enabled()) {
+                throw ValidationException::withMessages(['payment' => 'QR Ph payment is not configured.']);
+            }
+            try {
+                $code = $payment->pay_code ? Crypt::decryptString($payment->pay_code) : $this->client->issue($payment, Crypt::decryptString($payment->binding_secret));
+                if (! $payment->pay_code) {
+                    DB::table('business_permit_payment_requests')->where('id', $paymentId)->where('status', 'ready')->update(['pay_code' => Crypt::encryptString($code), 'updated_at' => now()]);
+                }
+                $attempt = $this->client->attempt($payment, $code);
+            } catch (UnexpectedValueException) {
+                $this->markForReview($paymentId, $customerId);
+                throw ValidationException::withMessages(['payment' => 'Payment instructions require review. Do not pay again.']);
+            }
+            $payment = $this->ownedPayment($paymentId, $customerId);
+            $this->validateCurrent($payment);
+            DB::transaction(function () use ($paymentId, $customerId, $attempt) {
+                DB::table('business_permit_payment_requests')->where('id', $paymentId)->where('status', 'ready')->update([
+                    'status' => 'awaiting_payment', 'attempt_reference' => $attempt['reference'], 'qr_image' => Crypt::encryptString($attempt['image']),
+                    'qr_expires_at' => Carbon::parse($attempt['expires_at'])->utc(), 'updated_at' => now(),
+                ]);
+                $this->record($paymentId, 'qr_created', 'customer', $customerId);
+            });
+        });
+    }
+
+    public function check(int $paymentId, int $customerId): void
+    {
+        Cache::lock('permit-payment:'.$paymentId, 120)->block(5, function () use ($paymentId, $customerId) {
+            $payment = $this->ownedPayment($paymentId, $customerId);
+            $this->validateCurrent($payment);
+            if ($payment->status !== 'awaiting_payment' || ! $payment->pay_code) {
+                throw ValidationException::withMessages(['payment' => 'Payment status is not available.']);
+            }
+            try {
+                $collection = $this->client->inquiry($payment, Crypt::decryptString($payment->pay_code));
+            } catch (UnexpectedValueException) {
+                $this->markForReview($paymentId, $customerId);
+                throw ValidationException::withMessages(['payment' => 'Payment status requires review. Do not pay again.']);
+            }
+            $target = $collection['target_amount_minor'];
+            $received = $collection['collected_total_minor'];
+            $full = $collection['is_fully_collected'];
+            if ($target !== (int) $payment->amount_minor || $received < 0 || $received > $target || ($full && $received !== $target) || (! $full && ($received > 0 || $collection['is_terminal']))) {
+                DB::transaction(function () use ($paymentId, $customerId, $target, $received) {
+                    DB::table('business_permit_payment_requests')->where('id', $paymentId)->update(['status' => 'review_required', 'qr_image' => null, 'provider_target_minor' => $target, 'provider_collected_minor' => $received, 'provider_checked_at' => now(), 'updated_at' => now()]);
+                    $this->record($paymentId, 'review_required', 'customer', $customerId);
+                });
+
+                return;
+            }
+            if ($full) {
+                $payment = $this->ownedPayment($paymentId, $customerId);
+                $this->validateCurrent($payment);
+                DB::transaction(function () use ($paymentId, $customerId, $target, $received) {
+                    DB::table('business_permit_payment_requests')->where('id', $paymentId)->where('status', 'awaiting_payment')->update(['status' => 'provider_confirmed', 'qr_image' => null, 'provider_target_minor' => $target, 'provider_collected_minor' => $received, 'provider_checked_at' => now(), 'provider_confirmed_at' => now(), 'updated_at' => now()]);
+                    $this->record($paymentId, 'provider_confirmed', 'customer', $customerId);
+                });
+            } else {
+                DB::transaction(function () use ($paymentId, $customerId, $target, $received) {
+                    DB::table('business_permit_payment_requests')->where('id', $paymentId)->where('status', 'awaiting_payment')->update(['provider_target_minor' => $target, 'provider_collected_minor' => $received, 'provider_checked_at' => now(), 'updated_at' => now()]);
+                    $this->record($paymentId, 'provider_pending', 'customer', $customerId);
+                });
+            }
+        });
+    }
+
+    public function ownedPayment(int $paymentId, int $customerId): object
+    {
+        $payment = DB::table('business_permit_payment_requests as payments')->join('business_permit_assessments as assessments', 'assessments.id', '=', 'payments.assessment_id')
+            ->join('business_permit_applications as applications', 'applications.id', '=', 'assessments.application_id')
+            ->where('payments.id', $paymentId)->where('applications.customer_id', $customerId)->select('payments.*', 'applications.id as application_id')->first();
+        abort_unless($payment, 404);
+
+        return $payment;
+    }
+
+    public function validateCurrent(object $payment): void
+    {
+        $assessment = DB::table('business_permit_assessments')->where('id', $payment->assessment_id)->first();
+        abort_unless($assessment, 404);
+        $this->assessments->assertApprovedSnapshot($assessment);
+        $this->ensureMatches($payment, $assessment);
+    }
+
+    private function ensureMatches(object $payment, object $assessment): void
+    {
+        if (! hash_equals($payment->assessment_hash, $assessment->approved_hash ?? '') || $payment->currency !== $assessment->currency
+            || ! preg_match('/\A([0-9]+)\.([0-9]{2})\z/', $assessment->submitted_total ?? '', $parts)
+            || (int) $payment->amount_minor !== ((int) $parts[1] * 100 + (int) $parts[2])) {
+            throw ValidationException::withMessages(['payment' => 'The payment request no longer matches the approved assessment.']);
+        }
+    }
+
+    private function markForReview(int $paymentId, int $customerId): void
+    {
+        DB::transaction(function () use ($paymentId, $customerId) {
+            DB::table('business_permit_payment_requests')->where('id', $paymentId)->update(['status' => 'review_required', 'qr_image' => null, 'updated_at' => now()]);
+            $this->record($paymentId, 'review_required', 'customer', $customerId);
+        });
+    }
+
+    private function record(int $paymentId, string $action, string $actorType, int $actorId): void
+    {
+        DB::table('business_permit_payment_events')->insert(['payment_id' => $paymentId, 'action' => $action, 'actor_type' => $actorType, 'actor_id' => $actorId, 'created_at' => now()]);
+    }
+}

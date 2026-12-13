@@ -41,7 +41,9 @@ class AssessmentController extends Controller
         $total = DB::table('business_permit_assessment_lines')->where('assessment_id', $assessment)->whereNull('voided_at')->selectRaw('COALESCE(SUM(amount), 0) as total')->value('total');
         $events = DB::table('business_permit_assessment_events')->where('assessment_id', $assessment)->orderBy('id')->get();
 
-        return view('business-permits.assessments.show', compact('record', 'lines', 'total', 'events'));
+        $payment = DB::table('business_permit_payment_requests')->where('assessment_id', $assessment)->first();
+
+        return view('business-permits.assessments.show', compact('record', 'lines', 'total', 'events', 'payment'));
     }
 
     public function addLine(Request $request, int $assessment, AssessmentWorkflow $workflow): RedirectResponse

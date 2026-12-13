@@ -7,6 +7,8 @@ use App\Domain\BusinessPermits\ApplicationWorkflow;
 use App\Domain\BusinessPermits\ApplicationWorkflowDefinition;
 use App\Domain\BusinessPermits\AssessmentWorkflow;
 use App\Domain\BusinessPermits\BusinessPermitApplication;
+use App\Domain\BusinessPermits\PaymentWorkflow;
+use App\Domain\BusinessPermits\XChangePartnerClient;
 use Illuminate\Console\Command;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
@@ -19,7 +21,7 @@ class PermitLifecycleScenario extends Command
 
     protected $description = 'Run a synthetic permit review and assessment scenario and roll back all records';
 
-    public function handle(ApplicationWorkflow $applications, AssessmentWorkflow $assessments, ApplicationWorkflowDefinition $definitions): int
+    public function handle(ApplicationWorkflow $applications, AssessmentWorkflow $assessments, ApplicationWorkflowDefinition $definitions, PaymentWorkflow $payments): int
     {
         if (! app()->environment(['local', 'testing'])) {
             $this->error('This scenario is restricted to local and testing environments.');
@@ -79,6 +81,43 @@ class PermitLifecycleScenario extends Command
                 throw new RuntimeException('Verification or approval does not match the frozen assessment.');
             }
             $this->info('PASS: Independent verification and approval of the same snapshot.');
+
+            $paymentId = $payments->prepare($assessmentId, $staffId);
+            $payment = DB::table('business_permit_payment_requests')->find($paymentId);
+            if ($payment->status !== 'ready' || (int) $payment->amount_minor !== 30030 || $payment->assessment_hash !== $approved->approved_hash || $payments->prepare($assessmentId, $staffId) !== $paymentId) {
+                throw new RuntimeException('Payment request does not match the approved assessment.');
+            }
+            $this->info('PASS: Exact approved payment request, without contacting a provider.');
+
+            $fakeProvider = new class extends XChangePartnerClient
+            {
+                public function enabled(): bool
+                {
+                    return true;
+                }
+
+                public function issue(object $payment, string $secret): string
+                {
+                    return 'SCENARIO';
+                }
+
+                public function attempt(object $payment, string $code): array
+                {
+                    return ['reference' => 'SCENARIO-ATTEMPT', 'expires_at' => now()->addMinutes(10)->toIso8601String(), 'image' => base64_encode('synthetic-not-a-qr')];
+                }
+
+                public function inquiry(object $payment, string $code): array
+                {
+                    return ['target_amount_minor' => 30030, 'collected_total_minor' => 30030, 'is_fully_collected' => true, 'is_terminal' => true];
+                }
+            };
+            $syntheticPayments = new PaymentWorkflow($assessments, $fakeProvider);
+            $syntheticPayments->initiate($paymentId, $customerId);
+            $syntheticPayments->check($paymentId, $customerId);
+            if (DB::table('business_permit_payment_requests')->where('id', $paymentId)->value('status') !== 'provider_confirmed') {
+                throw new RuntimeException('Synthetic provider confirmation did not complete.');
+            }
+            $this->info('PASS: Synthetic QR handoff and provider confirmation; no treasury collection recorded.');
 
             return self::SUCCESS;
         } finally {
