@@ -75,6 +75,37 @@ PERMIT_RECORDING_PROFILE=instant tests/e2e-pw/record-permit-scenario.sh
 
 This checks the two PDFs, repeated refreshes, single fulfillment, and access from a second account. It runs the reconciliation command through a test-only endpoint and does not prove staging scheduler or provider connectivity.
 
+## Go-live checklist for the first SKU
+
+Complete and record both office sign-offs before the supervised live transaction. Keep the target deployment restricted to authorized testers until the transaction passes and both offices accept the results. The local ₱1 acceptance run provides evidence of the checkout behavior. Use the municipality's approved fee for the supervised live transaction on the target deployment.
+
+### Treasury sign-off
+
+- [ ] Approve the exact SKU, the fixed PHP amount displayed and charged, and the fee authority reference. Confirm the amount covers every charge required for this automatic path.
+- [ ] Approve the live QR Ph payee, receiving account, settlement arrangements, and any provider fees. Identify the report Treasury will use to match provider confirmation to actual settlement.
+- [ ] Approve the downloadable PDF as the official receipt for this path and approve its layout, required fields, receipt series, and initial stock. Confirm the numbers are reserved for this checkout and will not be manually assigned elsewhere. If the municipality requires staff to complete a printed receipt, hold automatic receipt delivery.
+- [ ] Name the owner for reconciliation, receipt stock monitoring, and paid exceptions. Record the Treasury approver, date, and approval reference.
+
+### Permitting office sign-off
+
+- [ ] Approve the exact SKU and qualifying applications. Route cases with outstanding inspections, clearances, variable fees, or other requirements to staff review.
+- [ ] Approve automatic issuance, the signatory and signing method, the permit PDF, the numbering rule, and the issuance and validity rules. Record the applicable municipal authority.
+- [ ] Verify which staff accounts the published workflow uses for preparation, verification, and approval. Record the permitting approver, date, and approval reference.
+
+### Supervised live transaction
+
+1. Apply the migrations on the target deployment, publish and pin the approved workflow, and map only the approved SKU. Load the authorized receipt stock. Verify that the scheduler is running every minute, the deployment uses its public HTTPS URL, and access remains restricted to authorized testers.
+2. Have a designated applicant submit one eligible application. Confirm the displayed fee and QR Ph payee before paying once. Record the application and payment references. Before provider confirmation, verify that neither PDF is available.
+3. Leave the payment status button alone. Observe the scheduled reconciliation confirm the exact amount and complete fulfillment. Verify one payment, one Treasury collection, one receipt number allocation, and one issued and released permit. Refresh the checkout and verify it creates no duplicate records.
+4. Download both PDFs from the applicant's account. Treasury checks the receipt number against the approved stock and matches the amount and payment reference to the actual settlement report. The permitting office checks the permit number, signatory, and validity dates, then scans the public verification QR. From a separate signed-in account, confirm both document download URLs return HTTP 404.
+5. Log the target URL, SKU, fee, published workflow version, application and payment references, reconciliation time, settlement reference, receipt number, permit number, and both offices' acceptance. Keep credentials and applicant data out of the report. If settlement is pending or any check fails, keep public activation on hold. Assign the exception to the named owner and recover the existing transaction without asking the applicant to pay again.
+
+### Public activation
+
+- [ ] Treasury and the permitting office accept the supervised transaction results, including actual settlement and both final PDFs.
+- [ ] Confirm that only the approved SKU uses instant checkout and that an unlisted SKU follows staff review. Record the activation owner and time.
+- [ ] Verify the pause procedure. Remove the SKU from the instant map and refresh cached configuration to stop new instant submissions while preserving existing checkouts and their pinned policies for reconciliation and fulfillment.
+
 ## Local staging rehearsal on December 13, 2026
 
 Chromium passed on the isolated listener at `http://lgu.test:8765` with only
