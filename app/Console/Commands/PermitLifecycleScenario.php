@@ -8,6 +8,7 @@ use App\Domain\BusinessPermits\ApplicationWorkflowDefinition;
 use App\Domain\BusinessPermits\AssessmentWorkflow;
 use App\Domain\BusinessPermits\BusinessPermitApplication;
 use App\Domain\BusinessPermits\PaymentWorkflow;
+use App\Domain\BusinessPermits\PermitDocument;
 use App\Domain\BusinessPermits\PermitReleaseWorkflow;
 use App\Domain\BusinessPermits\TreasuryWorkflow;
 use App\Domain\BusinessPermits\XChangePartnerClient;
@@ -23,7 +24,7 @@ class PermitLifecycleScenario extends Command
 
     protected $description = 'Run a synthetic permit lifecycle through release and roll back all records';
 
-    public function handle(ApplicationWorkflow $applications, AssessmentWorkflow $assessments, ApplicationWorkflowDefinition $definitions, PaymentWorkflow $payments, TreasuryWorkflow $treasury, PermitReleaseWorkflow $permits): int
+    public function handle(ApplicationWorkflow $applications, AssessmentWorkflow $assessments, ApplicationWorkflowDefinition $definitions, PaymentWorkflow $payments, TreasuryWorkflow $treasury, PermitReleaseWorkflow $permits, PermitDocument $documents): int
     {
         if (! app()->environment(['local', 'testing'])) {
             $this->error('This scenario is restricted to local and testing environments.');
@@ -151,6 +152,9 @@ class PermitLifecycleScenario extends Command
             if ($permits->authorize($applicationId, 'SCENARIO-AUTH', true, $approverId, 'Scenario Approver') !== $authorizationId) {
                 throw new RuntimeException('Permit authorization was duplicated.');
             }
+            if (! str_starts_with($documents->render($applicationId), '%PDF-')) {
+                throw new RuntimeException('Permit preview did not render as a PDF.');
+            }
             $permits->release($applicationId, 'SCENARIO-001', 'Scenario Applicant', $verifierId, 'Scenario Verifier');
             $permits->release($applicationId, 'SCENARIO-001', 'Scenario Applicant', $verifierId, 'Scenario Verifier');
             $permit = DB::table('business_permit_authorizations')->find($authorizationId);
@@ -158,6 +162,10 @@ class PermitLifecycleScenario extends Command
                 throw new RuntimeException('Permit authorization or release did not match the scenario.');
             }
             $this->info('PASS: Receipt-backed authorization and idempotent permit release.');
+            if (! str_starts_with($documents->render($applicationId, true), '%PDF-')) {
+                throw new RuntimeException('Released permit record did not render as a PDF.');
+            }
+            $this->info('PASS: Authorized preview and released permit record PDFs.');
 
             return self::SUCCESS;
         } finally {

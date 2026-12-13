@@ -13,7 +13,7 @@
             @if (session('status'))<div class="civic-application__success" role="status">{{ session('status') }}</div>@endif
             @if ($errors->any())<div class="civic-application__error" role="alert"><strong>Please review the following:</strong><ul>@foreach ($errors->all() as $error)<li>{{ $error }}</li>@endforeach</ul></div>@endif
             @if (($correction ?? null) && $application->status === \App\Domain\BusinessPermits\ApplicationStatus::ChangesRequested)<div class="civic-application__error"><strong>Changes requested:</strong> {{ $correction }}</div>@endif
-            @if (($permit ?? null)?->released_at)<div class="civic-application__success" role="status">Permit {{ $permit->permit_number }} was recorded as released to {{ $permit->released_to }}. Contact the issuing office for the permit document.</div>@elseif ($permit ?? null)<div class="civic-application__success" role="status">The municipality has recorded authorization. Permit release is pending.</div>@endif
+            @if (($permit ?? null)?->released_at)<div class="civic-application__success" role="status">Permit {{ $permit->permit_number }} was recorded as released to {{ $permit->released_to }}. <a href="{{ route('business-permits.document', $application) }}">View permit record PDF</a>. Contact the issuing office for the signed permit.</div>@elseif ($permit ?? null)<div class="civic-application__success" role="status">The municipality has recorded authorization. Permit release is pending.</div>@endif
             <div class="civic-application__grid">
                 <form method="POST" action="{{ $application->exists ? route('business-permits.update', $application) : route('business-permits.store') }}" class="civic-application__form">
                     @csrf

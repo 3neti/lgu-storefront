@@ -3,6 +3,7 @@
 use App\Http\Controllers\BusinessPermitApplicationController;
 use App\Http\Controllers\Domain\BusinessPermits\AssessmentController;
 use App\Http\Controllers\Domain\BusinessPermits\PaymentController;
+use App\Http\Controllers\Domain\BusinessPermits\PermitDocumentController;
 use App\Http\Controllers\Domain\BusinessPermits\PermitReleaseController;
 use App\Http\Controllers\Domain\BusinessPermits\StaffReviewController;
 use App\Http\Controllers\Domain\BusinessPermits\SubmitApplicationController;
@@ -19,6 +20,7 @@ Route::middleware([AuthenticateCustomer::class, NoCacheMiddleware::class])->grou
     Route::get('/business-permits/{businessPermit}/edit', [BusinessPermitApplicationController::class, 'edit'])->name('business-permits.edit');
     Route::put('/business-permits/{businessPermit}', [BusinessPermitApplicationController::class, 'update'])->name('business-permits.update');
     Route::post('/business-permits/{businessPermit}/submit', SubmitApplicationController::class)->name('business-permits.submit');
+    Route::get('/business-permits/{businessPermit}/document', [PermitDocumentController::class, 'customer'])->name('business-permits.document');
     Route::get('/permit-payments/{payment}', [PaymentController::class, 'show'])->name('business-permits.payment.show');
     Route::post('/permit-payments/{payment}/initiate', [PaymentController::class, 'initiate'])->middleware('throttle:10,1')->name('business-permits.payment.initiate');
     Route::post('/permit-payments/{payment}/check', [PaymentController::class, 'check'])->middleware('throttle:30,1')->name('business-permits.payment.check');
@@ -54,6 +56,7 @@ Route::prefix(config('app.admin_url'))->middleware(['admin', NoCacheMiddleware::
 Route::prefix(config('app.admin_url'))->middleware(['admin', NoCacheMiddleware::class])->group(function () {
     Route::get('/permit-release', [PermitReleaseController::class, 'index'])->name('admin.permit-release.index');
     Route::get('/permit-release/{application}', [PermitReleaseController::class, 'show'])->name('admin.permit-release.show');
+    Route::get('/permit-release/{application}/document', [PermitDocumentController::class, 'staff'])->name('admin.permit-release.document');
     Route::post('/permit-release/{application}/authorize', [PermitReleaseController::class, 'authorizePermit'])->name('admin.permit-release.authorize');
     Route::post('/permit-release/{application}/release', [PermitReleaseController::class, 'release'])->name('admin.permit-release.release');
 });

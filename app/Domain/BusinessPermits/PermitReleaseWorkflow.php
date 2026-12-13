@@ -71,6 +71,24 @@ class PermitReleaseWorkflow
         }
     }
 
+    /** @return array{application: object, authorization: object, receipt: object} */
+    public function documentData(int $applicationId): array
+    {
+        return DB::transaction(function () use ($applicationId) {
+            $evidence = $this->evidence($applicationId);
+            $authorization = DB::table('business_permit_authorizations')->where('application_id', $applicationId)->first();
+            if (! $authorization || (int) $authorization->receipt_id !== $evidence['receipt_id'] || ! hash_equals($authorization->evidence_hash, $evidence['hash'])) {
+                throw ValidationException::withMessages(['document' => 'A matching authorization and unchanged supporting evidence are required.']);
+            }
+
+            return [
+                'application' => DB::table('business_permit_applications')->where('id', $applicationId)->first(),
+                'authorization' => $authorization,
+                'receipt' => DB::table('business_permit_receipts')->where('id', $evidence['receipt_id'])->first(),
+            ];
+        });
+    }
+
     /** @return array{receipt_id: int, hash: string} */
     private function evidence(int $applicationId): array
     {

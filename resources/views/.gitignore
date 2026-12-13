@@ -17,3 +17,4 @@ business-permits/assessments/*
 !business-permits/treasury-show.blade.php
 !business-permits/release-index.blade.php
 !business-permits/release-show.blade.php
+!business-permits/permit-document.blade.php

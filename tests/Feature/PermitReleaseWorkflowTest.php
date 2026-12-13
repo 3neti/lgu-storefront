@@ -3,6 +3,7 @@
 use App\Domain\BusinessPermits\AssessmentWorkflow;
 use App\Domain\BusinessPermits\BusinessPermitApplication;
 use App\Domain\BusinessPermits\PaymentWorkflow;
+use App\Domain\BusinessPermits\PermitDocument;
 use App\Domain\BusinessPermits\PermitReleaseWorkflow;
 use App\Domain\BusinessPermits\TreasuryWorkflow;
 use Illuminate\Support\Facades\DB;
@@ -50,6 +51,10 @@ test('staff records authorization and actual release after an official receipt',
     $this->post(route('admin.permit-release.authorize', $application->id), ['authorization_reference' => 'AUTH-1', 'requirements_confirmed' => '1'])->assertRedirect();
     $this->post(route('admin.permit-release.authorize', $application->id), ['authorization_reference' => 'AUTH-1', 'requirements_confirmed' => '1'])->assertRedirect();
     $this->get(route('admin.permit-release.show', $application->id))->assertOk()->assertSee('AUTH-1')->assertSee('Record release');
+    $preview = $this->get(route('admin.permit-release.document', $application->id))->assertOk()->assertHeader('Content-Type', 'application/pdf');
+    expect($preview->getContent())->toStartWith('%PDF-');
+    $this->actingAs($customer, 'customer')->get(route('business-permits.document', $application))->assertNotFound();
+    $this->actingAs($staff, 'admin');
     $this->post(route('admin.permit-release.release', $application->id), ['permit_number' => 'BP-001', 'released_to' => 'Owner'])->assertSessionHasErrors('handover_confirmed');
     $release = ['permit_number' => 'BP-001', 'released_to' => 'Owner', 'handover_confirmed' => '1'];
     $this->post(route('admin.permit-release.release', $application->id), $release)->assertRedirect();
@@ -57,8 +62,11 @@ test('staff records authorization and actual release after an official receipt',
     $this->get(route('admin.permit-release.show', $application->id))->assertOk()->assertSee('BP-001');
     expect(DB::table('business_permit_authorizations')->where('application_id', $application->id)->count())->toBe(1);
     $this->actingAs($customer, 'customer')->get(route('business-permits.edit', $application))->assertOk()->assertSee('BP-001');
+    $pdf = $this->get(route('business-permits.document', $application))->assertOk()->assertHeader('Content-Type', 'application/pdf');
+    expect($pdf->getContent())->toStartWith('%PDF-');
     $other = Customer::factory()->create();
     $this->actingAs($other, 'customer')->get(route('business-permits.edit', $application))->assertNotFound();
+    $this->get(route('business-permits.document', $application))->assertNotFound();
 });
 
 test('receipt and unchanged evidence are required before authorization and release', function () {
@@ -69,6 +77,7 @@ test('receipt and unchanged evidence are required before authorization and relea
     $workflow->authorize($application->id, 'AUTH-1', true, $staff->id, $staff->name);
     DB::table('business_permit_applications')->where('id', $application->id)->update(['business_name' => 'Changed business']);
     expect(fn () => $workflow->release($application->id, 'BP-002', 'Owner', $staff->id, $staff->name))->toThrow(ValidationException::class);
+    expect(fn () => app(PermitDocument::class)->render($application->id))->toThrow(ValidationException::class);
     expect(DB::table('business_permit_authorizations')->where('application_id', $application->id)->value('released_at'))->toBeNull();
 });
 
