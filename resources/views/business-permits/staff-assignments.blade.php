@@ -29,10 +29,34 @@
         @endif
 
         @if ($municipality !== '')
+            <section class="flex flex-col gap-3 rounded border p-4">
+                <h2 class="font-semibold">Role permissions</h2>
+                <p>Expand a role to see the permissions saved in Bagisto.</p>
+                @forelse ($roles as $role)
+                    <details class="rounded border p-3">
+                        <summary class="cursor-pointer font-medium">{{ $role->name }}</summary>
+                        @if ($role->permission_type === 'all')
+                            <p class="mt-2">Full admin access</p>
+                        @elseif (empty($role->permissions))
+                            <p class="mt-2">No permissions assigned</p>
+                        @else
+                            <ul class="mt-2 list-disc space-y-1 pl-5">
+                                @foreach ($role->permissions as $permission)
+                                    <li>{{ __($permissionLabels[$permission] ?? $permission) }} <code>{{ $permission }}</code></li>
+                                @endforeach
+                            </ul>
+                        @endif
+                    </details>
+                @empty
+                    <p>No assignable roles are available for your account.</p>
+                @endforelse
+            </section>
+
             @foreach ($staff as $person)
                 <section class="flex flex-col gap-3 rounded border p-4">
                     <h2 class="font-semibold">{{ $person->name }} · {{ $person->status ? 'Active' : 'Inactive' }}</h2>
                     @if (bouncer()->canGrantRole($person->role))
+                        <p class="text-sm">Current role: {{ $person->role->name }}</p>
                         <form method="POST" action="{{ route('admin.permit-maintenance.assignments.role', $person->id) }}" class="flex flex-wrap items-end gap-3">
                             @csrf
                             @method('PUT')

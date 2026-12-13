@@ -11,7 +11,7 @@ uses(TestCase::class);
 
 test('commissioner explicitly assigns roles and office memberships and can deactivate offices', function () {
     $root = Role::factory()->create(['permission_type' => 'all']);
-    $reviewer = Role::factory()->create(['permission_type' => 'custom', 'permissions' => ['business-permits']]);
+    $reviewer = Role::factory()->create(['permission_type' => 'custom', 'permissions' => ['business-permits', 'permit-assessments.verify']]);
     $coordinator = Admin::factory()->create(['role_id' => $root->id, 'status' => true]);
     $staff = Admin::factory()->create(['status' => true]);
     $municipality = 'staff-'.Str::lower((string) Str::ulid());
@@ -21,7 +21,7 @@ test('commissioner explicitly assigns roles and office memberships and can deact
         'municipality' => $municipality, 'code' => 'health', 'name' => 'Health Office',
     ])->assertRedirect();
     $office = DB::table('permit_offices')->where('municipality_key', $municipality)->first();
-    $this->get(route('admin.permit-maintenance.assignments', compact('municipality')))->assertOk()->assertSee('Permit staff assignments');
+    $this->get(route('admin.permit-maintenance.assignments', compact('municipality')))->assertOk()->assertSee('Role permissions')->assertSee('Verify assessment')->assertSee('permit-assessments.verify');
     $this->put(route('admin.permit-maintenance.assignments.role', $staff->id), [
         'municipality' => $municipality, 'role_id' => $reviewer->id,
     ])->assertRedirect();

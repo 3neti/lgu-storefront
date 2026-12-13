@@ -58,7 +58,9 @@ class PermitStaffMaintenanceController
         $role = RoleProxy::modelClass();
         $roles = $role::query()->orderBy('name')->get()->filter(fn ($item) => bouncer()->canGrantRole($item));
 
-        return view('business-permits.staff-assignments', compact('municipality', 'municipalities', 'staff', 'roles', 'offices', 'memberships'));
+        $permissionLabels = array_column(config('acl', []), 'name', 'key');
+
+        return view('business-permits.staff-assignments', compact('municipality', 'municipalities', 'staff', 'roles', 'offices', 'memberships', 'permissionLabels'));
     }
 
     public function assignRole(Request $request, int $staff): RedirectResponse
