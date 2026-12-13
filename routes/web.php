@@ -5,6 +5,7 @@ use App\Http\Controllers\Domain\BusinessPermits\AssessmentController;
 use App\Http\Controllers\Domain\BusinessPermits\PaymentController;
 use App\Http\Controllers\Domain\BusinessPermits\StaffReviewController;
 use App\Http\Controllers\Domain\BusinessPermits\SubmitApplicationController;
+use App\Http\Controllers\Domain\BusinessPermits\TreasuryController;
 use App\Http\Middleware\RememberPermitApplicationDestination;
 use Illuminate\Support\Facades\Route;
 use Webkul\Core\Http\Middleware\NoCacheMiddleware;
@@ -41,3 +42,10 @@ Route::prefix(config('app.admin_url'))->middleware(['admin', NoCacheMiddleware::
 
 Route::prefix(config('app.admin_url'))->middleware(['admin', NoCacheMiddleware::class])->post('/permit-assessments/{assessment}/payment', [PaymentController::class, 'prepare'])->name('admin.permit-payments.prepare');
 Route::prefix(config('app.admin_url'))->middleware(['admin', NoCacheMiddleware::class, 'throttle:30,1'])->post('/permit-payments/{payment}/reconcile', [PaymentController::class, 'reconcile'])->name('admin.permit-payments.reconcile');
+
+Route::prefix(config('app.admin_url'))->middleware(['admin', NoCacheMiddleware::class])->group(function () {
+    Route::get('/permit-treasury', [TreasuryController::class, 'index'])->name('admin.permit-treasury.index');
+    Route::get('/permit-treasury/{payment}', [TreasuryController::class, 'show'])->name('admin.permit-treasury.show');
+    Route::post('/permit-treasury/{payment}/collection', [TreasuryController::class, 'collect'])->name('admin.permit-treasury.collect');
+    Route::post('/permit-treasury/{payment}/receipt', [TreasuryController::class, 'receipt'])->name('admin.permit-treasury.receipt');
+});

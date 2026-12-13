@@ -60,6 +60,14 @@ class AppServiceProvider extends ServiceProvider
             'key' => 'permit-payments', 'name' => 'Manage permit payments', 'route' => ['admin.permit-payments.prepare', 'admin.permit-payments.reconcile'], 'sort' => 4,
         ]]));
 
+        config()->set('acl', array_merge(config('acl', []), [[
+            'key' => 'permit-treasury', 'name' => 'Permit treasury', 'route' => ['admin.permit-treasury.index', 'admin.permit-treasury.show', 'admin.permit-treasury.collect', 'admin.permit-treasury.receipt'], 'sort' => 5,
+        ]]));
+
+        config()->set('menu.admin', array_merge(config('menu.admin', []), [[
+            'key' => 'permit-treasury', 'name' => 'Permit treasury', 'route' => 'admin.permit-treasury.index', 'sort' => 4, 'icon' => 'icon-sales',
+        ]]));
+
         config()->set('menu.admin', array_merge(config('menu.admin', []), [[
             'key' => 'permit-assessments', 'name' => 'Permit assessments', 'route' => 'admin.permit-assessments.index', 'sort' => 3, 'icon' => 'icon-sales',
         ]]));

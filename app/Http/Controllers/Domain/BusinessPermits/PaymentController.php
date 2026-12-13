@@ -10,6 +10,7 @@ use Illuminate\Http\Client\RequestException;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Crypt;
+use Illuminate\Support\Facades\DB;
 use Illuminate\View\View;
 use RuntimeException;
 
@@ -40,7 +41,10 @@ class PaymentController extends Controller
         $qr = $record->status === 'awaiting_payment' && $record->qr_image && $record->qr_expires_at && now()->lt(Carbon::parse($record->qr_expires_at, 'UTC'))
             ? Crypt::decryptString($record->qr_image) : null;
 
-        return view('business-permits.payment', ['payment' => $record, 'qr' => $qr, 'enabled' => $client->enabled()]);
+        $collection = DB::table('business_permit_collections')->where('payment_id', $payment)->first();
+        $receipt = $collection ? DB::table('business_permit_receipts')->where('collection_id', $collection->id)->first() : null;
+
+        return view('business-permits.payment', ['payment' => $record, 'qr' => $qr, 'enabled' => $client->enabled(), 'collection' => $collection, 'receipt' => $receipt]);
     }
 
     public function initiate(int $payment, PaymentWorkflow $workflow): RedirectResponse

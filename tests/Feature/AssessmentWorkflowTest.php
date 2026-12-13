@@ -58,6 +58,6 @@ test('assessment requires its own staff permission and validates the amount and 
 
 test('the lifecycle scenario rolls back its synthetic data', function () {
     $before = DB::table('business_permit_applications')->count();
-    $this->artisan('permits:scenario')->expectsOutputToContain('idempotent staff reconciliation')->expectsOutput('Scenario records rolled back.')->assertSuccessful();
+    $this->artisan('permits:scenario')->expectsOutputToContain('manually numbered official receipt')->expectsOutput('Scenario records rolled back.')->assertSuccessful();
     expect(DB::table('business_permit_applications')->count())->toBe($before);
 });

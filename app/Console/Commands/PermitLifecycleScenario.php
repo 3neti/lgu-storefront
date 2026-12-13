@@ -8,6 +8,7 @@ use App\Domain\BusinessPermits\ApplicationWorkflowDefinition;
 use App\Domain\BusinessPermits\AssessmentWorkflow;
 use App\Domain\BusinessPermits\BusinessPermitApplication;
 use App\Domain\BusinessPermits\PaymentWorkflow;
+use App\Domain\BusinessPermits\TreasuryWorkflow;
 use App\Domain\BusinessPermits\XChangePartnerClient;
 use Illuminate\Console\Command;
 use Illuminate\Support\Facades\DB;
@@ -21,7 +22,7 @@ class PermitLifecycleScenario extends Command
 
     protected $description = 'Run a synthetic permit, assessment and payment reconciliation scenario and roll back all records';
 
-    public function handle(ApplicationWorkflow $applications, AssessmentWorkflow $assessments, ApplicationWorkflowDefinition $definitions, PaymentWorkflow $payments): int
+    public function handle(ApplicationWorkflow $applications, AssessmentWorkflow $assessments, ApplicationWorkflowDefinition $definitions, PaymentWorkflow $payments, TreasuryWorkflow $treasury): int
     {
         if (! app()->environment(['local', 'testing'])) {
             $this->error('This scenario is restricted to local and testing environments.');
@@ -128,6 +129,22 @@ class PermitLifecycleScenario extends Command
                 throw new RuntimeException('Synthetic provider confirmation did not complete.');
             }
             $this->info('PASS: Synthetic QR, pending payment and idempotent staff reconciliation; no treasury collection recorded.');
+
+            $collectionId = $treasury->recordCollection($paymentId, $staffId, 'Scenario Reviewer');
+            if ($treasury->recordCollection($paymentId, $staffId, 'Scenario Reviewer') !== $collectionId) {
+                throw new RuntimeException('Treasury collection was duplicated.');
+            }
+            $today = now()->toDateString();
+            $receiptId = $treasury->recordReceipt($paymentId, '0000123', $today, $verifierId, 'Scenario Verifier');
+            if ($treasury->recordReceipt($paymentId, '0000123', $today, $verifierId, 'Scenario Verifier') !== $receiptId) {
+                throw new RuntimeException('Receipt was duplicated.');
+            }
+            $collection = DB::table('business_permit_collections')->find($collectionId);
+            $receipt = DB::table('business_permit_receipts')->find($receiptId);
+            if ((int) $collection->amount_minor !== 30030 || $collection->assessment_hash !== $approved->approved_hash || $receipt->receipt_number !== '0000123' || (int) $receipt->collection_id !== $collectionId || $receipt->recorded_by !== $verifierId) {
+                throw new RuntimeException('Treasury collection or receipt does not match the scenario.');
+            }
+            $this->info('PASS: Treasury collection and manually numbered official receipt, with idempotent recording.');
 
             return self::SUCCESS;
         } finally {

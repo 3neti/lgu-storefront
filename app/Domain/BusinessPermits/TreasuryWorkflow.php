@@ -1,0 +1,80 @@
+<?php
+
+namespace App\Domain\BusinessPermits;
+
+use Illuminate\Database\UniqueConstraintViolationException;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Validator;
+use Illuminate\Validation\ValidationException;
+
+class TreasuryWorkflow
+{
+    public function __construct(private PaymentWorkflow $payments) {}
+
+    public function recordCollection(int $paymentId, int $staffId, string $staffName): int
+    {
+        return DB::transaction(function () use ($paymentId, $staffId, $staffName) {
+            $payment = DB::table('business_permit_payment_requests')->where('id', $paymentId)->lockForUpdate()->first();
+            abort_unless($payment, 404);
+            $this->payments->validateCurrent($payment);
+            if ($payment->status !== 'provider_confirmed' || ! $payment->provider_confirmed_at || ! $payment->provider_checked_at || ! $payment->attempt_reference
+                || $payment->currency !== 'PHP' || (int) $payment->amount_minor <= 0 || $payment->provider_target_minor === null || $payment->provider_collected_minor === null
+                || (int) $payment->provider_target_minor !== (int) $payment->amount_minor || (int) $payment->provider_collected_minor !== (int) $payment->amount_minor) {
+                throw ValidationException::withMessages(['collection' => 'A matching, fully provider-confirmed payment is required.']);
+            }
+            $existing = DB::table('business_permit_collections')->where('payment_id', $paymentId)->first();
+            if ($existing) {
+                if ((int) $existing->amount_minor !== (int) $payment->amount_minor || $existing->currency !== $payment->currency || ! hash_equals($existing->assessment_hash, $payment->assessment_hash) || $existing->provider_reference !== $payment->external_reference) {
+                    throw ValidationException::withMessages(['collection' => 'The recorded collection no longer matches the payment.']);
+                }
+
+                return $existing->id;
+            }
+
+            return DB::table('business_permit_collections')->insertGetId([
+                'payment_id' => $paymentId, 'amount_minor' => $payment->amount_minor, 'currency' => $payment->currency,
+                'assessment_hash' => $payment->assessment_hash, 'provider_reference' => $payment->external_reference,
+                'recorded_by' => $staffId, 'recorded_by_name' => $staffName, 'recorded_at' => now(),
+            ]);
+        });
+    }
+
+    public function recordReceipt(int $paymentId, string $number, string $date, int $staffId, string $staffName): int
+    {
+        $number = strtoupper(trim($number));
+        Validator::make(['receipt_number' => $number, 'receipt_date' => $date], [
+            'receipt_number' => ['required', 'string', 'max:100', 'regex:/\A[A-Z0-9][A-Z0-9\/-]*\z/'],
+            'receipt_date' => ['required', 'date_format:Y-m-d', 'before_or_equal:today'],
+        ])->validate();
+
+        try {
+            return DB::transaction(function () use ($paymentId, $number, $date, $staffId, $staffName) {
+                $payment = DB::table('business_permit_payment_requests')->where('id', $paymentId)->lockForUpdate()->first();
+                abort_unless($payment, 404);
+                $this->payments->validateCurrent($payment);
+                $collection = DB::table('business_permit_collections')->where('payment_id', $paymentId)->first();
+                if (! $collection || $payment->status !== 'provider_confirmed' || (int) $collection->amount_minor !== (int) $payment->amount_minor || $collection->currency !== $payment->currency || ! hash_equals($collection->assessment_hash, $payment->assessment_hash) || $collection->provider_reference !== $payment->external_reference || (int) $payment->provider_target_minor !== (int) $payment->amount_minor || (int) $payment->provider_collected_minor !== (int) $payment->amount_minor) {
+                    throw ValidationException::withMessages(['receipt' => 'A matching treasury collection is required.']);
+                }
+                $existing = DB::table('business_permit_receipts')->where('collection_id', $collection->id)->first();
+                if ($existing) {
+                    if ($existing->receipt_number !== $number || $existing->receipt_date !== $date) {
+                        throw ValidationException::withMessages(['receipt' => 'A different official receipt is already recorded for this collection.']);
+                    }
+
+                    return $existing->id;
+                }
+                if (DB::table('business_permit_receipts')->where('receipt_number', $number)->exists()) {
+                    throw ValidationException::withMessages(['receipt_number' => 'This official receipt number is already recorded.']);
+                }
+
+                return DB::table('business_permit_receipts')->insertGetId([
+                    'collection_id' => $collection->id, 'receipt_number' => $number, 'receipt_date' => $date,
+                    'recorded_by' => $staffId, 'recorded_by_name' => $staffName, 'recorded_at' => now(),
+                ]);
+            });
+        } catch (UniqueConstraintViolationException) {
+            throw ValidationException::withMessages(['receipt_number' => 'This official receipt number is already recorded.']);
+        }
+    }
+}
