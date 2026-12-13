@@ -8,6 +8,7 @@ use App\Domain\BusinessPermits\ApplicationWorkflowDefinition;
 use App\Domain\BusinessPermits\AssessmentWorkflow;
 use App\Domain\BusinessPermits\BusinessPermitApplication;
 use App\Domain\BusinessPermits\PaymentWorkflow;
+use App\Domain\BusinessPermits\PermitReleaseWorkflow;
 use App\Domain\BusinessPermits\TreasuryWorkflow;
 use App\Domain\BusinessPermits\XChangePartnerClient;
 use Illuminate\Console\Command;
@@ -20,9 +21,9 @@ class PermitLifecycleScenario extends Command
 {
     protected $signature = 'permits:scenario';
 
-    protected $description = 'Run a synthetic permit, assessment and payment reconciliation scenario and roll back all records';
+    protected $description = 'Run a synthetic permit lifecycle through release and roll back all records';
 
-    public function handle(ApplicationWorkflow $applications, AssessmentWorkflow $assessments, ApplicationWorkflowDefinition $definitions, PaymentWorkflow $payments, TreasuryWorkflow $treasury): int
+    public function handle(ApplicationWorkflow $applications, AssessmentWorkflow $assessments, ApplicationWorkflowDefinition $definitions, PaymentWorkflow $payments, TreasuryWorkflow $treasury, PermitReleaseWorkflow $permits): int
     {
         if (! app()->environment(['local', 'testing'])) {
             $this->error('This scenario is restricted to local and testing environments.');
@@ -145,6 +146,18 @@ class PermitLifecycleScenario extends Command
                 throw new RuntimeException('Treasury collection or receipt does not match the scenario.');
             }
             $this->info('PASS: Treasury collection and manually numbered official receipt, with idempotent recording.');
+
+            $authorizationId = $permits->authorize($applicationId, 'SCENARIO-AUTH', true, $approverId, 'Scenario Approver');
+            if ($permits->authorize($applicationId, 'SCENARIO-AUTH', true, $approverId, 'Scenario Approver') !== $authorizationId) {
+                throw new RuntimeException('Permit authorization was duplicated.');
+            }
+            $permits->release($applicationId, 'SCENARIO-001', 'Scenario Applicant', $verifierId, 'Scenario Verifier');
+            $permits->release($applicationId, 'SCENARIO-001', 'Scenario Applicant', $verifierId, 'Scenario Verifier');
+            $permit = DB::table('business_permit_authorizations')->find($authorizationId);
+            if ((int) $permit->receipt_id !== $receiptId || $permit->permit_number !== 'SCENARIO-001' || $permit->released_to !== 'Scenario Applicant' || (int) $permit->authorized_by !== $approverId || (int) $permit->released_by !== $verifierId || ! $permit->released_at) {
+                throw new RuntimeException('Permit authorization or release did not match the scenario.');
+            }
+            $this->info('PASS: Receipt-backed authorization and idempotent permit release.');
 
             return self::SUCCESS;
         } finally {

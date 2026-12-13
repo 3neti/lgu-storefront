@@ -1,0 +1,18 @@
+<x-admin::layouts>
+    <x-slot:title>Permit authorization and release</x-slot:title>
+    <div class="flex flex-col gap-5 p-6">
+        <div><a class="text-sm text-blue-700 underline" href="{{ route('admin.permit-release.index') }}">← Permit release</a><h1 class="mt-3 text-2xl font-bold">{{ $record->business_name }}</h1><p class="mt-2 text-gray-500">{{ $record->fee_name }} · {{ $record->owner_name }}</p></div>
+        @if (session('status'))<p role="status" class="rounded bg-green-50 p-4 text-green-800">{{ session('status') }}</p>@endif
+        @if ($errors->any())<div role="alert" class="rounded bg-red-50 p-4 text-red-800">@foreach ($errors->all() as $error)<p>{{ $error }}</p>@endforeach</div>@endif
+        <section class="rounded-xl bg-white p-6 shadow dark:bg-gray-900"><h2 class="text-lg font-semibold">Official receipt</h2><p class="mt-3">{{ $record->receipt_number }} · {{ $record->receipt_date }}</p></section>
+        <section class="rounded-xl bg-white p-6 shadow dark:bg-gray-900"><h2 class="text-lg font-semibold">Permit authorization</h2>
+            @if ($authorization)<p class="mt-3">Authorization reference: {{ $authorization->authorization_reference }}</p><p class="mt-2 text-sm">Recorded by {{ $authorization->authorized_by_name }} · {{ $authorization->authorized_at }} UTC</p>
+            @elseif (bouncer()->hasPermission('permit-release.authorize'))<p class="mt-3 text-sm">Record the municipality’s authorization after confirming the applicable requirements. Payment alone does not establish permit readiness.</p><form class="mt-4 flex max-w-xl flex-col gap-3" method="POST" action="{{ route('admin.permit-release.authorize', $record->id) }}">@csrf<label for="authorization_reference">Authorization reference</label><input class="rounded border p-2" id="authorization_reference" name="authorization_reference" maxlength="255" value="{{ old('authorization_reference') }}" required><label><input type="checkbox" name="requirements_confirmed" value="1" required> I confirm the required clearances and municipality authorization have been checked.</label><button class="primary-button self-start" type="submit">Record authorization</button></form>@else<p class="mt-3 text-sm">Awaiting an authorized officer.</p>@endif
+        </section>
+        <section class="rounded-xl bg-white p-6 shadow dark:bg-gray-900"><h2 class="text-lg font-semibold">Permit release</h2>
+            @if ($authorization?->released_at)<p class="mt-3">Permit {{ $authorization->permit_number }} · Released to {{ $authorization->released_to }}</p><p class="mt-2 text-sm">Recorded by {{ $authorization->released_by_name }} · {{ $authorization->released_at }} UTC</p>
+            @elseif ($authorization && bouncer()->hasPermission('permit-release.release'))<p class="mt-3 text-sm">Enter the municipality’s issued permit number and record the actual handover.</p><form class="mt-4 flex max-w-xl flex-col gap-3" method="POST" action="{{ route('admin.permit-release.release', $record->id) }}">@csrf<label for="permit_number">Issued permit number</label><input class="rounded border p-2" id="permit_number" name="permit_number" maxlength="100" value="{{ old('permit_number') }}" required><label for="released_to">Released to</label><input class="rounded border p-2" id="released_to" name="released_to" maxlength="255" value="{{ old('released_to') }}" required><label><input type="checkbox" name="handover_confirmed" value="1" required> I confirm the issued permit has been handed over.</label><button class="primary-button self-start" type="submit">Record release</button></form>
+            @else<p class="mt-3 text-sm">Awaiting authorization and release by the responsible officer.</p>@endif
+        </section>
+    </div>
+</x-admin::layouts>

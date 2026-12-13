@@ -64,6 +64,16 @@ class AppServiceProvider extends ServiceProvider
             'key' => 'permit-treasury', 'name' => 'Permit treasury', 'route' => ['admin.permit-treasury.index', 'admin.permit-treasury.show', 'admin.permit-treasury.collect', 'admin.permit-treasury.receipt'], 'sort' => 5,
         ]]));
 
+        config()->set('acl', array_merge(config('acl', []), [
+            ['key' => 'permit-release', 'name' => 'View permit release', 'route' => ['admin.permit-release.index', 'admin.permit-release.show'], 'sort' => 6],
+            ['key' => 'permit-release.authorize', 'name' => 'Record permit authorization', 'route' => 'admin.permit-release.authorize', 'sort' => 1],
+            ['key' => 'permit-release.release', 'name' => 'Record permit release', 'route' => 'admin.permit-release.release', 'sort' => 2],
+        ]));
+
+        config()->set('menu.admin', array_merge(config('menu.admin', []), [[
+            'key' => 'permit-release', 'name' => 'Permit release', 'route' => 'admin.permit-release.index', 'sort' => 5, 'icon' => 'icon-sales',
+        ]]));
+
         config()->set('menu.admin', array_merge(config('menu.admin', []), [[
             'key' => 'permit-treasury', 'name' => 'Permit treasury', 'route' => 'admin.permit-treasury.index', 'sort' => 4, 'icon' => 'icon-sales',
         ]]));

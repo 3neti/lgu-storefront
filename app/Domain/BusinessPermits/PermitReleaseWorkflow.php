@@ -1,0 +1,100 @@
+<?php
+
+namespace App\Domain\BusinessPermits;
+
+use Illuminate\Database\UniqueConstraintViolationException;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Validator;
+use Illuminate\Validation\ValidationException;
+
+class PermitReleaseWorkflow
+{
+    public function __construct(private PaymentWorkflow $payments) {}
+
+    public function authorize(int $applicationId, string $reference, bool $requirementsConfirmed, int $staffId, string $staffName): int
+    {
+        $reference = trim($reference);
+        Validator::make(['authorization_reference' => $reference, 'requirements_confirmed' => $requirementsConfirmed], [
+            'authorization_reference' => ['required', 'string', 'max:255'], 'requirements_confirmed' => ['accepted'],
+        ])->validate();
+
+        return DB::transaction(function () use ($applicationId, $reference, $staffId, $staffName) {
+            $evidence = $this->evidence($applicationId);
+            $existing = DB::table('business_permit_authorizations')->where('application_id', $applicationId)->first();
+            if ($existing) {
+                if ($existing->authorization_reference !== $reference || ! hash_equals($existing->evidence_hash, $evidence['hash'])) {
+                    throw ValidationException::withMessages(['authorization' => 'Authorization already exists or its supporting evidence has changed.']);
+                }
+
+                return $existing->id;
+            }
+
+            return DB::table('business_permit_authorizations')->insertGetId([
+                'application_id' => $applicationId, 'receipt_id' => $evidence['receipt_id'], 'authorization_reference' => $reference,
+                'evidence_hash' => $evidence['hash'], 'authorized_by' => $staffId, 'authorized_by_name' => $staffName, 'authorized_at' => now(),
+            ]);
+        });
+    }
+
+    public function release(int $applicationId, string $permitNumber, string $releasedTo, int $staffId, string $staffName): void
+    {
+        $permitNumber = strtoupper(trim($permitNumber));
+        $releasedTo = trim($releasedTo);
+        Validator::make(['permit_number' => $permitNumber, 'released_to' => $releasedTo], [
+            'permit_number' => ['required', 'string', 'max:100', 'regex:/\A[A-Z0-9][A-Z0-9\/-]*\z/'], 'released_to' => ['required', 'string', 'max:255'],
+        ])->validate();
+
+        try {
+            DB::transaction(function () use ($applicationId, $permitNumber, $releasedTo, $staffId, $staffName) {
+                $evidence = $this->evidence($applicationId);
+                $authorization = DB::table('business_permit_authorizations')->where('application_id', $applicationId)->lockForUpdate()->first();
+                if (! $authorization || (int) $authorization->receipt_id !== $evidence['receipt_id'] || ! hash_equals($authorization->evidence_hash, $evidence['hash'])) {
+                    throw ValidationException::withMessages(['release' => 'A matching authorization and unchanged supporting evidence are required.']);
+                }
+                if ($authorization->released_at) {
+                    if ($authorization->permit_number !== $permitNumber || $authorization->released_to !== $releasedTo) {
+                        throw ValidationException::withMessages(['release' => 'This permit has already been released with different details.']);
+                    }
+
+                    return;
+                }
+                if (DB::table('business_permit_authorizations')->where('permit_number', $permitNumber)->exists()) {
+                    throw ValidationException::withMessages(['permit_number' => 'This permit number is already recorded.']);
+                }
+                DB::table('business_permit_authorizations')->where('id', $authorization->id)->update([
+                    'permit_number' => $permitNumber, 'released_to' => $releasedTo, 'released_by' => $staffId,
+                    'released_by_name' => $staffName, 'released_at' => now(),
+                ]);
+            });
+        } catch (UniqueConstraintViolationException) {
+            throw ValidationException::withMessages(['permit_number' => 'This permit number is already recorded.']);
+        }
+    }
+
+    /** @return array{receipt_id: int, hash: string} */
+    private function evidence(int $applicationId): array
+    {
+        $application = DB::table('business_permit_applications')->where('id', $applicationId)->lockForUpdate()->first();
+        abort_unless($application, 404);
+        if ($application->status !== 'reviewed') {
+            throw ValidationException::withMessages(['authorization' => 'A reviewed application is required.']);
+        }
+        $payment = DB::table('business_permit_payment_requests as payments')->join('business_permit_assessments as assessments', 'assessments.id', '=', 'payments.assessment_id')
+            ->where('assessments.application_id', $applicationId)->select('payments.*')->first();
+        if (! $payment) {
+            throw ValidationException::withMessages(['authorization' => 'A provider-confirmed payment and recorded official receipt are required.']);
+        }
+        $this->payments->validateCurrent($payment);
+        $collection = DB::table('business_permit_collections')->where('payment_id', $payment->id)->first();
+        $receipt = $collection ? DB::table('business_permit_receipts')->where('collection_id', $collection->id)->first() : null;
+        if (! $receipt || $payment->status !== 'provider_confirmed' || ! $payment->provider_confirmed_at || ! $payment->provider_checked_at || ! $payment->attempt_reference
+            || $payment->currency !== 'PHP' || (int) $payment->amount_minor <= 0 || (int) $payment->provider_target_minor !== (int) $payment->amount_minor || (int) $payment->provider_collected_minor !== (int) $payment->amount_minor
+            || (int) $collection->amount_minor !== (int) $payment->amount_minor || $collection->currency !== $payment->currency || ! hash_equals($collection->assessment_hash, $payment->assessment_hash) || $collection->provider_reference !== $payment->external_reference) {
+            throw ValidationException::withMessages(['authorization' => 'A matching recorded official receipt and fully confirmed collection are required.']);
+        }
+        $snapshot = [$application->id, $application->customer_id, $application->business_name, $application->owner_name, $application->business_address, $application->nature_of_business, $application->fee_sku, $application->fee_name,
+            $payment->id, $payment->assessment_hash, $payment->amount_minor, $payment->currency, $payment->external_reference, $payment->attempt_reference, $collection->id, $receipt->id, $receipt->receipt_number, $receipt->receipt_date];
+
+        return ['receipt_id' => (int) $receipt->id, 'hash' => hash('sha256', json_encode($snapshot, JSON_THROW_ON_ERROR))];
+    }
+}

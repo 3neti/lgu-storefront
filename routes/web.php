@@ -3,6 +3,7 @@
 use App\Http\Controllers\BusinessPermitApplicationController;
 use App\Http\Controllers\Domain\BusinessPermits\AssessmentController;
 use App\Http\Controllers\Domain\BusinessPermits\PaymentController;
+use App\Http\Controllers\Domain\BusinessPermits\PermitReleaseController;
 use App\Http\Controllers\Domain\BusinessPermits\StaffReviewController;
 use App\Http\Controllers\Domain\BusinessPermits\SubmitApplicationController;
 use App\Http\Controllers\Domain\BusinessPermits\TreasuryController;
@@ -48,4 +49,11 @@ Route::prefix(config('app.admin_url'))->middleware(['admin', NoCacheMiddleware::
     Route::get('/permit-treasury/{payment}', [TreasuryController::class, 'show'])->name('admin.permit-treasury.show');
     Route::post('/permit-treasury/{payment}/collection', [TreasuryController::class, 'collect'])->name('admin.permit-treasury.collect');
     Route::post('/permit-treasury/{payment}/receipt', [TreasuryController::class, 'receipt'])->name('admin.permit-treasury.receipt');
+});
+
+Route::prefix(config('app.admin_url'))->middleware(['admin', NoCacheMiddleware::class])->group(function () {
+    Route::get('/permit-release', [PermitReleaseController::class, 'index'])->name('admin.permit-release.index');
+    Route::get('/permit-release/{application}', [PermitReleaseController::class, 'show'])->name('admin.permit-release.show');
+    Route::post('/permit-release/{application}/authorize', [PermitReleaseController::class, 'authorizePermit'])->name('admin.permit-release.authorize');
+    Route::post('/permit-release/{application}/release', [PermitReleaseController::class, 'release'])->name('admin.permit-release.release');
 });
