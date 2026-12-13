@@ -196,7 +196,7 @@ return [
     |
     */
 
-    'admin-default' => 'default',
+    'admin-default' => 'municipal',
 
     /*
     |--------------------------------------------------------------------------
@@ -209,6 +209,16 @@ return [
     */
 
     'admin' => [
+        'municipal' => [
+            'name' => 'Municipal',
+            'assets_path' => 'public/themes/admin/municipal',
+            'views_path' => 'resources/admin-themes/municipal/views',
+            'vite' => [
+                'hot_file' => 'admin-default-vite.hot',
+                'build_directory' => 'themes/admin/default/build',
+                'package_assets_directory' => 'src/Resources/assets',
+            ],
+        ],
         'default' => [
             'name' => 'Default',
             'assets_path' => 'public/themes/admin/default',
