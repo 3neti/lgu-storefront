@@ -1,0 +1,88 @@
+# Instant permit checkout pilot
+
+## Configure one classification
+
+Deploy the checkout code to staging with a separate database, staging application URL, and test-only payment credentials and receipt numbers. Use an authorized test classification and confirm the charge, signatory, validity period, receipt format, numbering, and permission to issue automatically with the municipality before a live pilot.
+
+Apply the migrations with `php artisan migrate --no-interaction`. Publish the definition as an active administrator using that environment's administrator ID:
+
+```sh
+php artisan permits:publish-staff-workflow example-municipality 10 \
+  --file=app/Domain/BusinessPermits/Definitions/instant-permit.v1.yaml
+```
+
+Use the returned definition ID and the exact active storefront SKU in the `instant` map in [config/permit-workflow.php](config/permit-workflow.php). Leave other SKUs out of that map. The sample IDs, SKU, fee, and authority below are placeholders for staging.
+
+```php
+'instant' => [
+    'MAYOR-REPLACE-ME' => [
+        'definition_id' => 42,
+        'amount' => '12.34',
+        'authority' => 'TEST ONLY – staging authorization reference',
+        'municipality' => 'Example Municipality',
+        'signatory_name' => 'Test Signatory',
+        'signatory_title' => 'Municipal Mayor',
+        'heading' => 'TEST Business Permit',
+        'statement' => 'Issued for staging acceptance only.',
+        'receipt_heading' => 'TEST Official Receipt',
+        'pool' => 'staging-pilot',
+        'permit_prefix' => 'TEST-PILOT',
+        'valid_days' => 30,
+        'preparer' => 11,
+        'verifier' => 12,
+        'approver' => 13,
+    ],
+],
+```
+
+Set `amount` to the approved PHP fee as a decimal string with two places. Checkout uses this amount and snapshots the policy on submission. Align the displayed catalogue fee with the approved checkout fee. Use three distinct active administrator IDs authorized for the automation roles. The issued permit number is the configured prefix followed by the application ID. Increment the YAML version to publish a replacement definition, and update the SKU mapping for future submissions.
+
+## Receipt stock and automatic reconciliation
+
+Load the authorized numbers for the configured pool. For a simulated test use clearly marked numbers:
+
+```sh
+php artisan permits:add-receipt-stock staging-pilot TEST-PILOT-0001 TEST-PILOT-0002
+php artisan config:cache
+php artisan schedule:list
+```
+
+Preserve leading zeros and the approved receipt series. The system allocates a number to a confirmed collection inside the fulfillment transaction. Stock exhaustion after payment leaves the transaction pending fulfillment. Replenish the same authorized pool to let the scheduled command retry. Do not ask a paid applicant to pay again.
+
+Use the staging x-change connection for a provider-backed acceptance run. Configure `XCHANGE_QR_ENABLED`, `XCHANGE_QR_BASE_URL`, `XCHANGE_QR_CLIENT_ID`, `XCHANGE_QR_CLIENT_SECRET`, and `XCHANGE_QR_SETTLEMENT_RAIL` through deployment secrets. The disposable browser harness uses a simulated provider. It does not exercise staging provider credentials.
+
+Run Laravel's scheduler once per minute through the staging hosting service or cron, for example:
+
+```cron
+* * * * * cd /var/www/lgu && /usr/bin/php artisan schedule:run
+```
+
+Use the staging application's actual path, PHP binary, and service account. Confirm that `schedule:list` shows `permits:reconcile-instant` every minute. To trigger the same job manually on an isolated staging database, run `php artisan permits:reconcile-instant --no-interaction`. Review job output and the affected checkout's `exception` field if a confirmed payment does not fulfill. Remove the SKU from the instant map and refresh cached configuration to stop new instant submissions. Handle submitted cases through their pinned policy.
+
+## Staging acceptance
+
+1. Sign in as a test applicant, select the eligible SKU, and submit a single permit application. Verify the configured fixed amount on the payment page.
+2. Generate QR Ph using the staging test integration. Confirm there are no downloads before payment confirmation. Complete the test payment and let the scheduled command reconcile it.
+3. Download the permit and receipt. Verify their test markings, amount, stock number, permit details, and ownership. Refresh several times and confirm the files and allocation remain unchanged.
+4. Using a separate test account, open both document URLs and verify they return 404. Confirm an unlisted SKU follows staff review.
+5. Record the staging URL, SKU, workflow definition ID, test payment reference, receipt and permit numbers, and results. Keep credentials and applicant data out of the report.
+
+For an isolated local rehearsal with a disposable database and simulated provider:
+
+```sh
+PERMIT_RECORDING_PROFILE=instant tests/e2e-pw/record-permit-scenario.sh
+```
+
+This checks the two PDFs, repeated refreshes, single fulfillment, and access from a second account. It runs the reconciliation command through a test-only endpoint and does not prove staging scheduler or provider connectivity.
+
+## Local staging rehearsal on December 13, 2026
+
+Chromium passed on the isolated listener at `http://lgu.test:8765` with only
+`MAYOR-MANUFACTURER-1` enabled at a synthetic PHP 12.34 fee. The reconciliation command
+processed the simulated payment, allocated one receipt number, and issued one
+permit. Both PDFs downloaded and retained identical contents over three refreshes.
+A second authenticated account received HTTP 404 for both document URLs.
+
+The disposable environment uses the same hostname as the Herd site on a separate
+port. Live provider connectivity and the staging scheduler daemon require their
+own acceptance run.

@@ -70,7 +70,7 @@ if (getenv('PERMIT_RECORDING_PROFILE') === 'instant') {
         'pool' => 'browser-test', 'permit_prefix' => 'TEST-INSTANT', 'valid_days' => 30,
         'preparer' => 1, 'verifier' => 2, 'approver' => 3,
     ];
-    config(['permit-workflow.instant' => array_fill_keys($db::table('products')->where('sku', 'like', 'MAYOR-%')->pluck('sku')->all(), $policy)]);
+    config(['permit-workflow.instant' => ['MAYOR-MANUFACTURER-1' => $policy]]);
     if ($path === '/__instant_tick' && $_SERVER['REQUEST_METHOD'] === 'POST') {
         \Illuminate\Support\Facades\Artisan::call('permits:reconcile-instant');
         header('Content-Type: application/json');

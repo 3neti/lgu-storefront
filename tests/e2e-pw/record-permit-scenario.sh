@@ -4,6 +4,7 @@ set -euo pipefail
 cd "$(dirname "$0")/../.."
 database="lgu_recording_$(php -r 'echo bin2hex(random_bytes(6));')"
 server_pid=''
+export PERMIT_RECORDING_URL="http://${PERMIT_RECORDING_HOST:-127.0.0.1}:8765"
 created=0
 cleanup() {
     if [[ -n "$server_pid" ]]; then
@@ -18,7 +19,7 @@ trap cleanup EXIT INT TERM
 
 php tests/e2e-pw/permit-recording-db.php create "$database"
 created=1
-APP_ENV=testing APP_DEBUG=false APP_URL=http://127.0.0.1:8765 DB_CONNECTION=mysql DB_URL='' DB_DATABASE="$database" SESSION_DRIVER=database CACHE_STORE=array MAIL_MAILER=log \
+APP_ENV=testing APP_DEBUG=false APP_URL="$PERMIT_RECORDING_URL" DB_CONNECTION=mysql DB_URL='' DB_DATABASE="$database" SESSION_DRIVER=database CACHE_STORE=array MAIL_MAILER=log \
     php -S 127.0.0.1:8765 -t public tests/e2e-pw/permit-recording-router.php > /private/tmp/lgu-permit-recording-server.log 2>&1 &
 server_pid=$!
 ready=0

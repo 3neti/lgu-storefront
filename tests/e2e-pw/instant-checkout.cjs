@@ -3,7 +3,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs/promises');
 const crypto = require('node:crypto');
 
-const base = 'http://127.0.0.1:8765';
+const base = process.env.PERMIT_RECORDING_URL || 'http://127.0.0.1:8765';
 const password = 'RecordingOnly2026!';
 
 async function customer(browser, email, start) {
@@ -12,15 +12,17 @@ async function customer(browser, email, start) {
     const page = await context.newPage();
     const fill = (name, value) => page.locator(`[name="${name}"]`).first().fill(value);
     const button = name => page.getByRole('button', { name }).first();
+    let applicationUrl;
     if (start) {
         await page.goto(base);
         await page.getByText('Manufacturers, importers and producers', { exact: false }).first().click();
         await page.getByRole('link', { name: /Micro industry/ }).first().click();
-        await page.getByRole('link', { name: /Start an application/ }).first().click();
-        await page.getByRole('link', { name: /Create your account/ }).first().click();
-    } else {
-        await page.goto(base + '/customer/register');
+        const href = await page.getByRole('link', { name: /Start an application/ }).first().getAttribute('href');
+        const application = new URL(href, base);
+        assert.equal(application.searchParams.get('fee'), 'MAYOR-MANUFACTURER-1');
+        applicationUrl = base + application.pathname + application.search;
     }
+    await page.goto(base + '/customer/register');
     await fill('first_name', 'Test');
     await fill('last_name', 'Applicant');
     await fill('email', email);
@@ -32,6 +34,7 @@ async function customer(browser, email, start) {
     await fill('password', password);
     await button(/Sign In/).click();
     await page.waitForURL(url => !url.pathname.endsWith('/login'));
+    if (applicationUrl) await page.goto(applicationUrl);
     return { context, page, fill, button };
 }
 
