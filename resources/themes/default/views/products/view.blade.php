@@ -1,0 +1,53 @@
+@if (str_starts_with($product->sku, 'MAYOR-'))
+    @php
+        $parts = explode(': ', str_replace('Mayor’s Permit Fee — ', '', $product->name), 2);
+        $classification = $parts[0];
+        $feeOption = $parts[1] ?? $classification;
+    @endphp
+
+    @push('styles')
+        <link rel="stylesheet" href="{{ asset('themes/municipal-storefront.css') }}">
+    @endpush
+
+    <x-shop::layouts :has-header="false" :has-feature="false" :has-footer="false">
+        <x-slot:title>{{ $product->name }} | Municipal services</x-slot:title>
+
+        <div class="civic-site">
+            <header class="civic-header">
+                <a class="civic-brand" href="{{ route('shop.home.index') }}" aria-label="Municipal services home"><span class="civic-mark">▦</span><span>Municipal<span>Services</span><small>YOUR LOCAL GOVERNMENT ONLINE</small></span></a>
+                <nav aria-label="Main navigation"><a href="{{ route('shop.home.index') }}">Services</a><a href="{{ route('shop.home.index') }}#fee-catalogue">Fee catalogue</a><a href="{{ route('shop.home.index') }}#how-it-works">How it works</a></nav>
+                <a class="civic-account" href="{{ route('shop.customer.session.index') }}">My account <span>↗</span></a>
+            </header>
+
+            <main class="civic-detail">
+                <div class="civic-container">
+                    <a class="civic-detail__back" href="{{ route('shop.home.index') }}#fee-catalogue">← Back to fee catalogue</a>
+                    <div class="civic-detail__grid">
+                        <section class="civic-detail__main">
+                            <span class="civic-label">MUNICIPAL SERVICES / MAYOR’S PERMIT</span>
+                            <h1>{{ $feeOption }}</h1>
+                            <p class="civic-detail__lead">Mayor’s Permit fee</p>
+                            <div class="civic-detail__classification"><span>BUSINESS CLASSIFICATION</span><strong>{{ $classification }}</strong>@if (count($parts) > 1)<p>{{ $feeOption }}</p>@endif</div>
+                            <h2>About this fee</h2>
+                            <p class="civic-detail__description">{{ strip_tags($product->description) }}</p>
+                            <div class="civic-notice"><span>i</span><p><strong>Confirm with the issuing office</strong> The office will determine the correct classification, current rate and requirements for your application. This amount is not a complete assessment.</p></div>
+                        </section>
+                        <aside class="civic-fee-card" aria-label="Fee information">
+                            <span class="civic-label">FEE AT A GLANCE</span>
+                            <p>Annual Mayor’s Permit fee</p>
+                            <strong class="civic-fee-card__amount">{{ core()->formatPrice((float) $product->price) }}</strong>
+                            <div class="civic-fee-card__rule"></div>
+                            <div class="civic-fee-card__info"><span>Classification</span><strong>{{ $classification }}</strong></div>
+                            @if (count($parts) > 1)<div class="civic-fee-card__info"><span>Fee option</span><strong>{{ $feeOption }}</strong></div>@endif
+                            <p class="civic-fee-card__note">For reference only. Online purchasing is not yet enabled.</p>
+                            <a class="civic-button" href="{{ route('shop.home.index') }}#fee-catalogue">Browse other classifications <span>↗</span></a>
+                        </aside>
+                    </div>
+                </div>
+            </main>
+            <footer class="civic-footer"><div class="civic-container"><div><strong>Municipal Services</strong><p>Helping businesses find their next step.</p></div><span>Information for review · Confirm with your local government</span></div></footer>
+        </div>
+    </x-shop::layouts>
+@else
+    @include('bagisto-shop-original::view', ['product' => $product])
+@endif

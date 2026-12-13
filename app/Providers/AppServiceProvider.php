@@ -37,6 +37,8 @@ class AppServiceProvider extends ServiceProvider
      */
     public function boot(): void
     {
+        View::addNamespace('bagisto-shop-original', base_path('packages/Webkul/Shop/src/Resources/views/products'));
+
         View::composer('shop::home.index', MunicipalCatalogComposer::class);
 
         ParallelTesting::setUpTestDatabase(function (string $database, int $token) {

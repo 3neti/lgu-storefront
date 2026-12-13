@@ -7,3 +7,6 @@ default/views/*
 !default/views/home/
 default/views/home/*
 !default/views/home/index.blade.php
+!default/views/products/
+default/views/products/*
+!default/views/products/view.blade.php
