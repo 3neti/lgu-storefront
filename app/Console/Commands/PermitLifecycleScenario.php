@@ -4,6 +4,7 @@ namespace App\Console\Commands;
 
 use App\Domain\BusinessPermits\ApplicationStatus;
 use App\Domain\BusinessPermits\ApplicationWorkflow;
+use App\Domain\BusinessPermits\ApplicationWorkflowDefinition;
 use App\Domain\BusinessPermits\AssessmentWorkflow;
 use App\Domain\BusinessPermits\BusinessPermitApplication;
 use Illuminate\Console\Command;
@@ -18,7 +19,7 @@ class PermitLifecycleScenario extends Command
 
     protected $description = 'Run a synthetic permit review and assessment scenario and roll back all records';
 
-    public function handle(ApplicationWorkflow $applications, AssessmentWorkflow $assessments): int
+    public function handle(ApplicationWorkflow $applications, AssessmentWorkflow $assessments, ApplicationWorkflowDefinition $definitions): int
     {
         if (! app()->environment(['local', 'testing'])) {
             $this->error('This scenario is restricted to local and testing environments.');
@@ -28,6 +29,7 @@ class PermitLifecycleScenario extends Command
 
         DB::beginTransaction();
         try {
+            $definitions->load(ApplicationWorkflowDefinition::CURRENT_VERSION);
             $token = Str::uuid()->toString();
             $customerId = DB::table('customers')->insertGetId(['first_name' => 'Scenario', 'last_name' => 'Applicant', 'email' => 'scenario-'.$token.'@example.test', 'status' => 1, 'is_verified' => 1, 'created_at' => now(), 'updated_at' => now()]);
             $roleId = DB::table('roles')->insertGetId(['name' => 'Scenario '.$token, 'permission_type' => 'custom', 'permissions' => '[]', 'created_at' => now(), 'updated_at' => now()]);
@@ -35,14 +37,24 @@ class PermitLifecycleScenario extends Command
             $applicationId = DB::table('business_permit_applications')->insertGetId([
                 'customer_id' => $customerId, 'fee_sku' => 'SCENARIO', 'fee_name' => 'Synthetic classification', 'business_name' => 'Scenario Business',
                 'owner_name' => 'Scenario Applicant', 'business_address' => 'Synthetic address', 'nature_of_business' => 'Example', 'contact_number' => '0000',
-                'status' => 'draft', 'created_at' => now(), 'updated_at' => now(),
+                'status' => 'draft', 'workflow_version' => ApplicationWorkflowDefinition::CURRENT_VERSION,
+                'workflow_definition_hash' => $definitions->hash(ApplicationWorkflowDefinition::CURRENT_VERSION), 'created_at' => now(), 'updated_at' => now(),
             ]);
+            $applications->submit($applicationId, $customerId, 'Scenario Applicant');
+            $applications->review($applicationId, ApplicationStatus::UnderReview, $staffId, 'Scenario Reviewer', null);
+            $applications->review($applicationId, ApplicationStatus::ChangesRequested, $staffId, 'Scenario Reviewer', 'Update the business address.');
+            $applications->saveDraft($applicationId, $customerId, ['business_address' => 'Corrected synthetic address']);
             $applications->submit($applicationId, $customerId, 'Scenario Applicant');
             $applications->review($applicationId, ApplicationStatus::UnderReview, $staffId, 'Scenario Reviewer', null);
             $applications->review($applicationId, ApplicationStatus::Reviewed, $staffId, 'Scenario Reviewer', null);
             if (BusinessPermitApplication::findOrFail($applicationId)->status !== ApplicationStatus::Reviewed) {
                 throw new RuntimeException('Application did not reach review complete.');
             }
+            $events = DB::table('business_permit_application_events')->where('application_id', $applicationId)->orderBy('id')->get();
+            if ($events->pluck('to_status')->all() !== ['submitted', 'under_review', 'changes_requested', 'submitted', 'under_review', 'reviewed'] || $events->contains(fn ($event) => $event->workflow_version !== ApplicationWorkflowDefinition::CURRENT_VERSION || $event->workflow_definition_hash !== $definitions->hash(ApplicationWorkflowDefinition::CURRENT_VERSION))) {
+                throw new RuntimeException('Workflow definition version or transition history does not match the scenario.');
+            }
+            $this->info('PASS: Versioned application workflow, corrections and transition history.');
             $assessmentId = $assessments->start($applicationId, $staffId, 'Scenario Reviewer');
             $assessments->addLine($assessmentId, ['description' => 'Synthetic charge A', 'amount' => '100.10', 'source_reference' => 'Synthetic reference'], $staffId, 'Scenario Reviewer');
             $assessments->addLine($assessmentId, ['description' => 'Synthetic charge B', 'amount' => '200.20', 'source_reference' => 'Synthetic reference'], $staffId, 'Scenario Reviewer');

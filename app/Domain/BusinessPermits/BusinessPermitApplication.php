@@ -11,6 +11,21 @@ class BusinessPermitApplication extends Model
     /** @use HasFactory<BusinessPermitApplicationFactory> */
     use HasFactory;
 
+    protected static function booted(): void
+    {
+        static::creating(function (self $application): void {
+            $application->workflow_version = ApplicationWorkflowDefinition::CURRENT_VERSION;
+            $application->workflow_definition_hash = app(ApplicationWorkflowDefinition::class)->hash($application->workflow_version);
+        });
+    }
+
+    public function isEditable(): bool
+    {
+        $definition = app(ApplicationWorkflowDefinition::class)->load($this->workflow_version, $this->workflow_definition_hash);
+
+        return $definition['states'][$this->status->value]['editable'];
+    }
+
     protected static function newFactory(): BusinessPermitApplicationFactory
     {
         return BusinessPermitApplicationFactory::new();

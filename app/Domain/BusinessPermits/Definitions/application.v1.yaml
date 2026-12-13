@@ -1,0 +1,27 @@
+workflow: business_permit_application
+version: 1
+initial_state: draft
+states:
+  draft:
+    editable: true
+  submitted:
+    editable: false
+  under_review:
+    editable: false
+  changes_requested:
+    editable: true
+  reviewed:
+    editable: false
+transitions:
+  submit:
+    from: [draft, changes_requested]
+    to: submitted
+  start_review:
+    from: [submitted]
+    to: under_review
+  request_changes:
+    from: [under_review]
+    to: changes_requested
+  complete_review:
+    from: [under_review]
+    to: reviewed

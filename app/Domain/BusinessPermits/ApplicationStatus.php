@@ -20,9 +20,4 @@ enum ApplicationStatus: string
             self::Reviewed => 'Review complete',
         };
     }
-
-    public function editable(): bool
-    {
-        return in_array($this, [self::Draft, self::ChangesRequested], true);
-    }
 }
