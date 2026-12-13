@@ -4,6 +4,9 @@
     <div class="flex max-w-5xl flex-col gap-5 p-6">
         <div>
             <h1 class="text-2xl font-bold">Permit Workflow</h1>
+            @if (bouncer()->hasPermission('settings.roles.create'))
+                <a class="text-blue-700 underline" href="{{ route('admin.permit-starters.show') }}">Import starter offices and roles</a>
+            @endif
             <p class="mt-1 text-sm">Choose who handles new applications. Staff sign-ins and account counts never switch the mode.</p>
         </div>
 

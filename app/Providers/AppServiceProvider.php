@@ -39,7 +39,7 @@ class AppServiceProvider extends ServiceProvider
     {
         config()->set('acl', array_merge(config('acl', []), [[
             'key' => 'permit-commissioning', 'name' => 'Permit workflow commissioning',
-            'route' => ['admin.permit-commissioning.show', 'admin.permit-commissioning.review', 'admin.permit-commissioning.publish'],
+            'route' => ['admin.permit-commissioning.show', 'admin.permit-commissioning.review', 'admin.permit-commissioning.publish', 'admin.permit-starters.show', 'admin.permit-starters.preview', 'admin.permit-starters.import'],
             'sort' => 7,
         ]]));
         config()->set('menu.admin', array_merge(config('menu.admin', []), [[

@@ -1,0 +1,29 @@
+version: 1
+offices:
+  bplo: Business Permits and Licensing Office
+  treasury: Municipal Treasury
+  health: Municipal Health Office
+  engineering: Municipal Engineering Office
+  menro: Municipal Environment and Natural Resources Office
+roles:
+  routing:
+    name: BPLO reviewer and router
+    permissions: [business-permits]
+  assessment:
+    name: Assessment preparer
+    permissions: [permit-assessments, permit-payments]
+  verification:
+    name: Assessment verifier
+    permissions: [permit-assessments.verify]
+  approval:
+    name: Assessment approver
+    permissions: [permit-assessments.approve]
+  treasury:
+    name: Treasury collection and receipts
+    permissions: [permit-treasury]
+  issuance:
+    name: Permit authorization and issuance
+    permissions: [permit-release, permit-release.authorize, permit-release.issue, permit-release.release]
+  office:
+    name: Concerned office work and certification
+    permissions: [business-permits]
