@@ -4,11 +4,13 @@ use App\Domain\BusinessPermits\AssessmentWorkflow;
 use App\Domain\BusinessPermits\BusinessPermitApplication;
 use App\Domain\BusinessPermits\PaymentWorkflow;
 use Illuminate\Http\Client\Request;
+use Illuminate\Support\Facades\Crypt;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
 use Tests\TestCase;
 use Webkul\Customer\Models\Customer;
 use Webkul\User\Models\Admin;
+use Webkul\User\Models\Role;
 
 uses(TestCase::class);
 
@@ -133,9 +135,10 @@ test('mismatched provider collection goes to review without allowing another QR'
         return Http::response(['data' => ['external_reference' => $payment->external_reference, 'currency' => 'PHP', 'status' => ['is_terminal' => false], 'collection' => ['target_amount_minor' => 30030, 'collected_total_minor' => 20000, 'is_fully_collected' => false]]], 200);
     });
     $this->actingAs($customer, 'customer')->post(route('business-permits.payment.initiate', $id))->assertRedirect();
-    $this->post(route('business-permits.payment.check', $id))->assertRedirect();
+    $this->actingAs($staff, 'admin')->post(route('admin.permit-payments.reconcile', $id))->assertRedirect();
     expect(DB::table('business_permit_payment_requests')->where('id', $id)->value('status'))->toBe('review_required');
-    $this->post(route('business-permits.payment.initiate', $id))->assertSessionHasErrors('payment');
+    expect(DB::table('business_permit_payment_events')->where('payment_id', $id)->where('action', 'review_required')->where('actor_type', 'admin')->where('actor_id', $staff->id)->exists())->toBeTrue();
+    $this->actingAs($customer, 'customer')->post(route('business-permits.payment.initiate', $id))->assertSessionHasErrors('payment');
     $this->get(route('business-permits.payment.show', $id))->assertSee('Do not pay again');
 });
 
@@ -160,4 +163,26 @@ test('invalid provider instructions are quarantined without exposing a QR or all
     expect($updated->status)->toBe('review_required')->and($updated->qr_image)->toBeNull();
     $this->post(route('business-permits.payment.initiate', $id))->assertSessionHasErrors('payment');
     expect(Http::recorded(fn (Request $request) => str_ends_with($request->url(), '/payment-attempts'))->count())->toBe(1);
+});
+
+test('authorized staff can reconcile a paid request exactly once without customer involvement', function () {
+    Http::preventStrayRequests();
+    [$customer, $staff, $application, $assessmentId] = approvedPermitPayment();
+    $id = app(PaymentWorkflow::class)->prepare($assessmentId, $staff->id);
+    $payment = DB::table('business_permit_payment_requests')->find($id);
+    DB::table('business_permit_payment_requests')->where('id', $id)->update(['status' => 'awaiting_payment', 'pay_code' => Crypt::encryptString('PAYCODE1'), 'qr_image' => Crypt::encryptString('qr')]);
+    config()->set('services.x_change_qr', ['enabled' => true, 'base_url' => 'https://xchange.example.test', 'client_id' => 'test-client', 'client_secret' => 'test-secret']);
+    Http::fake(fn (Request $request) => str_ends_with($request->url(), '/oauth/token')
+        ? Http::response(['access_token' => 'test-token'])
+        : Http::response(['data' => ['external_reference' => $payment->external_reference, 'currency' => 'PHP', 'status' => ['is_terminal' => true], 'collection' => ['target_amount_minor' => 30030, 'collected_total_minor' => 30030, 'is_fully_collected' => true]]]));
+    $role = Role::factory()->create(['permission_type' => 'custom', 'permissions' => ['business-permits']]);
+    $unauthorized = Admin::factory()->create(['role_id' => $role->id]);
+    $this->actingAs($unauthorized, 'admin')->post(route('admin.permit-payments.reconcile', $id))->assertStatus(401);
+    Http::assertNothingSent();
+    $this->actingAs($staff, 'admin')->post(route('admin.permit-payments.reconcile', $id))->assertRedirect();
+    $this->post(route('admin.permit-payments.reconcile', $id))->assertRedirect();
+    $updated = DB::table('business_permit_payment_requests')->find($id);
+    expect($updated->status)->toBe('provider_confirmed')->and($updated->provider_collected_minor)->toBe(30030)->and($updated->qr_image)->toBeNull();
+    expect(DB::table('business_permit_payment_events')->where('payment_id', $id)->where('action', 'provider_confirmed')->where('actor_type', 'admin')->where('actor_id', $staff->id)->count())->toBe(1);
+    Http::assertSentCount(2);
 });

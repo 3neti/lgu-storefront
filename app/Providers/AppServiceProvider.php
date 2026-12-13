@@ -57,7 +57,7 @@ class AppServiceProvider extends ServiceProvider
         ]));
 
         config()->set('acl', array_merge(config('acl', []), [[
-            'key' => 'permit-payments', 'name' => 'Prepare permit payment', 'route' => 'admin.permit-payments.prepare', 'sort' => 4,
+            'key' => 'permit-payments', 'name' => 'Manage permit payments', 'route' => ['admin.permit-payments.prepare', 'admin.permit-payments.reconcile'], 'sort' => 4,
         ]]));
 
         config()->set('menu.admin', array_merge(config('menu.admin', []), [[

@@ -40,3 +40,4 @@ Route::prefix(config('app.admin_url'))->middleware(['admin', NoCacheMiddleware::
 });
 
 Route::prefix(config('app.admin_url'))->middleware(['admin', NoCacheMiddleware::class])->post('/permit-assessments/{assessment}/payment', [PaymentController::class, 'prepare'])->name('admin.permit-payments.prepare');
+Route::prefix(config('app.admin_url'))->middleware(['admin', NoCacheMiddleware::class, 'throttle:30,1'])->post('/permit-payments/{payment}/reconcile', [PaymentController::class, 'reconcile'])->name('admin.permit-payments.reconcile');

@@ -80,43 +80,68 @@ class PaymentWorkflow
 
     public function check(int $paymentId, int $customerId): void
     {
-        Cache::lock('permit-payment:'.$paymentId, 120)->block(5, function () use ($paymentId, $customerId) {
-            $payment = $this->ownedPayment($paymentId, $customerId);
+        $this->reconcile($paymentId, 'customer', $customerId);
+    }
+
+    public function reconcileForStaff(int $paymentId, int $staffId): void
+    {
+        $this->reconcile($paymentId, 'admin', $staffId);
+    }
+
+    private function reconcile(int $paymentId, string $actorType, int $actorId): void
+    {
+        Cache::lock('permit-payment:'.$paymentId, 120)->block(5, function () use ($paymentId, $actorType, $actorId) {
+            $payment = $this->paymentForActor($paymentId, $actorType, $actorId);
             $this->validateCurrent($payment);
+            if ($payment->status === 'provider_confirmed') {
+                return;
+            }
             if ($payment->status !== 'awaiting_payment' || ! $payment->pay_code) {
                 throw ValidationException::withMessages(['payment' => 'Payment status is not available.']);
             }
             try {
                 $collection = $this->client->inquiry($payment, Crypt::decryptString($payment->pay_code));
             } catch (UnexpectedValueException) {
-                $this->markForReview($paymentId, $customerId);
+                $this->markForReview($paymentId, $actorId, $actorType);
                 throw ValidationException::withMessages(['payment' => 'Payment status requires review. Do not pay again.']);
             }
             $target = $collection['target_amount_minor'];
             $received = $collection['collected_total_minor'];
             $full = $collection['is_fully_collected'];
             if ($target !== (int) $payment->amount_minor || $received < 0 || $received > $target || ($full && $received !== $target) || (! $full && ($received > 0 || $collection['is_terminal']))) {
-                DB::transaction(function () use ($paymentId, $customerId, $target, $received) {
+                DB::transaction(function () use ($paymentId, $actorType, $actorId, $target, $received) {
                     DB::table('business_permit_payment_requests')->where('id', $paymentId)->update(['status' => 'review_required', 'qr_image' => null, 'provider_target_minor' => $target, 'provider_collected_minor' => $received, 'provider_checked_at' => now(), 'updated_at' => now()]);
-                    $this->record($paymentId, 'review_required', 'customer', $customerId);
+                    $this->record($paymentId, 'review_required', $actorType, $actorId);
                 });
 
                 return;
             }
             if ($full) {
-                $payment = $this->ownedPayment($paymentId, $customerId);
+                $payment = $this->paymentForActor($paymentId, $actorType, $actorId);
                 $this->validateCurrent($payment);
-                DB::transaction(function () use ($paymentId, $customerId, $target, $received) {
+                DB::transaction(function () use ($paymentId, $actorType, $actorId, $target, $received) {
                     DB::table('business_permit_payment_requests')->where('id', $paymentId)->where('status', 'awaiting_payment')->update(['status' => 'provider_confirmed', 'qr_image' => null, 'provider_target_minor' => $target, 'provider_collected_minor' => $received, 'provider_checked_at' => now(), 'provider_confirmed_at' => now(), 'updated_at' => now()]);
-                    $this->record($paymentId, 'provider_confirmed', 'customer', $customerId);
+                    $this->record($paymentId, 'provider_confirmed', $actorType, $actorId);
                 });
             } else {
-                DB::transaction(function () use ($paymentId, $customerId, $target, $received) {
+                DB::transaction(function () use ($paymentId, $actorType, $actorId, $target, $received) {
                     DB::table('business_permit_payment_requests')->where('id', $paymentId)->where('status', 'awaiting_payment')->update(['provider_target_minor' => $target, 'provider_collected_minor' => $received, 'provider_checked_at' => now(), 'updated_at' => now()]);
-                    $this->record($paymentId, 'provider_pending', 'customer', $customerId);
+                    $this->record($paymentId, 'provider_pending', $actorType, $actorId);
                 });
             }
         });
+    }
+
+    private function paymentForActor(int $paymentId, string $actorType, int $actorId): object
+    {
+        if ($actorType === 'customer') {
+            return $this->ownedPayment($paymentId, $actorId);
+        }
+
+        $payment = DB::table('business_permit_payment_requests')->where('id', $paymentId)->first();
+        abort_unless($payment, 404);
+
+        return $payment;
     }
 
     public function ownedPayment(int $paymentId, int $customerId): object
@@ -146,11 +171,11 @@ class PaymentWorkflow
         }
     }
 
-    private function markForReview(int $paymentId, int $customerId): void
+    private function markForReview(int $paymentId, int $actorId, string $actorType = 'customer'): void
     {
-        DB::transaction(function () use ($paymentId, $customerId) {
+        DB::transaction(function () use ($paymentId, $actorId, $actorType) {
             DB::table('business_permit_payment_requests')->where('id', $paymentId)->update(['status' => 'review_required', 'qr_image' => null, 'updated_at' => now()]);
-            $this->record($paymentId, 'review_required', 'customer', $customerId);
+            $this->record($paymentId, 'review_required', $actorType, $actorId);
         });
     }
 

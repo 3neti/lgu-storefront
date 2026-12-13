@@ -22,6 +22,17 @@ class PaymentController extends Controller
         return redirect()->route('admin.permit-assessments.show', $assessment)->with('status', 'Payment request prepared for the approved assessment.');
     }
 
+    public function reconcile(int $payment, PaymentWorkflow $workflow): RedirectResponse
+    {
+        try {
+            $workflow->reconcileForStaff($payment, auth()->guard('admin')->id());
+        } catch (ConnectionException|RequestException|RuntimeException $exception) {
+            return back()->withErrors(['payment' => 'Payment status could not be checked. Do not ask the applicant to pay again while confirmation is pending.']);
+        }
+
+        return back()->with('status', 'Payment status checked with the provider.');
+    }
+
     public function show(int $payment, PaymentWorkflow $workflow, XChangePartnerClient $client): View
     {
         $record = $workflow->ownedPayment($payment, auth()->guard('customer')->id());

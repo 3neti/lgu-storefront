@@ -19,7 +19,7 @@ class PermitLifecycleScenario extends Command
 {
     protected $signature = 'permits:scenario';
 
-    protected $description = 'Run a synthetic permit review and assessment scenario and roll back all records';
+    protected $description = 'Run a synthetic permit, assessment and payment reconciliation scenario and roll back all records';
 
     public function handle(ApplicationWorkflow $applications, AssessmentWorkflow $assessments, ApplicationWorkflowDefinition $definitions, PaymentWorkflow $payments): int
     {
@@ -91,6 +91,8 @@ class PermitLifecycleScenario extends Command
 
             $fakeProvider = new class extends XChangePartnerClient
             {
+                public bool $paid = false;
+
                 public function enabled(): bool
                 {
                     return true;
@@ -108,16 +110,24 @@ class PermitLifecycleScenario extends Command
 
                 public function inquiry(object $payment, string $code): array
                 {
-                    return ['target_amount_minor' => 30030, 'collected_total_minor' => 30030, 'is_fully_collected' => true, 'is_terminal' => true];
+                    return ['target_amount_minor' => 30030, 'collected_total_minor' => $this->paid ? 30030 : 0, 'is_fully_collected' => $this->paid, 'is_terminal' => $this->paid];
                 }
             };
             $syntheticPayments = new PaymentWorkflow($assessments, $fakeProvider);
             $syntheticPayments->initiate($paymentId, $customerId);
             $syntheticPayments->check($paymentId, $customerId);
-            if (DB::table('business_permit_payment_requests')->where('id', $paymentId)->value('status') !== 'provider_confirmed') {
+            $pending = DB::table('business_permit_payment_requests')->find($paymentId);
+            if ($pending->status !== 'awaiting_payment' || (int) $pending->provider_collected_minor !== 0) {
+                throw new RuntimeException('An unpaid request did not remain pending.');
+            }
+            $fakeProvider->paid = true;
+            $syntheticPayments->reconcileForStaff($paymentId, $verifierId);
+            $syntheticPayments->reconcileForStaff($paymentId, $verifierId);
+            $reconciled = DB::table('business_permit_payment_requests')->find($paymentId);
+            if ($reconciled->status !== 'provider_confirmed' || (int) $reconciled->provider_target_minor !== 30030 || (int) $reconciled->provider_collected_minor !== 30030 || ! $reconciled->provider_confirmed_at || $reconciled->qr_image !== null || DB::table('business_permit_payment_events')->where('payment_id', $paymentId)->where('action', 'provider_confirmed')->where('actor_type', 'admin')->where('actor_id', $verifierId)->count() !== 1) {
                 throw new RuntimeException('Synthetic provider confirmation did not complete.');
             }
-            $this->info('PASS: Synthetic QR handoff and provider confirmation; no treasury collection recorded.');
+            $this->info('PASS: Synthetic QR, pending payment and idempotent staff reconciliation; no treasury collection recorded.');
 
             return self::SUCCESS;
         } finally {
