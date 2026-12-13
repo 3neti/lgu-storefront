@@ -145,3 +145,42 @@ test('a damaged issued PDF cannot be released', function () {
     expect(fn () => $workflow->release($application->id, 'BP-102', 'Owner', $staff->id, $staff->name))->toThrow(ValidationException::class);
     expect(DB::table('business_permit_authorizations')->where('id', $authorizationId)->value('released_at'))->toBeNull();
 });
+
+test('public verification is available only after release and reveals limited facts', function () {
+    [$customer, $staff, $application] = receiptBackedApplication('0000844');
+    $workflow = app(PermitReleaseWorkflow::class);
+    $workflow->authorize($application->id, 'AUTH-103', true, $staff->id, $staff->name);
+    issueTestPermit($application->id, 'BP-103', $staff);
+    $authorizationId = DB::table('business_permit_authorizations')->where('application_id', $application->id)->value('id');
+    $issuance = DB::table('business_permit_issuances')->where('authorization_id', $authorizationId)->sole();
+    $url = route('permits.verify', $issuance->verification_reference);
+    $this->get($url)->assertNotFound();
+    $workflow->release($application->id, 'BP-103', 'Owner', $staff->id, $staff->name);
+    $this->get($url)->assertOk()->assertSee('BP-103')->assertSee($application->business_name)->assertSee('Within recorded dates')
+        ->assertDontSee($application->owner_name)->assertDontSee($application->business_address)->assertDontSee('0000844')->assertDontSee('AUTH-103');
+    $this->get(route('permits.verify', str_repeat('0', 32)))->assertNotFound();
+    $this->travel(-1)->days();
+    $this->get($url)->assertOk()->assertSee('Validity has not started');
+    $this->travelBack();
+    $this->travel(2)->years();
+    $this->get($url)->assertOk()->assertSee('Recorded validity has ended');
+    $this->travelBack();
+    DB::table('business_permit_issuances')->where('id', $issuance->id)->update(['municipality' => 'Changed']);
+    $this->get($url)->assertNotFound();
+});
+
+test('public verification refuses changed evidence and damaged permit documents', function () {
+    [$customer, $staff, $application] = receiptBackedApplication('0000845');
+    $workflow = app(PermitReleaseWorkflow::class);
+    $workflow->authorize($application->id, 'AUTH-104', true, $staff->id, $staff->name);
+    issueTestPermit($application->id, 'BP-104', $staff);
+    $workflow->release($application->id, 'BP-104', 'Owner', $staff->id, $staff->name);
+    $authorizationId = DB::table('business_permit_authorizations')->where('application_id', $application->id)->value('id');
+    $issuance = DB::table('business_permit_issuances')->where('authorization_id', $authorizationId)->sole();
+    $url = route('permits.verify', $issuance->verification_reference);
+    DB::table('business_permit_issuances')->where('id', $issuance->id)->update(['pdf_base64' => base64_encode('%PDF-altered')]);
+    $this->get($url)->assertNotFound();
+    DB::table('business_permit_issuances')->where('id', $issuance->id)->update(['pdf_base64' => $issuance->pdf_base64]);
+    DB::table('business_permit_applications')->where('id', $application->id)->update(['business_name' => 'Changed']);
+    $this->get($url)->assertNotFound();
+});

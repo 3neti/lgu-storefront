@@ -11,6 +11,7 @@ use App\Domain\BusinessPermits\PaymentWorkflow;
 use App\Domain\BusinessPermits\PermitDocument;
 use App\Domain\BusinessPermits\PermitIssuanceWorkflow;
 use App\Domain\BusinessPermits\PermitReleaseWorkflow;
+use App\Domain\BusinessPermits\PublicPermitVerification;
 use App\Domain\BusinessPermits\TreasuryWorkflow;
 use App\Domain\BusinessPermits\XChangePartnerClient;
 use Illuminate\Console\Command;
@@ -25,7 +26,7 @@ class PermitLifecycleScenario extends Command
 
     protected $description = 'Run a synthetic permit lifecycle through release and roll back all records';
 
-    public function handle(ApplicationWorkflow $applications, AssessmentWorkflow $assessments, ApplicationWorkflowDefinition $definitions, PaymentWorkflow $payments, TreasuryWorkflow $treasury, PermitReleaseWorkflow $permits, PermitDocument $documents, PermitIssuanceWorkflow $issuances): int
+    public function handle(ApplicationWorkflow $applications, AssessmentWorkflow $assessments, ApplicationWorkflowDefinition $definitions, PaymentWorkflow $payments, TreasuryWorkflow $treasury, PermitReleaseWorkflow $permits, PermitDocument $documents, PermitIssuanceWorkflow $issuances, PublicPermitVerification $verification): int
     {
         if (! app()->environment(['local', 'testing'])) {
             $this->error('This scenario is restricted to local and testing environments.');
@@ -162,6 +163,9 @@ class PermitLifecycleScenario extends Command
             if (! str_starts_with($issuedPdf, '%PDF-') || $issuance->pdf_hash !== hash('sha256', $issuedPdf) || $issuance->signatory_name !== 'Scenario Mayor' || $issuance->issued_on !== $today || $issuance->valid_from !== $today) {
                 throw new RuntimeException('Permit issuance did not preserve document details.');
             }
+            if ($verification->find($issuance->verification_reference) !== null) {
+                throw new RuntimeException('An unreleased permit was publicly verifiable.');
+            }
             $permits->release($applicationId, 'SCENARIO-001', 'Scenario Applicant', $verifierId, 'Scenario Verifier');
             $permits->release($applicationId, 'SCENARIO-001', 'Scenario Applicant', $verifierId, 'Scenario Verifier');
             $permit = DB::table('business_permit_authorizations')->find($authorizationId);
@@ -173,6 +177,11 @@ class PermitLifecycleScenario extends Command
                 throw new RuntimeException('Released permit record did not render as a PDF.');
             }
             $this->info('PASS: Issued permit PDF, frozen template and release of the same document.');
+            $public = $verification->find($issuance->verification_reference);
+            if (! $public || $public['permit_number'] !== 'SCENARIO-001' || $public['business_name'] !== 'Scenario Business' || $public['date_status'] !== 'within_dates' || $verification->find(str_repeat('0', 32)) !== null) {
+                throw new RuntimeException('Public permit verification failed.');
+            }
+            $this->info('PASS: Released permit public verification with limited facts.');
 
             return self::SUCCESS;
         } finally {

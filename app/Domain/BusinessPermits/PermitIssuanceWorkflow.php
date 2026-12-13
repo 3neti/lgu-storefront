@@ -47,10 +47,14 @@ class PermitIssuanceWorkflow
                 }
                 $template = ['version' => 'municipal-permit-v1', 'municipality' => $data['municipality'], 'heading' => $data['heading'], 'statement' => $data['statement']];
                 $templateJson = json_encode($template, JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE);
-                $pdf = Pdf::loadView('business-permits.official-permit', [...$source, 'details' => $data, 'template' => $template])->setPaper('a4')->setOption(['isRemoteEnabled' => false, 'isPhpEnabled' => false])->output();
+                $reference = bin2hex(random_bytes(16));
+                $verificationUrl = rtrim((string) config('app.url'), '/').route('permits.verify', ['reference' => $reference], false);
+                $pdf = Pdf::loadView('business-permits.official-permit', [...$source, 'details' => $data, 'template' => $template, 'verificationUrl' => $verificationUrl])->setPaper('a4')->setOption(['isRemoteEnabled' => false, 'isPhpEnabled' => false])->output();
                 if (! str_starts_with($pdf, '%PDF-')) {
                     throw new \RuntimeException('The permit PDF could not be generated.');
                 }
+
+                $verificationFacts = PublicPermitVerification::facts($source['application'], (object) [...$data, 'pdf_hash' => hash('sha256', $pdf)], $authorization->evidence_hash, $reference);
 
                 return DB::table('business_permit_issuances')->insertGetId([
                     'authorization_id' => $authorization->id, 'permit_number' => $data['permit_number'], 'issued_on' => $data['issued_on'],
@@ -58,6 +62,7 @@ class PermitIssuanceWorkflow
                     'signatory_name' => $data['signatory_name'], 'signatory_title' => $data['signatory_title'],
                     'template_snapshot' => $templateJson, 'template_hash' => hash('sha256', $templateJson),
                     'pdf_base64' => base64_encode($pdf), 'pdf_hash' => hash('sha256', $pdf), 'issued_by' => $staffId, 'issued_by_name' => $staffName, 'issued_at' => now(),
+                    'verification_reference' => $reference, 'verification_hash' => PublicPermitVerification::fingerprint($verificationFacts),
                 ]);
             });
         } catch (UniqueConstraintViolationException) {

@@ -5,6 +5,7 @@ use App\Http\Controllers\Domain\BusinessPermits\AssessmentController;
 use App\Http\Controllers\Domain\BusinessPermits\PaymentController;
 use App\Http\Controllers\Domain\BusinessPermits\PermitDocumentController;
 use App\Http\Controllers\Domain\BusinessPermits\PermitReleaseController;
+use App\Http\Controllers\Domain\BusinessPermits\PublicPermitVerificationController;
 use App\Http\Controllers\Domain\BusinessPermits\StaffReviewController;
 use App\Http\Controllers\Domain\BusinessPermits\SubmitApplicationController;
 use App\Http\Controllers\Domain\BusinessPermits\TreasuryController;
@@ -12,6 +13,8 @@ use App\Http\Middleware\RememberPermitApplicationDestination;
 use Illuminate\Support\Facades\Route;
 use Webkul\Core\Http\Middleware\NoCacheMiddleware;
 use Webkul\Shop\Http\Middleware\AuthenticateCustomer;
+
+Route::get('/permits/verify/{reference}', PublicPermitVerificationController::class)->where('reference', '[a-f0-9]{32}')->middleware([NoCacheMiddleware::class, 'throttle:30,1'])->name('permits.verify');
 
 Route::get('/business-permits/new', [BusinessPermitApplicationController::class, 'create'])->middleware([NoCacheMiddleware::class, RememberPermitApplicationDestination::class, AuthenticateCustomer::class])->name('business-permits.create');
 Route::middleware([AuthenticateCustomer::class, NoCacheMiddleware::class])->group(function () {

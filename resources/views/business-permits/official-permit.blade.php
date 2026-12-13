@@ -16,4 +16,5 @@
     <tr><td><div class="label">Official receipt</div><div class="value">{{ $receipt->receipt_number }} · {{ $receipt->receipt_date }}</div></td><td><div class="label">Authorization reference</div><div class="value">{{ $authorization->authorization_reference }}</div></td></tr></table>
     <div class="sign"><div class="sign-box"><strong>{{ $details['signatory_name'] }}</strong><br>{{ $details['signatory_title'] }}</div></div>
     <div class="note">Signature of the municipal signatory is required. This document does not contain a digital signature.</div>
+    <div class="note">Verify after release: {{ $verificationUrl }}</div>
 </div></body></html>
