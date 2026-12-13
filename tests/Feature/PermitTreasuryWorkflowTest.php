@@ -70,12 +70,12 @@ test('receipt numbers cannot be reused or changed and invalid dates are rejected
     [$customer, $staff, $paymentId] = confirmedTreasuryPayment();
     [$secondCustomer, $secondStaff, $secondPaymentId] = confirmedTreasuryPayment();
     $treasury = app(TreasuryWorkflow::class);
-    $treasury->recordCollection($paymentId, $staff->id, $staff->name);
-    $treasury->recordCollection($secondPaymentId, $staff->id, $staff->name);
+    $firstCollection = $treasury->recordCollection($paymentId, $staff->id, $staff->name);
+    $secondCollection = $treasury->recordCollection($secondPaymentId, $staff->id, $staff->name);
     $date = now()->toDateString();
     $treasury->recordReceipt($paymentId, '0000123', $date, $staff->id, $staff->name);
     expect(fn () => $treasury->recordReceipt($secondPaymentId, '0000123', $date, $staff->id, $staff->name))->toThrow(ValidationException::class);
     expect(fn () => $treasury->recordReceipt($paymentId, '0000124', $date, $staff->id, $staff->name))->toThrow(ValidationException::class);
     expect(fn () => $treasury->recordReceipt($secondPaymentId, '0000124', now()->addDay()->toDateString(), $staff->id, $staff->name))->toThrow(ValidationException::class);
-    expect(DB::table('business_permit_receipts')->count())->toBe(1);
+    expect(DB::table('business_permit_receipts')->whereIn('collection_id', [$firstCollection, $secondCollection])->count())->toBe(1);
 });

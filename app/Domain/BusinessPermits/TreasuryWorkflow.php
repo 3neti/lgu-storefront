@@ -43,7 +43,7 @@ class TreasuryWorkflow
         });
     }
 
-    public function recordReceipt(int $paymentId, string $number, string $date, int $staffId, string $staffName): int
+    public function recordReceipt(int $paymentId, string $number, string $date, int $staffId, string $staffName, ?int $stockId = null): int
     {
         $number = strtoupper(trim($number));
         Validator::make(['receipt_number' => $number, 'receipt_date' => $date], [
@@ -52,7 +52,7 @@ class TreasuryWorkflow
         ])->validate();
 
         try {
-            return DB::transaction(function () use ($paymentId, $number, $date, $staffId, $staffName) {
+            return DB::transaction(function () use ($paymentId, $number, $date, $staffId, $staffName, $stockId) {
                 $payment = DB::table('business_permit_payment_requests')->where('id', $paymentId)->lockForUpdate()->first();
                 abort_unless($payment, 404);
                 $this->payments->validateCurrent($payment);
@@ -68,6 +68,11 @@ class TreasuryWorkflow
 
                     return $existing->id;
                 }
+                $stock = DB::table('permit_receipt_stock')->where('number', $number)->lockForUpdate()->first();
+                if (($stock && ((int) $stock->id !== $stockId || $stock->receipt_id)) || (! $stock && $stockId !== null)) {
+                    throw ValidationException::withMessages(['receipt_number' => 'This number belongs to controlled receipt stock.']);
+                }
+
                 if (DB::table('business_permit_receipts')->where('receipt_number', $number)->exists()) {
                     throw ValidationException::withMessages(['receipt_number' => 'This official receipt number is already recorded.']);
                 }

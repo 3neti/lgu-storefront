@@ -44,7 +44,9 @@ class PaymentController extends Controller
         $collection = DB::table('business_permit_collections')->where('payment_id', $payment)->first();
         $receipt = $collection ? DB::table('business_permit_receipts')->where('collection_id', $collection->id)->first() : null;
 
-        return view('business-permits.payment', ['payment' => $record, 'qr' => $qr, 'enabled' => $client->enabled(), 'collection' => $collection, 'receipt' => $receipt]);
+        $instantFulfilled = DB::table('permit_instant_checkouts')->where('payment_id', $payment)->whereNotNull('fulfilled_at')->exists();
+
+        return view('business-permits.payment', ['payment' => $record, 'qr' => $qr, 'enabled' => $client->enabled(), 'collection' => $collection, 'receipt' => $receipt, 'instantFulfilled' => $instantFulfilled]);
     }
 
     public function initiate(int $payment, PaymentWorkflow $workflow): RedirectResponse

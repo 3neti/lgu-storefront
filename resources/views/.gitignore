@@ -20,3 +20,5 @@ business-permits/assessments/*
 !business-permits/permit-document.blade.php
 !business-permits/official-permit.blade.php
 !business-permits/public-verification.blade.php
+
+!business-permits/instant-receipt.blade.php

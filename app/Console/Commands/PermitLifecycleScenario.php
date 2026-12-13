@@ -7,6 +7,7 @@ use App\Domain\BusinessPermits\ApplicationWorkflow;
 use App\Domain\BusinessPermits\ApplicationWorkflowDefinition;
 use App\Domain\BusinessPermits\AssessmentWorkflow;
 use App\Domain\BusinessPermits\BusinessPermitApplication;
+use App\Domain\BusinessPermits\InstantCheckout;
 use App\Domain\BusinessPermits\OfficeCoordination;
 use App\Domain\BusinessPermits\PaymentWorkflow;
 use App\Domain\BusinessPermits\PermitDocument;
@@ -25,7 +26,7 @@ use Symfony\Component\HttpKernel\Exception\HttpException;
 
 class PermitLifecycleScenario extends Command
 {
-    protected $signature = 'permits:scenario {--office}';
+    protected $signature = 'permits:scenario {--office} {--instant}';
 
     protected $description = 'Run a synthetic permit lifecycle through release and roll back all records';
 
@@ -38,6 +39,7 @@ class PermitLifecycleScenario extends Command
         }
 
         $previousDefinition = config('permit-workflow.staff_definition_id');
+        $previousInstant = config('permit-workflow.instant');
         DB::beginTransaction();
         try {
             $definitions->load(ApplicationWorkflowDefinition::CURRENT_VERSION);
@@ -55,6 +57,13 @@ class PermitLifecycleScenario extends Command
             ]);
             $repository = app(WorkflowDefinitionRepository::class);
             $municipalityKey = 'scenario-'.$token;
+            if ($this->option('instant')) {
+                $definitionId = $repository->storeDraft($municipalityKey, file_get_contents(app_path('Domain/BusinessPermits/Definitions/instant-permit.v1.yaml')), $staffId);
+                $repository->publish($definitionId, $staffId);
+                $this->instant($applicationId, $customerId, $definitionId, $staffId, $verifierId, $approverId, $token);
+
+                return self::SUCCESS;
+            }
             $officeProfile = $this->option('office');
             $profile = $officeProfile ? 'office-permit' : 'staff-permit';
             $definitionId = $repository->storeDraft($municipalityKey, file_get_contents(app_path('Domain/BusinessPermits/Definitions/'.$profile.'.v1.yaml')), $staffId);
@@ -246,8 +255,74 @@ class PermitLifecycleScenario extends Command
             return self::SUCCESS;
         } finally {
             config(['permit-workflow.staff_definition_id' => $previousDefinition]);
+            config(['permit-workflow.instant' => $previousInstant]);
             DB::rollBack();
             $this->info('Scenario records rolled back.');
         }
+    }
+
+    private function instant(int $applicationId, int $customerId, int $definitionId, int $staffId, int $verifierId, int $approverId, string $token): void
+    {
+        config(['permit-workflow.instant' => ['SCENARIO' => [
+            'definition_id' => $definitionId, 'amount' => '300.30', 'authority' => 'TEST AUTHORITY',
+            'municipality' => 'Test Municipality', 'signatory_name' => 'Test Mayor', 'signatory_title' => 'Mayor',
+            'heading' => 'TEST Permit', 'statement' => 'Synthetic scenario document', 'receipt_heading' => 'TEST Receipt',
+            'pool' => $token, 'permit_prefix' => 'TEST-INSTANT', 'valid_days' => 30,
+            'preparer' => $staffId, 'verifier' => $verifierId, 'approver' => $approverId,
+        ]]]);
+        $stock = ['pool' => $token, 'number' => strtoupper('TEST-'.$token)];
+        DB::table('permit_receipt_stock')->insert($stock);
+        $fake = new class extends XChangePartnerClient
+        {
+            public bool $paid = false;
+
+            public function enabled(): bool
+            {
+                return true;
+            }
+
+            public function issue(object $payment, string $secret): string
+            {
+                return 'INSTANT-SCENARIO';
+            }
+
+            public function attempt(object $payment, string $code): array
+            {
+                return ['reference' => 'TEST', 'expires_at' => now()->addMinutes(10)->toIso8601String(), 'image' => base64_encode('synthetic')];
+            }
+
+            public function inquiry(object $payment, string $code): array
+            {
+                return ['target_amount_minor' => 30030, 'collected_total_minor' => $this->paid ? 30030 : 0, 'is_fully_collected' => $this->paid, 'is_terminal' => $this->paid];
+            }
+        };
+        $payments = new PaymentWorkflow(app(AssessmentWorkflow::class), $fake);
+        $checkout = app()->makeWith(InstantCheckout::class, ['payments' => $payments]);
+        $payment = $checkout->begin($applicationId, $customerId, 'Scenario Applicant');
+        $payments->initiate($payment, $customerId);
+        $checkout->process($applicationId);
+        if (DB::table('permit_receipt_stock')->where('pool', $token)->whereNotNull('receipt_id')->exists()) {
+            throw new RuntimeException('An unpaid checkout consumed receipt stock.');
+        }
+        $fake->paid = true;
+        DB::table('permit_receipt_stock')->where('pool', $token)->delete();
+        try {
+            $checkout->process($applicationId);
+            throw new RuntimeException('Checkout fulfilled without receipt stock.');
+        } catch (ValidationException $exception) {
+            if (($exception->errors()['instant'][0] ?? null) !== 'Official receipt stock is exhausted.') {
+                throw $exception;
+            }
+        }
+        DB::table('permit_receipt_stock')->insert($stock);
+        $checkout->process($applicationId);
+        $checkout->process($applicationId);
+        if (! str_starts_with($checkout->receipt($applicationId), '%PDF-')
+            || ! str_starts_with(app(PermitDocument::class)->render($applicationId, true), '%PDF-')
+            || ! DB::table('permit_workflow_runs')->where('application_id', $applicationId)->whereNotNull('completed_at')->exists()
+            || DB::table('permit_receipt_stock')->where('pool', $token)->whereNotNull('receipt_id')->count() !== 1) {
+            throw new RuntimeException('Instant fulfillment did not release both documents with one stock allocation.');
+        }
+        $this->info('PASS: Instant checkout, pending payment, stock exhaustion and recovery, idempotent fulfillment, and both PDFs.');
     }
 }

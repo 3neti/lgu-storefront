@@ -13,4 +13,10 @@
             </div>
         </div></div>
     </div>
+    @if ($instantFulfilled ?? false)
+        <div class="container px-4 pb-8">
+            <a class="underline" download href="{{ route('business-permits.document', $payment->application_id) }}">Download permit</a>
+            <a class="underline" href="{{ route('business-permits.receipt', $payment->application_id) }}">Download official receipt</a>
+        </div>
+    @endif
 </x-shop::layouts>

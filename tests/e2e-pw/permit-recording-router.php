@@ -54,4 +54,34 @@ $app->singleton(XChangePartnerClient::class, fn () => new class extends XChangeP
     }
 });
 Http::preventStrayRequests();
+if (getenv('PERMIT_RECORDING_PROFILE') === 'instant') {
+    $db = \Illuminate\Support\Facades\DB::class;
+    $definitionId = $db::table('permit_workflow_definitions')->where('workflow', 'instant_permit')->value('id');
+    if (! $definitionId) {
+        $repository = $app->make(\App\Domain\BusinessPermits\WorkflowDefinitionRepository::class);
+        $definitionId = $repository->storeDraft('browser-test', file_get_contents(app_path('Domain/BusinessPermits/Definitions/instant-permit.v1.yaml')), 1);
+        $repository->publish($definitionId, 1);
+        $db::table('permit_receipt_stock')->insert(['pool' => 'browser-test', 'number' => 'TEST-001']);
+    }
+    $policy = [
+        'definition_id' => $definitionId, 'amount' => '12.34', 'authority' => 'TEST ONLY',
+        'municipality' => 'Test Municipality', 'signatory_name' => 'Test Mayor', 'signatory_title' => 'Mayor',
+        'heading' => 'TEST Permit', 'statement' => 'Simulated browser acceptance fixture', 'receipt_heading' => 'TEST Receipt',
+        'pool' => 'browser-test', 'permit_prefix' => 'TEST-INSTANT', 'valid_days' => 30,
+        'preparer' => 1, 'verifier' => 2, 'approver' => 3,
+    ];
+    config(['permit-workflow.instant' => array_fill_keys($db::table('products')->where('sku', 'like', 'MAYOR-%')->pluck('sku')->all(), $policy)]);
+    if ($path === '/__instant_tick' && $_SERVER['REQUEST_METHOD'] === 'POST') {
+        \Illuminate\Support\Facades\Artisan::call('permits:reconcile-instant');
+        header('Content-Type: application/json');
+        echo json_encode([
+            'payments' => $db::table('business_permit_payment_requests')->count(),
+            'receipts' => $db::table('business_permit_receipts')->count(),
+            'permits' => $db::table('business_permit_issuances')->count(),
+            'allocations' => $db::table('permit_receipt_stock')->whereNotNull('receipt_id')->count(),
+        ], JSON_THROW_ON_ERROR);
+
+        return true;
+    }
+}
 $app->handleRequest(Request::capture());

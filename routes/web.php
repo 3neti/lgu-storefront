@@ -25,6 +25,7 @@ Route::middleware([AuthenticateCustomer::class, NoCacheMiddleware::class])->grou
     Route::put('/business-permits/{businessPermit}', [BusinessPermitApplicationController::class, 'update'])->name('business-permits.update');
     Route::post('/business-permits/{businessPermit}/submit', SubmitApplicationController::class)->name('business-permits.submit');
     Route::get('/business-permits/{businessPermit}/document', [PermitDocumentController::class, 'customer'])->name('business-permits.document');
+    Route::get('/business-permits/{businessPermit}/receipt', [PermitDocumentController::class, 'receipt'])->name('business-permits.receipt');
     Route::get('/permit-payments/{payment}', [PaymentController::class, 'show'])->name('business-permits.payment.show');
     Route::post('/permit-payments/{payment}/initiate', [PaymentController::class, 'initiate'])->middleware('throttle:10,1')->name('business-permits.payment.initiate');
     Route::post('/permit-payments/{payment}/check', [PaymentController::class, 'check'])->middleware('throttle:30,1')->name('business-permits.payment.check');
