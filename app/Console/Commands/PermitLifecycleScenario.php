@@ -160,7 +160,7 @@ class PermitLifecycleScenario extends Command
             $issuanceId = $issuances->issue($applicationId, ['permit_number' => 'SCENARIO-001', 'issued_on' => $today, 'valid_from' => $today, 'valid_until' => now()->addYear()->toDateString(), 'municipality' => 'Scenario Municipality', 'signatory_name' => 'Scenario Mayor', 'signatory_title' => 'Municipal Mayor', 'heading' => 'Business Permit', 'statement' => 'Scenario permit statement.', 'issue_confirmed' => true], $approverId, 'Scenario Approver');
             $issuance = DB::table('business_permit_issuances')->find($issuanceId);
             $issuedPdf = $documents->render($applicationId);
-            if (! str_starts_with($issuedPdf, '%PDF-') || $issuance->pdf_hash !== hash('sha256', $issuedPdf) || $issuance->signatory_name !== 'Scenario Mayor' || $issuance->issued_on !== $today || $issuance->valid_from !== $today) {
+            if (! str_starts_with($issuedPdf, '%PDF-') || $issuance->pdf_hash !== hash('sha256', $issuedPdf) || $issuance->signatory_name !== 'Scenario Mayor' || $issuance->issued_on !== $today || $issuance->valid_from !== $today || json_decode($issuance->template_snapshot, true)['version'] !== 'municipal-permit-v2') {
                 throw new RuntimeException('Permit issuance did not preserve document details.');
             }
             if ($verification->find($issuance->verification_reference) !== null) {

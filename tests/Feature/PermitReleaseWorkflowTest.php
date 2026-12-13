@@ -119,6 +119,7 @@ test('issuance requires authorization, valid dates and an issuing permission', f
     $issuance = DB::table('business_permit_issuances')->where('authorization_id', $authorizationId)->sole();
     expect($issuance->signatory_name)->toBe('Test Mayor')->and($issuance->valid_until)->toBe($input['valid_until']);
     expect(json_decode($issuance->template_snapshot, true)['municipality'])->toBe('Test Municipality');
+    expect(json_decode($issuance->template_snapshot, true)['version'])->toBe('municipal-permit-v2');
 });
 
 test('released PDF is the frozen issued artifact and detects tampering', function () {

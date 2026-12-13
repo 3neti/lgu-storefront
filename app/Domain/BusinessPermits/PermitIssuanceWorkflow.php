@@ -7,6 +7,7 @@ use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Validator;
 use Illuminate\Validation\ValidationException;
+use SimpleSoftwareIO\QrCode\Generator;
 
 class PermitIssuanceWorkflow
 {
@@ -45,11 +46,12 @@ class PermitIssuanceWorkflow
                 if (DB::table('business_permit_authorizations')->where('permit_number', $data['permit_number'])->exists()) {
                     throw ValidationException::withMessages(['permit_number' => 'This permit number is already recorded.']);
                 }
-                $template = ['version' => 'municipal-permit-v1', 'municipality' => $data['municipality'], 'heading' => $data['heading'], 'statement' => $data['statement']];
+                $template = ['version' => 'municipal-permit-v2', 'municipality' => $data['municipality'], 'heading' => $data['heading'], 'statement' => $data['statement']];
                 $templateJson = json_encode($template, JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE);
                 $reference = bin2hex(random_bytes(16));
                 $verificationUrl = rtrim((string) config('app.url'), '/').route('permits.verify', ['reference' => $reference], false);
-                $pdf = Pdf::loadView('business-permits.official-permit', [...$source, 'details' => $data, 'template' => $template, 'verificationUrl' => $verificationUrl])->setPaper('a4')->setOption(['isRemoteEnabled' => false, 'isPhpEnabled' => false])->output();
+                $verificationQr = base64_encode((string) (new Generator)->format('svg')->size(240)->margin(4)->errorCorrection('M')->generate($verificationUrl));
+                $pdf = Pdf::loadView('business-permits.official-permit', [...$source, 'details' => $data, 'template' => $template, 'verificationUrl' => $verificationUrl, 'verificationQr' => $verificationQr])->setPaper('a4')->setOption(['isRemoteEnabled' => false, 'isPhpEnabled' => false])->output();
                 if (! str_starts_with($pdf, '%PDF-')) {
                     throw new \RuntimeException('The permit PDF could not be generated.');
                 }
