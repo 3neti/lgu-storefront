@@ -9,6 +9,7 @@ use App\Domain\BusinessPermits\AssessmentWorkflow;
 use App\Domain\BusinessPermits\BusinessPermitApplication;
 use App\Domain\BusinessPermits\PaymentWorkflow;
 use App\Domain\BusinessPermits\PermitDocument;
+use App\Domain\BusinessPermits\PermitIssuanceWorkflow;
 use App\Domain\BusinessPermits\PermitReleaseWorkflow;
 use App\Domain\BusinessPermits\TreasuryWorkflow;
 use App\Domain\BusinessPermits\XChangePartnerClient;
@@ -24,7 +25,7 @@ class PermitLifecycleScenario extends Command
 
     protected $description = 'Run a synthetic permit lifecycle through release and roll back all records';
 
-    public function handle(ApplicationWorkflow $applications, AssessmentWorkflow $assessments, ApplicationWorkflowDefinition $definitions, PaymentWorkflow $payments, TreasuryWorkflow $treasury, PermitReleaseWorkflow $permits, PermitDocument $documents): int
+    public function handle(ApplicationWorkflow $applications, AssessmentWorkflow $assessments, ApplicationWorkflowDefinition $definitions, PaymentWorkflow $payments, TreasuryWorkflow $treasury, PermitReleaseWorkflow $permits, PermitDocument $documents, PermitIssuanceWorkflow $issuances): int
     {
         if (! app()->environment(['local', 'testing'])) {
             $this->error('This scenario is restricted to local and testing environments.');
@@ -155,6 +156,12 @@ class PermitLifecycleScenario extends Command
             if (! str_starts_with($documents->render($applicationId), '%PDF-')) {
                 throw new RuntimeException('Permit preview did not render as a PDF.');
             }
+            $issuanceId = $issuances->issue($applicationId, ['permit_number' => 'SCENARIO-001', 'issued_on' => $today, 'valid_from' => $today, 'valid_until' => now()->addYear()->toDateString(), 'municipality' => 'Scenario Municipality', 'signatory_name' => 'Scenario Mayor', 'signatory_title' => 'Municipal Mayor', 'heading' => 'Business Permit', 'statement' => 'Scenario permit statement.', 'issue_confirmed' => true], $approverId, 'Scenario Approver');
+            $issuance = DB::table('business_permit_issuances')->find($issuanceId);
+            $issuedPdf = $documents->render($applicationId);
+            if (! str_starts_with($issuedPdf, '%PDF-') || $issuance->pdf_hash !== hash('sha256', $issuedPdf) || $issuance->signatory_name !== 'Scenario Mayor' || $issuance->issued_on !== $today || $issuance->valid_from !== $today) {
+                throw new RuntimeException('Permit issuance did not preserve document details.');
+            }
             $permits->release($applicationId, 'SCENARIO-001', 'Scenario Applicant', $verifierId, 'Scenario Verifier');
             $permits->release($applicationId, 'SCENARIO-001', 'Scenario Applicant', $verifierId, 'Scenario Verifier');
             $permit = DB::table('business_permit_authorizations')->find($authorizationId);
@@ -162,10 +169,10 @@ class PermitLifecycleScenario extends Command
                 throw new RuntimeException('Permit authorization or release did not match the scenario.');
             }
             $this->info('PASS: Receipt-backed authorization and idempotent permit release.');
-            if (! str_starts_with($documents->render($applicationId, true), '%PDF-')) {
+            if ($documents->render($applicationId, true) !== $issuedPdf) {
                 throw new RuntimeException('Released permit record did not render as a PDF.');
             }
-            $this->info('PASS: Authorized preview and released permit record PDFs.');
+            $this->info('PASS: Issued permit PDF, frozen template and release of the same document.');
 
             return self::SUCCESS;
         } finally {

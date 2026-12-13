@@ -58,5 +58,6 @@ Route::prefix(config('app.admin_url'))->middleware(['admin', NoCacheMiddleware::
     Route::get('/permit-release/{application}', [PermitReleaseController::class, 'show'])->name('admin.permit-release.show');
     Route::get('/permit-release/{application}/document', [PermitDocumentController::class, 'staff'])->name('admin.permit-release.document');
     Route::post('/permit-release/{application}/authorize', [PermitReleaseController::class, 'authorizePermit'])->name('admin.permit-release.authorize');
+    Route::post('/permit-release/{application}/issue', [PermitReleaseController::class, 'issue'])->name('admin.permit-release.issue');
     Route::post('/permit-release/{application}/release', [PermitReleaseController::class, 'release'])->name('admin.permit-release.release');
 });

@@ -18,3 +18,4 @@ business-permits/assessments/*
 !business-permits/release-index.blade.php
 !business-permits/release-show.blade.php
 !business-permits/permit-document.blade.php
+!business-permits/official-permit.blade.php

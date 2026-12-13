@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers\Domain\BusinessPermits;
 
+use App\Domain\BusinessPermits\PermitIssuanceWorkflow;
 use App\Domain\BusinessPermits\PermitReleaseWorkflow;
 use App\Http\Controllers\Controller;
 use Illuminate\Http\RedirectResponse;
@@ -37,8 +38,17 @@ class PermitReleaseController extends Controller
             ->select('applications.id', 'applications.business_name', 'applications.owner_name', 'applications.fee_name', 'receipts.receipt_number', 'receipts.receipt_date')->first();
         abort_unless($record, 404);
         $authorization = DB::table('business_permit_authorizations')->where('application_id', $application)->first();
+        $issuance = $authorization ? DB::table('business_permit_issuances')->where('authorization_id', $authorization->id)->first() : null;
 
-        return view('business-permits.release-show', compact('record', 'authorization'));
+        return view('business-permits.release-show', compact('record', 'authorization', 'issuance'));
+    }
+
+    public function issue(Request $request, int $application, PermitIssuanceWorkflow $workflow): RedirectResponse
+    {
+        $actor = auth()->guard('admin')->user();
+        $workflow->issue($application, $request->only(['permit_number', 'issued_on', 'valid_from', 'valid_until', 'municipality', 'signatory_name', 'signatory_title', 'heading', 'statement', 'issue_confirmed']), $actor->id, $actor->name);
+
+        return redirect()->route('admin.permit-release.show', $application)->with('status', 'Permit issued. Print the document for the municipal signatory.');
     }
 
     public function authorizePermit(Request $request, int $application, PermitReleaseWorkflow $workflow): RedirectResponse

@@ -58,6 +58,14 @@ class PermitReleaseWorkflow
 
                     return;
                 }
+                $issuance = DB::table('business_permit_issuances')->where('authorization_id', $authorization->id)->first();
+                if (! $issuance || $issuance->permit_number !== $permitNumber) {
+                    throw ValidationException::withMessages(['release' => 'An issued permit with the same permit number is required before release.']);
+                }
+                $pdf = base64_decode($issuance->pdf_base64, true);
+                if (! is_string($pdf) || ! str_starts_with($pdf, '%PDF-') || ! hash_equals($issuance->pdf_hash, hash('sha256', $pdf))) {
+                    throw ValidationException::withMessages(['release' => 'The issued permit document failed its integrity check.']);
+                }
                 if (DB::table('business_permit_authorizations')->where('permit_number', $permitNumber)->exists()) {
                     throw ValidationException::withMessages(['permit_number' => 'This permit number is already recorded.']);
                 }

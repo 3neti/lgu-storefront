@@ -1,0 +1,67 @@
+<?php
+
+namespace App\Domain\BusinessPermits;
+
+use Barryvdh\DomPDF\Facade\Pdf;
+use Illuminate\Database\UniqueConstraintViolationException;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Validator;
+use Illuminate\Validation\ValidationException;
+
+class PermitIssuanceWorkflow
+{
+    public function __construct(private PermitReleaseWorkflow $workflow) {}
+
+    /** @param array<string, mixed> $input */
+    public function issue(int $applicationId, array $input, int $staffId, string $staffName): int
+    {
+        $data = Validator::make($input, [
+            'permit_number' => ['required', 'string', 'max:100', 'regex:/\A[A-Za-z0-9][A-Za-z0-9\/-]*\z/'],
+            'issued_on' => ['required', 'date_format:Y-m-d', 'before_or_equal:today'],
+            'valid_from' => ['required', 'date_format:Y-m-d', 'after_or_equal:issued_on'],
+            'valid_until' => ['required', 'date_format:Y-m-d', 'after_or_equal:valid_from'],
+            'municipality' => ['required', 'string', 'max:100'], 'signatory_name' => ['required', 'string', 'max:100'],
+            'signatory_title' => ['required', 'string', 'max:100'], 'heading' => ['required', 'string', 'max:80'],
+            'statement' => ['required', 'string', 'max:500'], 'issue_confirmed' => ['accepted'],
+        ])->validate();
+        $data['permit_number'] = strtoupper(trim($data['permit_number']));
+        foreach (['municipality', 'signatory_name', 'signatory_title', 'heading', 'statement'] as $key) {
+            $data[$key] = trim($data[$key]);
+            if ($data[$key] === '') {
+                throw ValidationException::withMessages([$key => 'This field is required.']);
+            }
+        }
+        try {
+            return DB::transaction(function () use ($applicationId, $data, $staffId, $staffName) {
+                $source = $this->workflow->documentData($applicationId);
+                $authorization = $source['authorization'];
+                $existing = DB::table('business_permit_issuances')->where('authorization_id', $authorization->id)->first();
+                if ($existing) {
+                    throw ValidationException::withMessages(['issuance' => 'This permit has already been issued.']);
+                }
+                if ($authorization->released_at) {
+                    throw ValidationException::withMessages(['issuance' => 'Previously released records require a separate migration process.']);
+                }
+                if (DB::table('business_permit_authorizations')->where('permit_number', $data['permit_number'])->exists()) {
+                    throw ValidationException::withMessages(['permit_number' => 'This permit number is already recorded.']);
+                }
+                $template = ['version' => 'municipal-permit-v1', 'municipality' => $data['municipality'], 'heading' => $data['heading'], 'statement' => $data['statement']];
+                $templateJson = json_encode($template, JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE);
+                $pdf = Pdf::loadView('business-permits.official-permit', [...$source, 'details' => $data, 'template' => $template])->setPaper('a4')->setOption(['isRemoteEnabled' => false, 'isPhpEnabled' => false])->output();
+                if (! str_starts_with($pdf, '%PDF-')) {
+                    throw new \RuntimeException('The permit PDF could not be generated.');
+                }
+
+                return DB::table('business_permit_issuances')->insertGetId([
+                    'authorization_id' => $authorization->id, 'permit_number' => $data['permit_number'], 'issued_on' => $data['issued_on'],
+                    'valid_from' => $data['valid_from'], 'valid_until' => $data['valid_until'], 'municipality' => $data['municipality'],
+                    'signatory_name' => $data['signatory_name'], 'signatory_title' => $data['signatory_title'],
+                    'template_snapshot' => $templateJson, 'template_hash' => hash('sha256', $templateJson),
+                    'pdf_base64' => base64_encode($pdf), 'pdf_hash' => hash('sha256', $pdf), 'issued_by' => $staffId, 'issued_by_name' => $staffName, 'issued_at' => now(),
+                ]);
+            });
+        } catch (UniqueConstraintViolationException) {
+            throw ValidationException::withMessages(['permit_number' => 'This permit number is already in use or this permit is already issued.']);
+        }
+    }
+}

@@ -67,6 +67,7 @@ class AppServiceProvider extends ServiceProvider
         config()->set('acl', array_merge(config('acl', []), [
             ['key' => 'permit-release', 'name' => 'View permit release', 'route' => ['admin.permit-release.index', 'admin.permit-release.show', 'admin.permit-release.document'], 'sort' => 6],
             ['key' => 'permit-release.authorize', 'name' => 'Record permit authorization', 'route' => 'admin.permit-release.authorize', 'sort' => 1],
+            ['key' => 'permit-release.issue', 'name' => 'Issue permit', 'route' => 'admin.permit-release.issue', 'sort' => 2],
             ['key' => 'permit-release.release', 'name' => 'Record permit release', 'route' => 'admin.permit-release.release', 'sort' => 2],
         ]));
 
