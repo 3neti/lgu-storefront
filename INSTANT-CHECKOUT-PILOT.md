@@ -77,6 +77,8 @@ This checks the two PDFs, repeated refreshes, single fulfillment, and access fro
 
 ## Go-live checklist for the first SKU
 
+Record the approvals and the supervised transaction results in the [Treasury and permitting office sign-off packet](INSTANT-CHECKOUT-PILOT-SIGN-OFF.md).
+
 Complete and record both office sign-offs before the supervised live transaction. Keep the target deployment restricted to authorized testers until the transaction passes and both offices accept the results. The local ₱1 acceptance run provides evidence of the checkout behavior. Use the municipality's approved fee for the supervised live transaction on the target deployment.
 
 ### Treasury sign-off
