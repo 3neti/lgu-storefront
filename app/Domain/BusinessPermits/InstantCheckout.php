@@ -21,7 +21,40 @@ class InstantCheckout
 
     public static function policy(string $sku): ?array
     {
-        return config('permit-workflow.instant', [])[$sku] ?? null;
+        $policy = config('permit-workflow.instant', [])[$sku] ?? null;
+        $selection = app(PermitCommissioning::class)->selection($sku);
+        if ($selection === null) {
+            return $policy;
+        }
+        if ($selection['mode'] !== 'self_service') {
+            return null;
+        }
+        if (! $policy || (int) ($policy['definition_id'] ?? 0) !== (int) $selection['definition_id']) {
+            throw ValidationException::withMessages(['instant' => 'The published checkout policy is unavailable.']);
+        }
+
+        return $policy;
+    }
+
+    public static function validatePolicy(array $policy): array
+    {
+        return Validator::make($policy, [
+            'definition_id' => 'required|integer|min:1',
+            'amount' => ['required', 'string', 'regex:/\A(?:0|[1-9][0-9]{0,9})\.[0-9]{2}\z/', 'numeric', 'gt:0'],
+            'authority' => 'required|string|max:120',
+            'municipality' => 'required|string|max:100',
+            'signatory_name' => 'required|string|max:100',
+            'signatory_title' => 'required|string|max:100',
+            'heading' => 'required|string|max:80',
+            'statement' => 'required|string|max:500',
+            'receipt_heading' => 'required|string|max:100',
+            'pool' => 'required|alpha_dash:ascii|max:64',
+            'permit_prefix' => 'required|regex:/\A[A-Z0-9-]{1,30}\z/',
+            'valid_days' => 'required|integer|min:1|max:366',
+            'preparer' => 'required|integer|min:1|different:verifier,approver',
+            'verifier' => 'required|integer|min:1|different:approver',
+            'approver' => 'required|integer|min:1',
+        ])->validate();
     }
 
     public function begin(int $applicationId, int $customerId, string $customerName): int
@@ -33,23 +66,7 @@ class InstantCheckout
             if ($existing) {
                 return $existing->payment_id;
             }
-            $policy = Validator::make(self::policy($application->fee_sku) ?? [], [
-                'definition_id' => 'required|integer|min:1',
-                'amount' => ['required', 'string', 'regex:/\A(?:0|[1-9][0-9]{0,9})\.[0-9]{2}\z/', 'numeric', 'gt:0'],
-                'authority' => 'required|string|max:120',
-                'municipality' => 'required|string|max:100',
-                'signatory_name' => 'required|string|max:100',
-                'signatory_title' => 'required|string|max:100',
-                'heading' => 'required|string|max:80',
-                'statement' => 'required|string|max:500',
-                'receipt_heading' => 'required|string|max:100',
-                'pool' => 'required|alpha_dash:ascii|max:64',
-                'permit_prefix' => 'required|regex:/\A[A-Z0-9-]{1,30}\z/',
-                'valid_days' => 'required|integer|min:1|max:366',
-                'preparer' => 'required|integer|min:1|different:verifier,approver',
-                'verifier' => 'required|integer|min:1|different:approver',
-                'approver' => 'required|integer|min:1',
-            ])->validate();
+            $policy = self::validatePolicy(self::policy($application->fee_sku) ?? []);
             $definition = DB::table('permit_workflow_definitions')->find($policy['definition_id']);
             $this->require($definition && $definition->published_at && $definition->workflow === 'instant_permit', 'An authorized instant definition is required.');
             foreach (['preparer', 'verifier', 'approver'] as $role) {

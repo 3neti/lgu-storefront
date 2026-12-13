@@ -26,7 +26,11 @@ class ApplicationWorkflow
             ])->validate();
 
             $amending = $application->status === ApplicationStatus::ChangesRequested;
-            $definitionId = (InstantCheckout::policy($application->fee_sku)['definition_id'] ?? null) ?? config('permit-workflow.staff_definition_id');
+            $selection = $application->status === ApplicationStatus::Draft ? app(PermitCommissioning::class)->selection($application->fee_sku) : null;
+            $definitionId = $selection['definition_id'] ?? config('permit-workflow.staff_definition_id');
+            if ($application->status === ApplicationStatus::Draft) {
+                $definitionId = InstantCheckout::policy($application->fee_sku)['definition_id'] ?? $definitionId;
+            }
             if ($definitionId && $application->status === ApplicationStatus::Draft) {
                 app(StaffWorkflowExecution::class)->start($applicationId, (int) $definitionId);
             }
