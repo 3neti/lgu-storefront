@@ -1,6 +1,6 @@
 <?php
 
-use App\BusinessPermitApplication;
+use App\Domain\BusinessPermits\BusinessPermitApplication;
 use Tests\TestCase;
 use Webkul\Customer\Models\Customer;
 

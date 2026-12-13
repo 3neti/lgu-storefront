@@ -41,7 +41,7 @@
                             @if (count($parts) > 1)<div class="civic-fee-card__info"><span>Fee option</span><strong>{{ $feeOption }}</strong></div>@endif
                             <p class="civic-fee-card__note">For reference only. The issuing office will confirm the amount.</p>
                             <a class="civic-button" href="{{ route('business-permits.create', ['fee' => $product->sku]) }}">Start an application <span>↗</span></a>
-                            <p class="civic-fee-card__note">Sign in to save a draft. Submission and payment are not yet available.</p>
+                            <p class="civic-fee-card__note">Sign in to prepare and submit an application for review. Payment is not yet available.</p>
                             <a class="civic-button" href="{{ route('shop.home.index') }}#fee-catalogue">Browse other classifications <span>↗</span></a>
                         </aside>
                     </div>

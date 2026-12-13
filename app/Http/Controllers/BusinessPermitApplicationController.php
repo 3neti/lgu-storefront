@@ -2,7 +2,8 @@
 
 namespace App\Http\Controllers;
 
-use App\BusinessPermitApplication;
+use App\Domain\BusinessPermits\ApplicationWorkflow;
+use App\Domain\BusinessPermits\BusinessPermitApplication;
 use App\Http\Requests\SaveBusinessPermitApplicationRequest;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -50,13 +51,15 @@ class BusinessPermitApplicationController extends Controller
     {
         $this->ensureOwnership($businessPermit);
 
-        return view('business-permits.form', ['application' => $businessPermit, 'product' => null]);
+        $correction = DB::table('business_permit_application_events')->where('application_id', $businessPermit->id)->where('to_status', 'changes_requested')->latest('id')->value('note');
+
+        return view('business-permits.form', ['application' => $businessPermit, 'product' => null, 'correction' => $correction]);
     }
 
-    public function update(SaveBusinessPermitApplicationRequest $request, BusinessPermitApplication $businessPermit): RedirectResponse
+    public function update(SaveBusinessPermitApplicationRequest $request, BusinessPermitApplication $businessPermit, ApplicationWorkflow $workflow): RedirectResponse
     {
         $this->ensureOwnership($businessPermit);
-        $businessPermit->update($request->validated());
+        $workflow->saveDraft($businessPermit->id, auth()->guard('customer')->id(), $request->validated());
 
         return redirect()->route('business-permits.edit', $businessPermit)->with('status', 'Your draft has been saved. It has not been submitted.');
     }

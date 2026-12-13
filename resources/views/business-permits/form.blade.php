@@ -7,24 +7,29 @@
         <header class="civic-header"><a class="civic-brand" href="{{ route('shop.home.index') }}"><span class="civic-mark">▦</span><span>Municipal<span>Services</span><small>YOUR LOCAL GOVERNMENT ONLINE</small></span></a><nav aria-label="Main navigation"><a href="{{ route('shop.home.index') }}#fee-catalogue">Fee catalogue</a><a href="{{ route('business-permits.index') }}">My applications</a></nav></header>
         <div class="civic-detail"><div class="civic-container civic-application">
             <a class="civic-detail__back" href="{{ route('business-permits.index') }}">← My applications</a>
-            <span class="civic-label">BUSINESS PERMIT APPLICATION · DRAFT</span>
+            <span class="civic-label">BUSINESS PERMIT APPLICATION</span>
             <h1>{{ $application->exists ? 'Continue your application' : 'Start your application' }}</h1>
-            <p class="civic-application__intro">Add the details you have and save your draft. You can return to it later.</p>
+            <p class="civic-application__intro">{{ ! $application->exists || $application->status->editable() ? 'Add your details and save before submitting.' : 'Your application is available to view.' }}</p>
             @if (session('status'))<div class="civic-application__success" role="status">{{ session('status') }}</div>@endif
-            @if ($errors->any())<div class="civic-application__error" role="alert">Please check the highlighted fields and try again.</div>@endif
+            @if ($errors->any())<div class="civic-application__error" role="alert"><strong>Please review the following:</strong><ul>@foreach ($errors->all() as $error)<li>{{ $error }}</li>@endforeach</ul></div>@endif
+            @if (($correction ?? null) && $application->status === \App\Domain\BusinessPermits\ApplicationStatus::ChangesRequested)<div class="civic-application__error"><strong>Changes requested:</strong> {{ $correction }}</div>@endif
             <div class="civic-application__grid">
                 <form method="POST" action="{{ $application->exists ? route('business-permits.update', $application) : route('business-permits.store') }}" class="civic-application__form">
                     @csrf
                     @if ($application->exists) @method('PUT') @else <input type="hidden" name="fee" value="{{ $product->sku }}"> @endif
-                    <h2>Business details</h2><p>All fields can be completed later.</p>
+                    <h2>Business details</h2><p>All fields are required before submission.</p>
+                    <fieldset @disabled($application->exists && ! $application->status->editable())>
                     @foreach (['business_name' => 'Business name', 'owner_name' => 'Business owner or authorized representative', 'business_address' => 'Business address', 'nature_of_business' => 'Nature of business', 'contact_number' => 'Contact number'] as $field => $label)
                         <label for="{{ $field }}">{{ $label }}</label>
                         <input id="{{ $field }}" name="{{ $field }}" value="{{ old($field, $application->$field) }}" maxlength="255" @error($field) aria-invalid="true" aria-describedby="{{ $field }}-error" @enderror>
                         @error($field)<span class="civic-application__field-error" id="{{ $field }}-error">{{ $message }}</span>@enderror
                     @endforeach
+                    </fieldset>
+                    @if (! $application->exists || $application->status->editable())
                     <button class="civic-button" type="submit">Save draft <span>→</span></button>
+                    @endif
                 </form>
-                <aside class="civic-fee-card"><span class="civic-label">SELECTED FEE CLASSIFICATION</span><div class="civic-fee-card__info"><strong>{{ $application->fee_name ?? $product->name }}</strong></div><p class="civic-fee-card__note">This selection is a starting point, not an assessment. The issuing office will confirm the classification and fees.</p><div class="civic-fee-card__rule"></div><div class="civic-fee-card__info"><span>APPLICATION STATUS</span><strong>Draft · Not submitted</strong></div><p class="civic-fee-card__note">Submission, review and payment are not yet available.</p></aside>
+                <aside class="civic-fee-card"><span class="civic-label">SELECTED FEE CLASSIFICATION</span><div class="civic-fee-card__info"><strong>{{ $application->fee_name ?? $product->name }}</strong></div><p class="civic-fee-card__note">This selection is a starting point, not an assessment. The issuing office will confirm the classification and fees.</p><div class="civic-fee-card__rule"></div><div class="civic-fee-card__info"><span>APPLICATION STATUS</span><strong>{{ $application->exists ? $application->status->label() : 'Draft · Not submitted' }}</strong></div>@if ($application->exists && $application->status->editable())<p class="civic-fee-card__note">Save your latest changes before submitting for review.</p><form method="POST" action="{{ route('business-permits.submit', $application) }}">@csrf<button class="civic-button" type="submit">Submit for review <span>→</span></button></form>@endif<p class="civic-fee-card__note">Review does not approve a permit or establish an amount due.</p></aside>
             </div>
         </div></div>
     </div>

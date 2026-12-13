@@ -4,3 +4,7 @@
 business-permits/*
 !business-permits/form.blade.php
 !business-permits/index.blade.php
+!business-permits/staff/
+business-permits/staff/*
+!business-permits/staff/index.blade.php
+!business-permits/staff/show.blade.php

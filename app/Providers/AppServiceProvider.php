@@ -37,6 +37,21 @@ class AppServiceProvider extends ServiceProvider
      */
     public function boot(): void
     {
+        config()->set('acl', array_merge(config('acl', []), [[
+            'key' => 'business-permits',
+            'name' => 'Business permit review',
+            'route' => ['admin.business-permits.index', 'admin.business-permits.show', 'admin.business-permits.review'],
+            'sort' => 2,
+        ]]));
+
+        config()->set('menu.admin', array_merge(config('menu.admin', []), [[
+            'key' => 'business-permits',
+            'name' => 'Business permits',
+            'route' => 'admin.business-permits.index',
+            'sort' => 2,
+            'icon' => 'icon-sales',
+        ]]));
+
         View::addNamespace('bagisto-shop-original', base_path('packages/Webkul/Shop/src/Resources/views/products'));
 
         View::composer('shop::home.index', MunicipalCatalogComposer::class);

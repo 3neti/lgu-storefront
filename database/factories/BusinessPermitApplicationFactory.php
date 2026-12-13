@@ -2,13 +2,15 @@
 
 namespace Database\Factories;
 
-use App\BusinessPermitApplication;
+use App\Domain\BusinessPermits\BusinessPermitApplication;
 use Illuminate\Database\Eloquent\Factories\Factory;
 use Webkul\Customer\Models\Customer;
 
 /** @extends Factory<BusinessPermitApplication> */
 class BusinessPermitApplicationFactory extends Factory
 {
+    protected $model = BusinessPermitApplication::class;
+
     public function definition(): array
     {
         return [
