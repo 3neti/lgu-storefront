@@ -86,3 +86,22 @@ A second authenticated account received HTTP 404 for both document URLs.
 The disposable environment uses the same hostname as the Herd site on a separate
 port. Live provider connectivity and the staging scheduler daemon require their
 own acceptance run.
+
+## Real ₱1 QR Ph acceptance on December 13, 2026
+
+The team tested `MAYOR-MANUFACTURER-1` at ₱1.00 on the regular local Herd site
+(`http://lgu.test`). The applicant created payment request 296 and paid the
+real QR Ph code once. The running Laravel scheduler called
+`permits:reconcile-instant`, confirmed the full 100 centavos through x-change,
+and completed fulfillment without a manual status check.
+
+The signed-in test applicant downloaded permit `TEST-HERD-461` and official
+receipt `TEST-HERD-EB8669CCEA` as PDFs. Both files stayed byte-identical across
+three refreshes. A second signed-in customer received HTTP 404 for each
+download URL.
+
+The team stopped the temporary scheduler and restored the local configuration
+after the test. The payment and test documents remain recorded in the local
+database. This run verified the real provider and automatic reconciliation
+on Herd. A municipal deployment still needs its own scheduler and authorized
+configuration.
