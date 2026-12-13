@@ -1,6 +1,7 @@
 <?php
 
 use App\Http\Controllers\BusinessPermitApplicationController;
+use App\Http\Controllers\Domain\BusinessPermits\AssessmentController;
 use App\Http\Controllers\Domain\BusinessPermits\StaffReviewController;
 use App\Http\Controllers\Domain\BusinessPermits\SubmitApplicationController;
 use App\Http\Middleware\RememberPermitApplicationDestination;
@@ -21,4 +22,13 @@ Route::prefix(config('app.admin_url'))->middleware(['admin', NoCacheMiddleware::
     Route::get('/business-permits', [StaffReviewController::class, 'index'])->name('admin.business-permits.index');
     Route::get('/business-permits/{businessPermit}', [StaffReviewController::class, 'show'])->name('admin.business-permits.show');
     Route::post('/business-permits/{businessPermit}/review', [StaffReviewController::class, 'update'])->name('admin.business-permits.review');
+});
+
+Route::prefix(config('app.admin_url'))->middleware(['admin', NoCacheMiddleware::class])->group(function () {
+    Route::get('/permit-assessments', [AssessmentController::class, 'index'])->name('admin.permit-assessments.index');
+    Route::post('/permit-assessments/applications/{businessPermit}', [AssessmentController::class, 'start'])->name('admin.permit-assessments.start');
+    Route::get('/permit-assessments/{assessment}', [AssessmentController::class, 'show'])->name('admin.permit-assessments.show');
+    Route::post('/permit-assessments/{assessment}/lines', [AssessmentController::class, 'addLine'])->name('admin.permit-assessments.lines.add');
+    Route::post('/permit-assessments/{assessment}/lines/{line}/void', [AssessmentController::class, 'voidLine'])->name('admin.permit-assessments.lines.void');
+    Route::post('/permit-assessments/{assessment}/submit', [AssessmentController::class, 'submit'])->name('admin.permit-assessments.submit');
 });

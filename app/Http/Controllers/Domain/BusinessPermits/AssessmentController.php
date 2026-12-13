@@ -1,0 +1,70 @@
+<?php
+
+namespace App\Http\Controllers\Domain\BusinessPermits;
+
+use App\Domain\BusinessPermits\ApplicationStatus;
+use App\Domain\BusinessPermits\AssessmentWorkflow;
+use App\Http\Controllers\Controller;
+use Illuminate\Http\RedirectResponse;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
+use Illuminate\View\View;
+
+class AssessmentController extends Controller
+{
+    public function index(): View
+    {
+        $applications = DB::table('business_permit_applications as applications')
+            ->leftJoin('business_permit_assessments as assessments', 'assessments.application_id', '=', 'applications.id')
+            ->where('applications.status', ApplicationStatus::Reviewed->value)
+            ->select('applications.id', 'applications.business_name', 'applications.fee_name', 'assessments.id as assessment_id', 'assessments.status as assessment_status')
+            ->orderBy('applications.id')->paginate(20);
+
+        return view('business-permits.assessments.index', compact('applications'));
+    }
+
+    public function start(int $businessPermit, AssessmentWorkflow $workflow): RedirectResponse
+    {
+        $actor = auth()->guard('admin')->user();
+        $id = $workflow->start($businessPermit, $actor->id, $actor->name);
+
+        return redirect()->route('admin.permit-assessments.show', $id)->with('status', 'Assessment draft started.');
+    }
+
+    public function show(int $assessment): View
+    {
+        $record = DB::table('business_permit_assessments as assessments')
+            ->join('business_permit_applications as applications', 'applications.id', '=', 'assessments.application_id')
+            ->where('assessments.id', $assessment)->select('assessments.*', 'applications.business_name', 'applications.fee_name')->first();
+        abort_unless($record, 404);
+        $lines = DB::table('business_permit_assessment_lines')->where('assessment_id', $assessment)->orderBy('id')->get();
+        $total = DB::table('business_permit_assessment_lines')->where('assessment_id', $assessment)->whereNull('voided_at')->selectRaw('COALESCE(SUM(amount), 0) as total')->value('total');
+        $events = DB::table('business_permit_assessment_events')->where('assessment_id', $assessment)->orderBy('id')->get();
+
+        return view('business-permits.assessments.show', compact('record', 'lines', 'total', 'events'));
+    }
+
+    public function addLine(Request $request, int $assessment, AssessmentWorkflow $workflow): RedirectResponse
+    {
+        $actor = auth()->guard('admin')->user();
+        $workflow->addLine($assessment, $request->only(['description', 'amount', 'source_reference']), $actor->id, $actor->name);
+
+        return redirect()->route('admin.permit-assessments.show', $assessment)->with('status', 'Assessment line added.');
+    }
+
+    public function voidLine(int $assessment, int $line, AssessmentWorkflow $workflow): RedirectResponse
+    {
+        $actor = auth()->guard('admin')->user();
+        $workflow->voidLine($assessment, $line, $actor->id, $actor->name);
+
+        return redirect()->route('admin.permit-assessments.show', $assessment)->with('status', 'Assessment line voided.');
+    }
+
+    public function submit(int $assessment, AssessmentWorkflow $workflow): RedirectResponse
+    {
+        $actor = auth()->guard('admin')->user();
+        $workflow->submit($assessment, $actor->id, $actor->name);
+
+        return redirect()->route('admin.permit-assessments.show', $assessment)->with('status', 'Assessment submitted for verification and locked.');
+    }
+}

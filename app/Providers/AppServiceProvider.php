@@ -44,6 +44,17 @@ class AppServiceProvider extends ServiceProvider
             'sort' => 2,
         ]]));
 
+        config()->set('acl', array_merge(config('acl', []), [[
+            'key' => 'permit-assessments',
+            'name' => 'Permit assessment',
+            'route' => ['admin.permit-assessments.index', 'admin.permit-assessments.start', 'admin.permit-assessments.show', 'admin.permit-assessments.lines.add', 'admin.permit-assessments.lines.void', 'admin.permit-assessments.submit'],
+            'sort' => 3,
+        ]]));
+
+        config()->set('menu.admin', array_merge(config('menu.admin', []), [[
+            'key' => 'permit-assessments', 'name' => 'Permit assessments', 'route' => 'admin.permit-assessments.index', 'sort' => 3, 'icon' => 'icon-sales',
+        ]]));
+
         config()->set('menu.admin', array_merge(config('menu.admin', []), [[
             'key' => 'business-permits',
             'name' => 'Business permits',

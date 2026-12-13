@@ -8,3 +8,7 @@ business-permits/*
 business-permits/staff/*
 !business-permits/staff/index.blade.php
 !business-permits/staff/show.blade.php
+!business-permits/assessments/
+business-permits/assessments/*
+!business-permits/assessments/index.blade.php
+!business-permits/assessments/show.blade.php

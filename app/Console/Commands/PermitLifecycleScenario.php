@@ -1,0 +1,67 @@
+<?php
+
+namespace App\Console\Commands;
+
+use App\Domain\BusinessPermits\ApplicationStatus;
+use App\Domain\BusinessPermits\ApplicationWorkflow;
+use App\Domain\BusinessPermits\AssessmentWorkflow;
+use App\Domain\BusinessPermits\BusinessPermitApplication;
+use Illuminate\Console\Command;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Str;
+use Illuminate\Validation\ValidationException;
+use RuntimeException;
+
+class PermitLifecycleScenario extends Command
+{
+    protected $signature = 'permits:scenario';
+
+    protected $description = 'Run a synthetic permit review and assessment scenario and roll back all records';
+
+    public function handle(ApplicationWorkflow $applications, AssessmentWorkflow $assessments): int
+    {
+        if (! app()->environment(['local', 'testing'])) {
+            $this->error('This scenario is restricted to local and testing environments.');
+
+            return self::FAILURE;
+        }
+
+        DB::beginTransaction();
+        try {
+            $token = Str::uuid()->toString();
+            $customerId = DB::table('customers')->insertGetId(['first_name' => 'Scenario', 'last_name' => 'Applicant', 'email' => 'scenario-'.$token.'@example.test', 'status' => 1, 'is_verified' => 1, 'created_at' => now(), 'updated_at' => now()]);
+            $roleId = DB::table('roles')->insertGetId(['name' => 'Scenario '.$token, 'permission_type' => 'custom', 'permissions' => '[]', 'created_at' => now(), 'updated_at' => now()]);
+            $staffId = DB::table('admins')->insertGetId(['name' => 'Scenario Reviewer', 'email' => 'scenario-staff-'.$token.'@example.test', 'role_id' => $roleId, 'status' => 1, 'created_at' => now(), 'updated_at' => now()]);
+            $applicationId = DB::table('business_permit_applications')->insertGetId([
+                'customer_id' => $customerId, 'fee_sku' => 'SCENARIO', 'fee_name' => 'Synthetic classification', 'business_name' => 'Scenario Business',
+                'owner_name' => 'Scenario Applicant', 'business_address' => 'Synthetic address', 'nature_of_business' => 'Example', 'contact_number' => '0000',
+                'status' => 'draft', 'created_at' => now(), 'updated_at' => now(),
+            ]);
+            $applications->submit($applicationId, $customerId, 'Scenario Applicant');
+            $applications->review($applicationId, ApplicationStatus::UnderReview, $staffId, 'Scenario Reviewer', null);
+            $applications->review($applicationId, ApplicationStatus::Reviewed, $staffId, 'Scenario Reviewer', null);
+            if (BusinessPermitApplication::findOrFail($applicationId)->status !== ApplicationStatus::Reviewed) {
+                throw new RuntimeException('Application did not reach review complete.');
+            }
+            $assessmentId = $assessments->start($applicationId, $staffId, 'Scenario Reviewer');
+            $assessments->addLine($assessmentId, ['description' => 'Synthetic charge A', 'amount' => '100.10', 'source_reference' => 'Synthetic reference'], $staffId, 'Scenario Reviewer');
+            $assessments->addLine($assessmentId, ['description' => 'Synthetic charge B', 'amount' => '200.20', 'source_reference' => 'Synthetic reference'], $staffId, 'Scenario Reviewer');
+            $assessments->submit($assessmentId, $staffId, 'Scenario Reviewer');
+            $assessment = DB::table('business_permit_assessments')->find($assessmentId);
+            if ($assessment->status !== 'submitted' || $assessment->submitted_total !== '300.30') {
+                throw new RuntimeException('Assessment snapshot did not match the scenario.');
+            }
+            try {
+                $assessments->addLine($assessmentId, ['description' => 'Late charge', 'amount' => '1.00', 'source_reference' => 'Synthetic'], $staffId, 'Scenario Reviewer');
+                throw new RuntimeException('Submitted assessment accepted a late line.');
+            } catch (ValidationException) {
+                $this->info('PASS: Review, assessment, exact total and locked snapshot.');
+            }
+
+            return self::SUCCESS;
+        } finally {
+            DB::rollBack();
+            $this->info('Scenario records rolled back.');
+        }
+    }
+}
