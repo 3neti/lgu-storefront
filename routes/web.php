@@ -7,6 +7,7 @@ use App\Http\Controllers\Domain\BusinessPermits\PaymentController;
 use App\Http\Controllers\Domain\BusinessPermits\PermitCommissioningController;
 use App\Http\Controllers\Domain\BusinessPermits\PermitDocumentController;
 use App\Http\Controllers\Domain\BusinessPermits\PermitReleaseController;
+use App\Http\Controllers\Domain\BusinessPermits\PermitStaffMaintenanceController;
 use App\Http\Controllers\Domain\BusinessPermits\PermitStarterImportController;
 use App\Http\Controllers\Domain\BusinessPermits\PublicPermitVerificationController;
 use App\Http\Controllers\Domain\BusinessPermits\StaffReviewController;
@@ -34,6 +35,12 @@ Route::middleware([AuthenticateCustomer::class, NoCacheMiddleware::class])->grou
 });
 
 Route::prefix(config('app.admin_url'))->middleware(['admin', NoCacheMiddleware::class])->group(function () {
+    Route::get('/permit-workflow/offices', [PermitStaffMaintenanceController::class, 'offices'])->name('admin.permit-maintenance.offices');
+    Route::post('/permit-workflow/offices', [PermitStaffMaintenanceController::class, 'createOffice'])->name('admin.permit-maintenance.offices.create');
+    Route::put('/permit-workflow/offices/{office}', [PermitStaffMaintenanceController::class, 'updateOffice'])->name('admin.permit-maintenance.offices.update');
+    Route::get('/permit-workflow/assignments', [PermitStaffMaintenanceController::class, 'assignments'])->name('admin.permit-maintenance.assignments');
+    Route::put('/permit-workflow/assignments/{staff}/role', [PermitStaffMaintenanceController::class, 'assignRole'])->name('admin.permit-maintenance.assignments.role');
+    Route::put('/permit-workflow/assignments/{staff}/office', [PermitStaffMaintenanceController::class, 'assignOffice'])->name('admin.permit-maintenance.assignments.office');
     Route::get('/permit-workflow/starters', [PermitStarterImportController::class, 'show'])->name('admin.permit-starters.show');
     Route::post('/permit-workflow/starters/preview', [PermitStarterImportController::class, 'preview'])->name('admin.permit-starters.preview');
     Route::post('/permit-workflow/starters/import', [PermitStarterImportController::class, 'import'])->name('admin.permit-starters.import');

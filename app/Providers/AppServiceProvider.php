@@ -38,6 +38,19 @@ class AppServiceProvider extends ServiceProvider
     public function boot(): void
     {
         config()->set('acl', array_merge(config('acl', []), [[
+            'key' => 'permit-maintenance', 'name' => 'Maintain permit offices and staff assignments',
+            'route' => [
+                'admin.permit-maintenance.offices', 'admin.permit-maintenance.offices.create', 'admin.permit-maintenance.offices.update',
+                'admin.permit-maintenance.assignments', 'admin.permit-maintenance.assignments.role', 'admin.permit-maintenance.assignments.office',
+            ],
+            'sort' => 8,
+        ]]));
+        config()->set('menu.admin', array_merge(config('menu.admin', []), [[
+            'key' => 'permit-maintenance', 'name' => 'Permit Offices', 'route' => 'admin.permit-maintenance.offices',
+            'sort' => 8, 'icon' => 'icon-setting',
+        ]]));
+
+        config()->set('acl', array_merge(config('acl', []), [[
             'key' => 'permit-commissioning', 'name' => 'Permit workflow commissioning',
             'route' => ['admin.permit-commissioning.show', 'admin.permit-commissioning.review', 'admin.permit-commissioning.publish', 'admin.permit-starters.show', 'admin.permit-starters.preview', 'admin.permit-starters.import'],
             'sort' => 7,

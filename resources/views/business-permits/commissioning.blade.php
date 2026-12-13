@@ -4,6 +4,9 @@
     <div class="flex max-w-5xl flex-col gap-5 p-6">
         <div>
             <h1 class="text-2xl font-bold">Permit Workflow</h1>
+            @if (bouncer()->hasPermission('permit-maintenance'))
+                <a class="text-blue-700 underline" href="{{ route('admin.permit-maintenance.offices') }}">Offices and staff assignments</a>
+            @endif
             @if (bouncer()->hasPermission('settings.roles.create'))
                 <a class="text-blue-700 underline" href="{{ route('admin.permit-starters.show') }}">Import starter offices and roles</a>
             @endif
