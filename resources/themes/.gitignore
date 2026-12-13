@@ -1,2 +1,9 @@
 *
 !.gitignore
+!default/
+default/*
+!default/views/
+default/views/*
+!default/views/home/
+default/views/home/*
+!default/views/home/index.blade.php
