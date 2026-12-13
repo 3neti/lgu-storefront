@@ -40,7 +40,7 @@ class AppServiceProvider extends ServiceProvider
         config()->set('acl', array_merge(config('acl', []), [[
             'key' => 'business-permits',
             'name' => 'Business permit review',
-            'route' => ['admin.business-permits.index', 'admin.business-permits.show', 'admin.business-permits.review'],
+            'route' => ['admin.business-permits.index', 'admin.business-permits.show', 'admin.business-permits.review', 'admin.business-permits.offices', 'admin.business-permits.offices.update'],
             'sort' => 2,
         ]]));
 

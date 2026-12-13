@@ -25,7 +25,15 @@ class ApplicationWorkflow
                 'contact_number' => ['required', 'string', 'max:255'],
             ])->validate();
 
-            $this->record($application, $target, 'customer', $customerId, $actorName);
+            $amending = $application->status === ApplicationStatus::ChangesRequested;
+            $definitionId = config('permit-workflow.staff_definition_id');
+            if ($definitionId && $application->status === ApplicationStatus::Draft) {
+                app(StaffWorkflowExecution::class)->start($applicationId, (int) $definitionId);
+            }
+            $eventId = $this->record($application, $target, 'customer', $customerId, $actorName);
+            if ($amending) {
+                app(StaffWorkflowExecution::class)->record($applicationId, 'amend_application', 'resubmitted', $eventId);
+            }
         });
     }
 
@@ -46,7 +54,11 @@ class ApplicationWorkflow
             if ($target === ApplicationStatus::ChangesRequested && blank($note)) {
                 throw ValidationException::withMessages(['note' => 'Explain what the applicant needs to change.']);
             }
-            $this->record($application, $target, 'admin', $staffId, $actorName, $note);
+            $eventId = $this->record($application, $target, 'admin', $staffId, $actorName, $note);
+            if ($target !== ApplicationStatus::UnderReview) {
+                app(StaffWorkflowExecution::class)->record($applicationId, 'review_application',
+                    $target === ApplicationStatus::Reviewed ? 'approved' : 'changes_requested', $eventId);
+            }
         });
     }
 
@@ -73,9 +85,9 @@ class ApplicationWorkflow
         return ApplicationStatus::from($transition['to']);
     }
 
-    private function record(BusinessPermitApplication $application, ApplicationStatus $target, string $actorType, int $actorId, string $actorName, ?string $note = null): void
+    private function record(BusinessPermitApplication $application, ApplicationStatus $target, string $actorType, int $actorId, string $actorName, ?string $note = null): int
     {
-        DB::table('business_permit_application_events')->insert([
+        $eventId = DB::table('business_permit_application_events')->insertGetId([
             'application_id' => $application->id,
             'from_status' => $application->status->value,
             'to_status' => $target->value,
@@ -89,5 +101,7 @@ class ApplicationWorkflow
         ]);
         $application->status = $target;
         $application->save();
+
+        return $eventId;
     }
 }

@@ -32,6 +32,8 @@ The project began with Bagisto 2.5.2; consult `composer.lock` and the installed 
 
 The municipal implementation lives in [`app/Domain/BusinessPermits/`](app/Domain/BusinessPermits/), with controllers in [`app/Http/Controllers/Domain/BusinessPermits/`](app/Http/Controllers/Domain/BusinessPermits/) and views in [`resources/views/business-permits/`](resources/views/business-permits/). This boundary is intended to make future package extraction possible, though the domain currently runs inside this application and uses its database, authentication, and views.
 
+See [the workflow comparison and office coordination design](WORKFLOW-COMPARISON.md) for the current process, the `bpls-runtime` reference, and the proposed routing, payment-order, and certification stages.
+
 The workflow design was informed by the Stash project at `/Users/rli/PhpstormProjects/stash`. Stash uses Laravel Workflow for durable document processing; the permit workflow here is a separate, application-specific state machine, not an installation of Stash's workflow engine. The application review states and allowed transitions are defined in [`application.v1.yaml`](app/Domain/BusinessPermits/Definitions/application.v1.yaml). Each application records its definition version and hash, and transition events record the actor and change. The definition is validated and transitions run under database transactions and row locks.
 
 The YAML definition currently covers application submission and staff review. Assessment, payment, treasury, issuance, and release have their own PHP workflow classes and checks; changing the YAML alone does not redefine those later stages.

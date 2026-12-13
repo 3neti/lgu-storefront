@@ -7,22 +7,25 @@ use App\Domain\BusinessPermits\ApplicationWorkflow;
 use App\Domain\BusinessPermits\ApplicationWorkflowDefinition;
 use App\Domain\BusinessPermits\AssessmentWorkflow;
 use App\Domain\BusinessPermits\BusinessPermitApplication;
+use App\Domain\BusinessPermits\OfficeCoordination;
 use App\Domain\BusinessPermits\PaymentWorkflow;
 use App\Domain\BusinessPermits\PermitDocument;
 use App\Domain\BusinessPermits\PermitIssuanceWorkflow;
 use App\Domain\BusinessPermits\PermitReleaseWorkflow;
 use App\Domain\BusinessPermits\PublicPermitVerification;
 use App\Domain\BusinessPermits\TreasuryWorkflow;
+use App\Domain\BusinessPermits\WorkflowDefinitionRepository;
 use App\Domain\BusinessPermits\XChangePartnerClient;
 use Illuminate\Console\Command;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 use RuntimeException;
+use Symfony\Component\HttpKernel\Exception\HttpException;
 
 class PermitLifecycleScenario extends Command
 {
-    protected $signature = 'permits:scenario';
+    protected $signature = 'permits:scenario {--office}';
 
     protected $description = 'Run a synthetic permit lifecycle through release and roll back all records';
 
@@ -34,6 +37,7 @@ class PermitLifecycleScenario extends Command
             return self::FAILURE;
         }
 
+        $previousDefinition = config('permit-workflow.staff_definition_id');
         DB::beginTransaction();
         try {
             $definitions->load(ApplicationWorkflowDefinition::CURRENT_VERSION);
@@ -49,6 +53,13 @@ class PermitLifecycleScenario extends Command
                 'status' => 'draft', 'workflow_version' => ApplicationWorkflowDefinition::CURRENT_VERSION,
                 'workflow_definition_hash' => $definitions->hash(ApplicationWorkflowDefinition::CURRENT_VERSION), 'created_at' => now(), 'updated_at' => now(),
             ]);
+            $repository = app(WorkflowDefinitionRepository::class);
+            $municipalityKey = 'scenario-'.$token;
+            $officeProfile = $this->option('office');
+            $profile = $officeProfile ? 'office-permit' : 'staff-permit';
+            $definitionId = $repository->storeDraft($municipalityKey, file_get_contents(app_path('Domain/BusinessPermits/Definitions/'.$profile.'.v1.yaml')), $staffId);
+            $repository->publish($definitionId, $staffId);
+            config(['permit-workflow.staff_definition_id' => $definitionId]);
             $applications->submit($applicationId, $customerId, 'Scenario Applicant');
             $applications->review($applicationId, ApplicationStatus::UnderReview, $staffId, 'Scenario Reviewer', null);
             $applications->review($applicationId, ApplicationStatus::ChangesRequested, $staffId, 'Scenario Reviewer', 'Update the business address.');
@@ -64,8 +75,36 @@ class PermitLifecycleScenario extends Command
                 throw new RuntimeException('Workflow definition version or transition history does not match the scenario.');
             }
             $this->info('PASS: Versioned application workflow, corrections and transition history.');
+            if ($officeProfile) {
+                $coordination = app(OfficeCoordination::class);
+                $officeIds = [];
+                foreach (['bplo' => $staffId, 'health' => $verifierId, 'engineering' => $approverId] as $code => $adminId) {
+                    $officeIds[$code] = DB::table('permit_offices')->insertGetId(['municipality_key' => $municipalityKey, 'code' => $code, 'name' => ucfirst($code)]);
+                    DB::table('permit_office_memberships')->insert(['office_id' => $officeIds[$code], 'admin_id' => $adminId]);
+                }
+                $coordination->route($applicationId, $staffId, 'Synthetic routing', [
+                    $officeIds['health'] => 'Check applicable fees', $officeIds['engineering'] => 'Check site',
+                ]);
+                try {
+                    $coordination->order($applicationId, $officeIds['health'], $approverId, '100.10', 'Wrong office');
+                    throw new RuntimeException('A wrong-office actor recorded an order.');
+                } catch (HttpException $exception) {
+                    if ($exception->getStatusCode() !== 403) {
+                        throw $exception;
+                    }
+                }
+                $coordination->order($applicationId, $officeIds['health'], $verifierId, '100.10', 'Synthetic fee');
+                try {
+                    $assessments->start($applicationId, $staffId, 'Scenario Reviewer');
+                    throw new RuntimeException('Assessment started before all offices responded.');
+                } catch (ValidationException) {
+                    $coordination->order($applicationId, $officeIds['engineering'], $approverId, '0.00', 'No charge applies');
+                }
+            }
             $assessmentId = $assessments->start($applicationId, $staffId, 'Scenario Reviewer');
-            $assessments->addLine($assessmentId, ['description' => 'Synthetic charge A', 'amount' => '100.10', 'source_reference' => 'Synthetic reference'], $staffId, 'Scenario Reviewer');
+            if (! $officeProfile) {
+                $assessments->addLine($assessmentId, ['description' => 'Synthetic charge A', 'amount' => '100.10', 'source_reference' => 'Synthetic reference'], $staffId, 'Scenario Reviewer');
+            }
             $assessments->addLine($assessmentId, ['description' => 'Synthetic charge B', 'amount' => '200.20', 'source_reference' => 'Synthetic reference'], $staffId, 'Scenario Reviewer');
             $assessments->submit($assessmentId, $staffId, 'Scenario Reviewer');
             $assessment = DB::table('business_permit_assessments')->find($assessmentId);
@@ -150,6 +189,15 @@ class PermitLifecycleScenario extends Command
             }
             $this->info('PASS: Treasury collection and manually numbered official receipt, with idempotent recording.');
 
+            if ($officeProfile) {
+                $coordination->certify($applicationId, $officeIds['health'], $verifierId, 'Health requirements met');
+                try {
+                    $permits->authorize($applicationId, 'SCENARIO-AUTH', true, $approverId, 'Scenario Approver');
+                    throw new RuntimeException('Authorization bypassed outstanding certification.');
+                } catch (ValidationException) {
+                    $coordination->certify($applicationId, $officeIds['engineering'], $approverId, 'Site requirements met');
+                }
+            }
             $authorizationId = $permits->authorize($applicationId, 'SCENARIO-AUTH', true, $approverId, 'Scenario Approver');
             if ($permits->authorize($applicationId, 'SCENARIO-AUTH', true, $approverId, 'Scenario Approver') !== $authorizationId) {
                 throw new RuntimeException('Permit authorization was duplicated.');
@@ -183,8 +231,21 @@ class PermitLifecycleScenario extends Command
             }
             $this->info('PASS: Released permit public verification with limited facts.');
 
+            $run = DB::table('permit_workflow_runs')->where('application_id', $applicationId)->first();
+            $tasks = DB::table('permit_workflow_tasks')->where('application_id', $applicationId)->orderBy('sequence')->get();
+            $expected = ['changes_requested', 'resubmitted', 'approved', 'submitted', 'verified', 'approved', 'confirmed', 'recorded', 'recorded', 'authorized', 'issued', 'released'];
+            if ($officeProfile) {
+                array_splice($expected, 3, 0, ['routed', 'completed']);
+                array_splice($expected, 11, 0, ['certified']);
+            }
+            if (! $run->completed_at || (int) $run->definition_id !== $definitionId || $tasks->pluck('outcome')->all() !== $expected || $tasks->contains(fn ($task) => ! $task->evidence_id || ! $task->completed_at)) {
+                throw new RuntimeException('The pinned workflow did not complete with the expected task evidence.');
+            }
+            $this->info('PASS: Published and pinned staff workflow completed with evidence for every task.');
+
             return self::SUCCESS;
         } finally {
+            config(['permit-workflow.staff_definition_id' => $previousDefinition]);
             DB::rollBack();
             $this->info('Scenario records rolled back.');
         }

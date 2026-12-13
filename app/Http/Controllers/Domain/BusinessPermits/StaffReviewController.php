@@ -26,7 +26,7 @@ class StaffReviewController extends Controller
         abort_if($businessPermit->status === ApplicationStatus::Draft, 404);
         $events = DB::table('business_permit_application_events')->where('application_id', $businessPermit->id)->orderBy('id')->get();
 
-        return view('business-permits.staff.show', ['application' => $businessPermit, 'events' => $events]);
+        return view('business-permits.staff.show', ['application' => $businessPermit, 'events' => $events, 'hasWorkflow' => DB::table('permit_workflow_runs')->where('application_id', $businessPermit->id)->exists()]);
     }
 
     public function update(Request $request, BusinessPermitApplication $businessPermit, ApplicationWorkflow $workflow): RedirectResponse

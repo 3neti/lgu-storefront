@@ -2,6 +2,7 @@
     <x-slot:title>Review application</x-slot:title>
     <div class="flex flex-col gap-5 p-6">
         <div><a class="text-sm text-blue-700 underline" href="{{ route('admin.business-permits.index') }}">← Review queue</a><h1 class="mt-3 text-2xl font-bold">{{ $application->business_name }}</h1><p class="mt-1 text-gray-500">{{ $application->status->label() }} · Application #{{ $application->id }}</p></div>
+        @if ($hasWorkflow)<a class="text-sm text-blue-700 underline" href="{{ route('admin.business-permits.offices', $application) }}">Office coordination</a>@endif
         @if (session('status'))<p role="status" class="rounded-lg bg-green-50 p-4 text-green-800">{{ session('status') }}</p>@endif
         @if ($errors->any())<div role="alert" class="rounded-lg bg-red-50 p-4 text-red-800"><ul>@foreach ($errors->all() as $error)<li>{{ $error }}</li>@endforeach</ul></div>@endif
         <div class="grid gap-5 lg:grid-cols-2">

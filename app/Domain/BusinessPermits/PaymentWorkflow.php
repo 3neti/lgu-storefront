@@ -122,6 +122,10 @@ class PaymentWorkflow
                 DB::transaction(function () use ($paymentId, $actorType, $actorId, $target, $received) {
                     DB::table('business_permit_payment_requests')->where('id', $paymentId)->where('status', 'awaiting_payment')->update(['status' => 'provider_confirmed', 'qr_image' => null, 'provider_target_minor' => $target, 'provider_collected_minor' => $received, 'provider_checked_at' => now(), 'provider_confirmed_at' => now(), 'updated_at' => now()]);
                     $this->record($paymentId, 'provider_confirmed', $actorType, $actorId);
+                    $applicationId = DB::table('business_permit_payment_requests as payments')
+                        ->join('business_permit_assessments as assessments', 'assessments.id', '=', 'payments.assessment_id')
+                        ->where('payments.id', $paymentId)->value('assessments.application_id');
+                    app(StaffWorkflowExecution::class)->record((int) $applicationId, 'collect_payment', 'confirmed', $paymentId);
                 });
             } else {
                 DB::transaction(function () use ($paymentId, $actorType, $actorId, $target, $received) {

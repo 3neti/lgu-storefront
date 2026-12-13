@@ -2,6 +2,7 @@
 
 use App\Http\Controllers\BusinessPermitApplicationController;
 use App\Http\Controllers\Domain\BusinessPermits\AssessmentController;
+use App\Http\Controllers\Domain\BusinessPermits\OfficeCoordinationController;
 use App\Http\Controllers\Domain\BusinessPermits\PaymentController;
 use App\Http\Controllers\Domain\BusinessPermits\PermitDocumentController;
 use App\Http\Controllers\Domain\BusinessPermits\PermitReleaseController;
@@ -32,6 +33,8 @@ Route::middleware([AuthenticateCustomer::class, NoCacheMiddleware::class])->grou
 Route::prefix(config('app.admin_url'))->middleware(['admin', NoCacheMiddleware::class])->group(function () {
     Route::get('/business-permits', [StaffReviewController::class, 'index'])->name('admin.business-permits.index');
     Route::get('/business-permits/{businessPermit}', [StaffReviewController::class, 'show'])->name('admin.business-permits.show');
+    Route::get('/business-permits/{application}/offices', [OfficeCoordinationController::class, 'show'])->name('admin.business-permits.offices');
+    Route::post('/business-permits/{application}/offices', [OfficeCoordinationController::class, 'update'])->name('admin.business-permits.offices.update');
     Route::post('/business-permits/{businessPermit}/review', [StaffReviewController::class, 'update'])->name('admin.business-permits.review');
 });
 

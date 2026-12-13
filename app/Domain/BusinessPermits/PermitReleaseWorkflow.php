@@ -29,10 +29,13 @@ class PermitReleaseWorkflow
                 return $existing->id;
             }
 
-            return DB::table('business_permit_authorizations')->insertGetId([
+            $id = DB::table('business_permit_authorizations')->insertGetId([
                 'application_id' => $applicationId, 'receipt_id' => $evidence['receipt_id'], 'authorization_reference' => $reference,
                 'evidence_hash' => $evidence['hash'], 'authorized_by' => $staffId, 'authorized_by_name' => $staffName, 'authorized_at' => now(),
             ]);
+            app(StaffWorkflowExecution::class)->record((int) $applicationId, 'authorize_permit', 'authorized', $id);
+
+            return $id;
         });
     }
 
@@ -73,6 +76,7 @@ class PermitReleaseWorkflow
                     'permit_number' => $permitNumber, 'released_to' => $releasedTo, 'released_by' => $staffId,
                     'released_by_name' => $staffName, 'released_at' => now(),
                 ]);
+                app(StaffWorkflowExecution::class)->record($applicationId, 'release_permit', 'released', (int) $authorization->id);
             });
         } catch (UniqueConstraintViolationException) {
             throw ValidationException::withMessages(['permit_number' => 'This permit number is already recorded.']);

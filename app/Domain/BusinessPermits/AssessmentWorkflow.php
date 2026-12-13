@@ -18,11 +18,25 @@ class AssessmentWorkflow
             if (DB::table('business_permit_assessments')->where('application_id', $applicationId)->exists()) {
                 throw ValidationException::withMessages(['assessment' => 'An assessment already exists for this application.']);
             }
+            $action = app(StaffWorkflowExecution::class)->currentAction($applicationId);
+            if ($action !== null && $action !== 'prepare_assessment') {
+                throw ValidationException::withMessages(['assessment' => 'Complete the previous workflow tasks before starting assessment.']);
+            }
             $id = DB::table('business_permit_assessments')->insertGetId([
                 'application_id' => $applicationId, 'status' => 'draft', 'currency' => 'PHP', 'prepared_by' => $actorId,
                 'created_at' => now(), 'updated_at' => now(),
             ]);
             $this->record($id, 'started', $actorId, $actorName);
+
+            $orders = DB::table('permit_office_work as work')->join('permit_office_routings as routing', 'routing.id', '=', 'work.routing_id')
+                ->where('routing.application_id', $applicationId)->where('work.amount', '>', 0)->select('work.*')->orderBy('work.id')->get();
+            foreach ($orders as $order) {
+                $this->addLine($id, [
+                    'description' => $order->office_name,
+                    'amount' => (string) $order->amount,
+                    'source_reference' => 'Office order #'.$order->id,
+                ], $actorId, $actorName);
+            }
 
             return $id;
         });
@@ -50,7 +64,7 @@ class AssessmentWorkflow
     {
         DB::transaction(function () use ($assessmentId, $lineId, $actorId, $actorName) {
             $this->lockDraft($assessmentId);
-            $updated = DB::table('business_permit_assessment_lines')->where('assessment_id', $assessmentId)->where('id', $lineId)->whereNull('voided_at')->update(['voided_at' => now(), 'voided_by' => $actorId]);
+            $updated = DB::table('business_permit_assessment_lines')->where('assessment_id', $assessmentId)->where('id', $lineId)->where('source_reference', 'not like', 'Office order #%')->whereNull('voided_at')->update(['voided_at' => now(), 'voided_by' => $actorId]);
             if (! $updated) {
                 throw ValidationException::withMessages(['assessment' => 'The assessment line is unavailable.']);
             }
@@ -72,6 +86,7 @@ class AssessmentWorkflow
                 'status' => 'submitted', 'submitted_total' => $total, 'submitted_by' => $actorId, 'submitted_at' => now(), 'snapshot_data' => $snapshot, 'snapshot_hash' => hash('sha256', $snapshot), 'updated_at' => now(),
             ]);
             $this->record($assessmentId, 'submitted', $actorId, $actorName);
+            app(StaffWorkflowExecution::class)->record((int) $assessment->application_id, 'prepare_assessment', 'submitted', $assessmentId);
         });
     }
 
@@ -85,6 +100,7 @@ class AssessmentWorkflow
                 'status' => 'verified', 'verified_by' => $actorId, 'verified_at' => now(), 'verified_hash' => $assessment->snapshot_hash, 'updated_at' => now(),
             ]);
             $this->record($assessmentId, 'verified', $actorId, $actorName);
+            app(StaffWorkflowExecution::class)->record((int) $assessment->application_id, 'verify_assessment', 'verified', $assessmentId);
         });
     }
 
@@ -101,6 +117,7 @@ class AssessmentWorkflow
                 'status' => 'approved', 'approved_by' => $actorId, 'approved_at' => now(), 'approved_hash' => $assessment->snapshot_hash, 'updated_at' => now(),
             ]);
             $this->record($assessmentId, 'approved', $actorId, $actorName);
+            app(StaffWorkflowExecution::class)->record((int) $assessment->application_id, 'approve_assessment', 'approved', $assessmentId);
         });
     }
 

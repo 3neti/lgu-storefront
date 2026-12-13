@@ -31,11 +31,15 @@ class TreasuryWorkflow
                 return $existing->id;
             }
 
-            return DB::table('business_permit_collections')->insertGetId([
+            $id = DB::table('business_permit_collections')->insertGetId([
                 'payment_id' => $paymentId, 'amount_minor' => $payment->amount_minor, 'currency' => $payment->currency,
                 'assessment_hash' => $payment->assessment_hash, 'provider_reference' => $payment->external_reference,
                 'recorded_by' => $staffId, 'recorded_by_name' => $staffName, 'recorded_at' => now(),
             ]);
+            $applicationId = DB::table('business_permit_assessments')->where('id', $payment->assessment_id)->value('application_id');
+            app(StaffWorkflowExecution::class)->record((int) $applicationId, 'record_collection', 'recorded', $id);
+
+            return $id;
         });
     }
 
@@ -68,10 +72,14 @@ class TreasuryWorkflow
                     throw ValidationException::withMessages(['receipt_number' => 'This official receipt number is already recorded.']);
                 }
 
-                return DB::table('business_permit_receipts')->insertGetId([
+                $id = DB::table('business_permit_receipts')->insertGetId([
                     'collection_id' => $collection->id, 'receipt_number' => $number, 'receipt_date' => $date,
                     'recorded_by' => $staffId, 'recorded_by_name' => $staffName, 'recorded_at' => now(),
                 ]);
+                $applicationId = DB::table('business_permit_assessments')->where('id', $payment->assessment_id)->value('application_id');
+                app(StaffWorkflowExecution::class)->record((int) $applicationId, 'record_official_receipt', 'recorded', $id);
+
+                return $id;
             });
         } catch (UniqueConstraintViolationException) {
             throw ValidationException::withMessages(['receipt_number' => 'This official receipt number is already recorded.']);

@@ -58,7 +58,7 @@ class PermitIssuanceWorkflow
 
                 $verificationFacts = PublicPermitVerification::facts($source['application'], (object) [...$data, 'pdf_hash' => hash('sha256', $pdf)], $authorization->evidence_hash, $reference);
 
-                return DB::table('business_permit_issuances')->insertGetId([
+                $id = DB::table('business_permit_issuances')->insertGetId([
                     'authorization_id' => $authorization->id, 'permit_number' => $data['permit_number'], 'issued_on' => $data['issued_on'],
                     'valid_from' => $data['valid_from'], 'valid_until' => $data['valid_until'], 'municipality' => $data['municipality'],
                     'signatory_name' => $data['signatory_name'], 'signatory_title' => $data['signatory_title'],
@@ -66,6 +66,9 @@ class PermitIssuanceWorkflow
                     'pdf_base64' => base64_encode($pdf), 'pdf_hash' => hash('sha256', $pdf), 'issued_by' => $staffId, 'issued_by_name' => $staffName, 'issued_at' => now(),
                     'verification_reference' => $reference, 'verification_hash' => PublicPermitVerification::fingerprint($verificationFacts),
                 ]);
+                app(StaffWorkflowExecution::class)->record((int) $applicationId, 'issue_permit', 'issued', $id);
+
+                return $id;
             });
         } catch (UniqueConstraintViolationException) {
             throw ValidationException::withMessages(['permit_number' => 'This permit number is already in use or this permit is already issued.']);
