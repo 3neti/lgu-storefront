@@ -67,11 +67,92 @@ class AssessmentWorkflow
                 throw ValidationException::withMessages(['assessment' => 'Add at least one line before submitting for verification.']);
             }
             $total = $lines->selectRaw('SUM(amount) as total')->value('total');
+            $snapshot = $this->snapshot($assessment, $total);
             DB::table('business_permit_assessments')->where('id', $assessmentId)->update([
-                'status' => 'submitted', 'submitted_total' => $total, 'submitted_by' => $actorId, 'submitted_at' => now(), 'updated_at' => now(),
+                'status' => 'submitted', 'submitted_total' => $total, 'submitted_by' => $actorId, 'submitted_at' => now(), 'snapshot_data' => $snapshot, 'snapshot_hash' => hash('sha256', $snapshot), 'updated_at' => now(),
             ]);
             $this->record($assessmentId, 'submitted', $actorId, $actorName);
         });
+    }
+
+    public function verify(int $assessmentId, int $actorId, string $actorName): void
+    {
+        DB::transaction(function () use ($assessmentId, $actorId, $actorName) {
+            $assessment = $this->lockForDecision($assessmentId, 'submitted');
+            $this->requireIndependentActor($assessment, $actorId);
+            $this->checkSnapshot($assessment);
+            DB::table('business_permit_assessments')->where('id', $assessmentId)->update([
+                'status' => 'verified', 'verified_by' => $actorId, 'verified_at' => now(), 'verified_hash' => $assessment->snapshot_hash, 'updated_at' => now(),
+            ]);
+            $this->record($assessmentId, 'verified', $actorId, $actorName);
+        });
+    }
+
+    public function approve(int $assessmentId, int $actorId, string $actorName): void
+    {
+        DB::transaction(function () use ($assessmentId, $actorId, $actorName) {
+            $assessment = $this->lockForDecision($assessmentId, 'verified');
+            $this->requireIndependentActor($assessment, $actorId);
+            if (! $assessment->verified_by || (int) $assessment->verified_by === $actorId || ! $assessment->verified_hash || ! hash_equals($assessment->snapshot_hash ?? '', $assessment->verified_hash)) {
+                throw ValidationException::withMessages(['assessment' => 'Approval requires a different approver and a valid verification of this snapshot.']);
+            }
+            $this->checkSnapshot($assessment);
+            DB::table('business_permit_assessments')->where('id', $assessmentId)->update([
+                'status' => 'approved', 'approved_by' => $actorId, 'approved_at' => now(), 'approved_hash' => $assessment->snapshot_hash, 'updated_at' => now(),
+            ]);
+            $this->record($assessmentId, 'approved', $actorId, $actorName);
+        });
+    }
+
+    private function lockForDecision(int $assessmentId, string $status): object
+    {
+        $assessment = DB::table('business_permit_assessments')->where('id', $assessmentId)->lockForUpdate()->first();
+        abort_unless($assessment, 404);
+        if ($assessment->status !== $status) {
+            throw ValidationException::withMessages(['assessment' => 'This action is not available for the current assessment status.']);
+        }
+
+        return $assessment;
+    }
+
+    private function requireIndependentActor(object $assessment, int $actorId): void
+    {
+        $participated = (int) $assessment->prepared_by === $actorId || (int) $assessment->submitted_by === $actorId
+            || DB::table('business_permit_assessment_lines')->where('assessment_id', $assessment->id)->where(function ($query) use ($actorId) {
+                $query->where('added_by', $actorId)->orWhere('voided_by', $actorId);
+            })->exists();
+        if ($participated) {
+            throw ValidationException::withMessages(['assessment' => 'The verifier and approver must not have prepared or submitted this assessment.']);
+        }
+    }
+
+    private function checkSnapshot(object $assessment): void
+    {
+        if (! $assessment->snapshot_data || ! $assessment->snapshot_hash || ! $assessment->submitted_total
+            || ! hash_equals($assessment->snapshot_hash, hash('sha256', $assessment->snapshot_data))
+            || ! hash_equals($assessment->snapshot_hash, hash('sha256', $this->snapshot($assessment, $assessment->submitted_total)))) {
+            throw ValidationException::withMessages(['assessment' => 'The assessment snapshot is missing or has changed; it cannot be verified or approved.']);
+        }
+    }
+
+    private function snapshot(object $assessment, string $total): string
+    {
+        $application = DB::table('business_permit_applications')->where('id', $assessment->application_id)->first();
+        abort_unless($application, 404);
+        $lines = DB::table('business_permit_assessment_lines')->where('assessment_id', $assessment->id)->whereNull('voided_at')->orderBy('id')->get();
+        $data = [
+            'format' => 'assessment_snapshot_v1', 'assessment_id' => (string) $assessment->id, 'application_id' => (string) $application->id,
+            'business_name' => $application->business_name, 'owner_name' => $application->owner_name, 'business_address' => $application->business_address,
+            'nature_of_business' => $application->nature_of_business, 'contact_number' => $application->contact_number,
+            'fee_sku' => $application->fee_sku, 'fee_name' => $application->fee_name,
+            'currency' => $assessment->currency, 'total' => $total,
+            'lines' => $lines->map(fn ($line) => [
+                'id' => (string) $line->id, 'description' => $line->description, 'amount' => $line->amount,
+                'source_reference' => $line->source_reference, 'added_by' => (string) $line->added_by,
+            ])->all(),
+        ];
+
+        return json_encode($data, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR);
     }
 
     private function lockDraft(int $assessmentId): object

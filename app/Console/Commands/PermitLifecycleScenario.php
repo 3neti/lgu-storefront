@@ -34,6 +34,8 @@ class PermitLifecycleScenario extends Command
             $customerId = DB::table('customers')->insertGetId(['first_name' => 'Scenario', 'last_name' => 'Applicant', 'email' => 'scenario-'.$token.'@example.test', 'status' => 1, 'is_verified' => 1, 'created_at' => now(), 'updated_at' => now()]);
             $roleId = DB::table('roles')->insertGetId(['name' => 'Scenario '.$token, 'permission_type' => 'custom', 'permissions' => '[]', 'created_at' => now(), 'updated_at' => now()]);
             $staffId = DB::table('admins')->insertGetId(['name' => 'Scenario Reviewer', 'email' => 'scenario-staff-'.$token.'@example.test', 'role_id' => $roleId, 'status' => 1, 'created_at' => now(), 'updated_at' => now()]);
+            $verifierId = DB::table('admins')->insertGetId(['name' => 'Scenario Verifier', 'email' => 'scenario-verifier-'.$token.'@example.test', 'role_id' => $roleId, 'status' => 1, 'created_at' => now(), 'updated_at' => now()]);
+            $approverId = DB::table('admins')->insertGetId(['name' => 'Scenario Approver', 'email' => 'scenario-approver-'.$token.'@example.test', 'role_id' => $roleId, 'status' => 1, 'created_at' => now(), 'updated_at' => now()]);
             $applicationId = DB::table('business_permit_applications')->insertGetId([
                 'customer_id' => $customerId, 'fee_sku' => 'SCENARIO', 'fee_name' => 'Synthetic classification', 'business_name' => 'Scenario Business',
                 'owner_name' => 'Scenario Applicant', 'business_address' => 'Synthetic address', 'nature_of_business' => 'Example', 'contact_number' => '0000',
@@ -69,6 +71,14 @@ class PermitLifecycleScenario extends Command
             } catch (ValidationException) {
                 $this->info('PASS: Review, assessment, exact total and locked snapshot.');
             }
+
+            $assessments->verify($assessmentId, $verifierId, 'Scenario Verifier');
+            $assessments->approve($assessmentId, $approverId, 'Scenario Approver');
+            $approved = DB::table('business_permit_assessments')->find($assessmentId);
+            if ($approved->status !== 'approved' || $approved->submitted_total !== '300.30' || $approved->snapshot_hash !== $approved->verified_hash || $approved->snapshot_hash !== $approved->approved_hash || $approved->verified_by !== $verifierId || $approved->approved_by !== $approverId) {
+                throw new RuntimeException('Verification or approval does not match the frozen assessment.');
+            }
+            $this->info('PASS: Independent verification and approval of the same snapshot.');
 
             return self::SUCCESS;
         } finally {

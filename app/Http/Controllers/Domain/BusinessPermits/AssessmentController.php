@@ -67,4 +67,20 @@ class AssessmentController extends Controller
 
         return redirect()->route('admin.permit-assessments.show', $assessment)->with('status', 'Assessment submitted for verification and locked.');
     }
+
+    public function verify(int $assessment, AssessmentWorkflow $workflow): RedirectResponse
+    {
+        $actor = auth()->guard('admin')->user();
+        $workflow->verify($assessment, $actor->id, $actor->name);
+
+        return redirect()->route('admin.permit-assessments.show', $assessment)->with('status', 'Assessment verified and awaiting approval.');
+    }
+
+    public function approve(int $assessment, AssessmentWorkflow $workflow): RedirectResponse
+    {
+        $actor = auth()->guard('admin')->user();
+        $workflow->approve($assessment, $actor->id, $actor->name);
+
+        return redirect()->route('admin.permit-assessments.show', $assessment)->with('status', 'Assessment approved. Payment and permit issuance are separate steps.');
+    }
 }

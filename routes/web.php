@@ -31,4 +31,6 @@ Route::prefix(config('app.admin_url'))->middleware(['admin', NoCacheMiddleware::
     Route::post('/permit-assessments/{assessment}/lines', [AssessmentController::class, 'addLine'])->name('admin.permit-assessments.lines.add');
     Route::post('/permit-assessments/{assessment}/lines/{line}/void', [AssessmentController::class, 'voidLine'])->name('admin.permit-assessments.lines.void');
     Route::post('/permit-assessments/{assessment}/submit', [AssessmentController::class, 'submit'])->name('admin.permit-assessments.submit');
+    Route::post('/permit-assessments/{assessment}/verify', [AssessmentController::class, 'verify'])->name('admin.permit-assessments.verify');
+    Route::post('/permit-assessments/{assessment}/approve', [AssessmentController::class, 'approve'])->name('admin.permit-assessments.approve');
 });
