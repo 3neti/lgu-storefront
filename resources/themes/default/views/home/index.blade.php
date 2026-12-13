@@ -9,7 +9,7 @@
         <header class="civic-header">
             <a class="civic-brand" href="{{ route('shop.home.index') }}" aria-label="Municipal services home"><span class="civic-mark">▦</span><span>Municipal<span>Services</span><small>YOUR LOCAL GOVERNMENT ONLINE</small></span></a>
             <nav aria-label="Main navigation"><a class="current" href="{{ route('shop.home.index') }}">Services</a><a href="#fee-catalogue">Fee catalogue</a><a href="#how-it-works">How it works</a></nav>
-            <a class="civic-account" href="{{ route('shop.customer.session.index') }}">My account <span>↗</span></a>
+            <a class="civic-account" href="{{ route('business-permits.index') }}">My applications <span>↗</span></a>
         </header>
 
         <section class="civic-hero">

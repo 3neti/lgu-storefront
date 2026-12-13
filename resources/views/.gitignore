@@ -1,2 +1,6 @@
 *
 !.gitignore
+!business-permits/
+business-permits/*
+!business-permits/form.blade.php
+!business-permits/index.blade.php

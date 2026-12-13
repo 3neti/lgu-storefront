@@ -1,0 +1,12 @@
+@push('styles')<link rel="stylesheet" href="{{ asset('themes/municipal-storefront.css') }}">@endpush
+<x-shop::layouts :has-header="false" :has-feature="false" :has-footer="false">
+    <x-slot:title>My applications | Municipal services</x-slot:title>
+    <div class="civic-site"><header class="civic-header"><a class="civic-brand" href="{{ route('shop.home.index') }}"><span class="civic-mark">▦</span><span>Municipal<span>Services</span><small>YOUR LOCAL GOVERNMENT ONLINE</small></span></a><nav aria-label="Main navigation"><a href="{{ route('shop.home.index') }}#fee-catalogue">Fee catalogue</a></nav></header>
+    <div class="civic-detail"><div class="civic-container civic-application"><a class="civic-detail__back" href="{{ route('shop.home.index') }}#fee-catalogue">← Fee catalogue</a><span class="civic-label">MUNICIPAL SERVICES</span><h1>My applications</h1><p class="civic-application__intro">Your saved business permit drafts appear here.</p>
+        @forelse ($applications as $application)
+            <a class="civic-application__item" href="{{ route('business-permits.edit', $application) }}"><span><strong>{{ $application->business_name ?: 'Untitled application' }}</strong><small>{{ $application->fee_name }}</small><small>Draft · Not submitted</small></span><span>Continue →</span></a>
+        @empty
+            <div class="civic-application__form"><h2>No applications yet</h2><p>Choose a fee classification to start your first draft.</p><a class="civic-button" href="{{ route('shop.home.index') }}#fee-catalogue">Browse fee catalogue →</a></div>
+        @endforelse
+    </div></div></div>
+</x-shop::layouts>

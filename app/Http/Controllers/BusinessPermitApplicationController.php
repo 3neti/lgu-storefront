@@ -1,0 +1,68 @@
+<?php
+
+namespace App\Http\Controllers;
+
+use App\BusinessPermitApplication;
+use App\Http\Requests\SaveBusinessPermitApplicationRequest;
+use Illuminate\Http\RedirectResponse;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
+use Illuminate\View\View;
+
+class BusinessPermitApplicationController extends Controller
+{
+    public function index(): View
+    {
+        $applications = BusinessPermitApplication::query()->where('customer_id', auth()->guard('customer')->id())->latest('id')->get();
+
+        return view('business-permits.index', compact('applications'));
+    }
+
+    public function create(Request $request): View
+    {
+        $product = DB::table('product_flat')->where('sku', $request->query('fee'))->where('sku', 'like', 'MAYOR-%')
+            ->where('channel', core()->getCurrentChannel()->code)->where('locale', app()->getLocale())
+            ->where('status', 1)->where('visible_individually', 1)->first();
+
+        abort_unless($product, 404);
+
+        return view('business-permits.form', ['application' => new BusinessPermitApplication, 'product' => $product]);
+    }
+
+    public function store(SaveBusinessPermitApplicationRequest $request): RedirectResponse
+    {
+        $product = DB::table('product_flat')->where('sku', $request->input('fee'))->where('sku', 'like', 'MAYOR-%')
+            ->where('channel', core()->getCurrentChannel()->code)->where('locale', app()->getLocale())
+            ->where('status', 1)->where('visible_individually', 1)->first();
+
+        abort_unless($product, 404);
+
+        $application = new BusinessPermitApplication($request->safe()->except('fee'));
+        $application->customer_id = auth()->guard('customer')->id();
+        $application->fee_sku = $product->sku;
+        $application->fee_name = $product->name;
+        $application->save();
+
+        return redirect()->route('business-permits.edit', $application)->with('status', 'Your draft has been saved. It has not been submitted.');
+    }
+
+    public function edit(BusinessPermitApplication $businessPermit): View
+    {
+        $this->ensureOwnership($businessPermit);
+
+        return view('business-permits.form', ['application' => $businessPermit, 'product' => null]);
+    }
+
+    public function update(SaveBusinessPermitApplicationRequest $request, BusinessPermitApplication $businessPermit): RedirectResponse
+    {
+        $this->ensureOwnership($businessPermit);
+        $businessPermit->update($request->validated());
+
+        return redirect()->route('business-permits.edit', $businessPermit)->with('status', 'Your draft has been saved. It has not been submitted.');
+    }
+
+    private function ensureOwnership(BusinessPermitApplication $application): void
+    {
+        abort_unless($application->customer_id === auth()->guard('customer')->id(), 404);
+    }
+}
