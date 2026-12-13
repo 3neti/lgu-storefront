@@ -1,0 +1,48 @@
+<?php
+
+use Illuminate\Contracts\Console\Kernel;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Hash;
+
+require __DIR__.'/../../vendor/autoload.php';
+$app = require __DIR__.'/../../bootstrap/app.php';
+$app->make(Kernel::class)->bootstrap();
+
+$operation = $argv[1] ?? '';
+$target = $argv[2] ?? '';
+if (! in_array($operation, ['create', 'drop'], true) || ! preg_match('/\Algu_recording_[a-f0-9]{12}\z/', $target) || ! $app->environment('local')) {
+    throw new RuntimeException('Only a disposable recording database may be created or dropped from a local installation.');
+}
+$db = DB::connection();
+$source = $db->getDatabaseName();
+if (! preg_match('/\A[a-zA-Z0-9_]+\z/', $source) || $source === $target) {
+    throw new RuntimeException('Invalid source database.');
+}
+if ($operation === 'drop') {
+    $db->unprepared("DROP DATABASE IF EXISTS `{$target}`");
+    exit;
+}
+$db->unprepared("CREATE DATABASE `{$target}` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci");
+try {
+    $allowPrefixes = ['attribute_', 'categor', 'channel_', 'country_', 'product_', 'theme_'];
+    $allowTables = ['attributes', 'products', 'channels', 'countries', 'currencies', 'currency_exchange_rates', 'customer_groups', 'inventory_sources', 'locales', 'migrations', 'tax_categories', 'tax_rates'];
+    foreach ($db->select('SHOW FULL TABLES WHERE Table_type = "BASE TABLE"') as $row) {
+        $table = array_values((array) $row)[0];
+        if (! preg_match('/\A[a-zA-Z0-9_]+\z/', $table)) {
+            throw new RuntimeException('Unexpected table name.');
+        }
+        $db->unprepared("CREATE TABLE `{$target}`.`{$table}` LIKE `{$source}`.`{$table}`");
+        if (in_array($table, $allowTables, true) || collect($allowPrefixes)->contains(fn ($prefix) => str_starts_with($table, $prefix))) {
+            $db->unprepared("INSERT INTO `{$target}`.`{$table}` SELECT * FROM `{$source}`.`{$table}`");
+        }
+    }
+    $password = Hash::make('RecordingOnly2026!');
+    foreach ([['Recorder Preparer', 'preparer@recording.test'], ['Recorder Verifier', 'verifier@recording.test'], ['Recorder Approver', 'approver@recording.test']] as [$name, $email]) {
+        $db->table("{$target}.admins")->insert(['name' => $name, 'email' => $email, 'password' => $password, 'role_id' => 1, 'status' => 1, 'created_at' => now(), 'updated_at' => now()]);
+    }
+    $db->table("{$target}.roles")->insert(['id' => 1, 'name' => 'Recording only', 'permission_type' => 'all', 'permissions' => '[]', 'created_at' => now(), 'updated_at' => now()]);
+    echo "Disposable recording database ready.\n";
+} catch (Throwable $exception) {
+    $db->unprepared("DROP DATABASE `{$target}`");
+    throw $exception;
+}
