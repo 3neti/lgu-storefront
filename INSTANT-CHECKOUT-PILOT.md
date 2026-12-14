@@ -83,9 +83,9 @@ From a local checkout with the current migrations, the permit catalog, and Playw
 PERMIT_RECORDING_PROFILE=development tests/e2e-pw/record-permit-scenario.sh
 ```
 
-The command creates a fresh database, publishes a one-SKU Micro industry fixture, and activates it in Bagisto Admin. The browser checks the ₱5.00 approved amount, runs the reconciliation command with simulated QR Ph, and verifies both PDFs, retry safety, and cross-account access denial. The fixture uses the municipal system actor and test receipt `TEST-001`. The server and disposable database are removed on exit. The local storefront's publication and activation records are unchanged.
+The command creates a fresh database and seeds the one-SKU Micro industry rule. The browser creates, reviews, and publishes a new self-service YAML version in Bagisto Admin, then activates the pilot using that exact version. It verifies the workflow’s definition ID and YAML hash, the ₱5.00 reconciliation, both PDFs, retry safety, and cross-account access denial. The fixture uses the municipal system actor and test receipt `TEST-001`. The server and disposable database are removed on exit. The local storefront's publication and activation records are unchanged.
 
-Set `PERMIT_RECORDING_DIR` to an output directory to keep the applicant video and both test PDFs. Set `PERMIT_PLAYWRIGHT_MODULE` to the installed Playwright module path if Node cannot resolve it from this checkout.
+Set `PERMIT_RECORDING_DIR` to an output directory to keep the applicant video, the reviewed YAML and screenshot, and both test PDFs. Set `PERMIT_PLAYWRIGHT_MODULE` to the installed Playwright module path if Node cannot resolve it from this checkout.
 
 ## Go-live checklist for the first SKU
 

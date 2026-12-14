@@ -378,8 +378,36 @@ async function commissioned(browser, owner, outsider, pilot) {
             const response = await admin.context().request.get(base + '/__development_fixture');
             assert.equal(response.status(), 200);
             const { revision } = await response.json();
+
+            await admin.goto(base + '/admin/permit-workflow');
+            await admin.getByRole('link', { name: 'Manage workflow definitions', exact: true }).click();
+            await admin.getByRole('link', { name: 'Create YAML draft', exact: true }).click();
+            await admin.getByRole('link', { name: 'Self-service with municipal system actor', exact: true }).click();
+            await admin.getByLabel('Municipality key').fill('browser-test');
+            const editor = admin.getByLabel('Workflow YAML');
+            const template = await editor.inputValue();
+            assert.match(template, /^workflow: instant_permit$/m);
+            assert.match(template, /^version: 2$/m);
+            const yaml = template.replace(/^version: 2$/m, 'version: 3').trim();
+            await editor.fill(yaml);
+            await click(admin, /^Save and review draft$/);
+            await admin.getByRole('heading', { name: 'Instant Permit v3' }).waitFor();
+            await admin.getByRole('heading', { name: 'Steps and transitions' }).waitFor();
+            await admin.getByText(/Validation passed/).waitFor();
+            const definition = Number(new URL(admin.url()).pathname.split('/').at(-1));
+            assert.ok(Number.isInteger(definition) && definition > 0);
+            if (recordingDir) {
+                await admin.screenshot({ path: recordingDir + '/Self-service YAML review.png' });
+            }
+            await click(admin, /^Publish workflow definition$/);
+            await admin.getByRole('status').getByText(/Workflow published/).waitFor();
+            await admin.getByRole('link', { name: 'Open Permit Workflow', exact: true }).click();
+            const published = admin.locator('select[name="default[definition_id]"]').locator('option[value="' + definition + '"]');
+            await published.waitFor({ state: 'attached' });
+            assert.match(await published.textContent(), /instant_permit v3/);
             const activation = await activatePilot(admin, revision);
-            development = { revision, activation };
+            development = { revision, activation, definition, yaml };
+            console.log('PASS: Created, reviewed and published self-service v3 in Admin (definition #' + definition + ').');
         }
         if (profile === 'commissioned') {
             const admin = await staff(browser, 'preparer');
@@ -428,11 +456,17 @@ async function commissioned(browser, owner, outsider, pilot) {
         if (development) {
             const response = await owner.context.request.get(base + '/__development_result');
             assert.equal(response.status(), 200);
-            assert.deepEqual(await response.json(), {
+            const { publishedYaml, ...result } = await response.json();
+            assert.equal(publishedYaml.replaceAll('\r\n', '\n'), development.yaml);
+            const definitionHash = crypto.createHash('sha256').update(publishedYaml).digest('hex');
+            assert.deepEqual(result, {
                 amount: 500, status: 'provider_confirmed', actor: 'municipal-permit-system',
-                revision: development.revision, activation: development.activation, receipt: 'TEST-001',
+                revision: development.revision, activation: development.activation,
+                definition: development.definition, definitionHash,
+                workflowCompleted: true, receipt: 'TEST-001',
             });
-            console.log('PASS: The Admin-activated development revision reconciled PHP 5.00 and issued test receipt TEST-001.');
+            if (recordingDir) await fs.writeFile(recordingDir + '/Self-service v3.yaml', publishedYaml);
+            console.log('PASS: The completed workflow matched the Admin-published definition and YAML hash, reconciled PHP 5.00, and issued TEST-001.');
         }
         if (pilot) await commissioned(browser, owner, outsider, pilot);
         if (recordingDir) {

@@ -63,11 +63,11 @@ $commissioned = $profile === 'commissioned';
 $development = $profile === 'development';
 if (in_array($profile, ['instant', 'commissioned', 'development'], true)) {
     $db = DB::class;
-    $definitionId = $db::table('permit_workflow_definitions')->where('workflow', 'instant_permit')->value('id');
-    if (! $definitionId) {
+    $definitionId = $db::table('permit_workflow_definitions')->where('workflow', 'instant_permit')
+        ->where('municipality_key', 'browser-test')->whereNotNull('published_at')->latest('version')->value('id');
+    if (! $definitionId && ! $development) {
         $repository = $app->make(WorkflowDefinitionRepository::class);
-        $version = $development ? 2 : 1;
-        $definitionId = $repository->storeDraft('browser-test', file_get_contents(app_path("Domain/BusinessPermits/Definitions/instant-permit.v{$version}.yaml")), 1);
+        $definitionId = $repository->storeDraft('browser-test', file_get_contents(app_path('Domain/BusinessPermits/Definitions/instant-permit.v1.yaml')), 1);
         $repository->publish($definitionId, 1);
         $db::table('permit_receipt_stock')->insert(['pool' => 'browser-test', 'number' => 'TEST-001']);
         if ($commissioned) {
@@ -140,6 +140,7 @@ if (in_array($profile, ['instant', 'commissioned', 'development'], true)) {
             $revision = $db::table('permit_rule_revisions')->where('municipality_key', 'browser-test')->value('id');
             if (! $revision) {
                 $db::table('permit_offices')->insert(['municipality_key' => 'browser-test', 'code' => 'treasury', 'name' => 'Treasury']);
+                $db::table('permit_receipt_stock')->insert(['pool' => 'browser-test', 'number' => 'TEST-001']);
                 $rules = [
                     'default' => ['authority' => $policy['authority'], 'fees' => ['treasury' => ['outcome' => 'fixed', 'minor' => 500]]],
                     'categories' => ['manufacturing' => []],
@@ -156,6 +157,8 @@ if (in_array($profile, ['instant', 'commissioned', 'development'], true)) {
         if ($path === '/__development_result' && $_SERVER['REQUEST_METHOD'] === 'GET') {
             $payment = $db::table('business_permit_payment_requests')->first();
             $pin = $db::table('permit_application_rule_pins')->first();
+            $run = $db::table('permit_workflow_runs')->first();
+            $published = $db::table('permit_workflow_definitions')->whereNotNull('published_at')->find($run?->definition_id);
             header('Content-Type: application/json');
             echo json_encode([
                 'amount' => (int) ($payment?->provider_collected_minor ?? 0),
@@ -163,6 +166,10 @@ if (in_array($profile, ['instant', 'commissioned', 'development'], true)) {
                 'actor' => $db::table('permit_system_authorizations')->value('actor'),
                 'revision' => (int) ($pin?->revision_id ?? 0),
                 'activation' => (int) ($pin?->pilot_activation_id ?? 0),
+                'definition' => (int) ($run?->definition_id ?? 0),
+                'definitionHash' => $run?->definition_hash,
+                'publishedYaml' => $published?->definition,
+                'workflowCompleted' => $run?->completed_at !== null,
                 'receipt' => $db::table('business_permit_receipts')->value('receipt_number'),
             ], JSON_THROW_ON_ERROR);
 
