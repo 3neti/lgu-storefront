@@ -37,6 +37,59 @@
             @endif
         </section>
 
+        <section class="flex flex-col gap-3 rounded-xl border p-4" aria-labelledby="pilot-activation">
+            <h2 class="font-semibold" id="pilot-activation">Pilot activation</h2>
+            @if ($activePilot)
+                <p>Active rule revision #{{ $activePilot->revision_id }} · Activation #{{ $activePilot->id }} · {{ $activePilot->authority_reference }}</p>
+            @else
+                <p>No pilot has been activated from Admin.</p>
+            @endif
+            @if ($revisions->isEmpty())
+                <p>Publish a rule revision with the municipality’s approved fees and exceptions before checking pilot readiness.</p>
+                <a class="self-start text-blue-700 underline" href="{{ route('admin.permit-commissioning.rule-preview') }}#publish-rule-revision">Review rules for publication</a>
+            @else
+                <form method="GET" action="{{ route('admin.permit-commissioning.show') }}" class="flex flex-wrap items-end gap-3">
+                    <label>Published rule revision
+                        <select name="pilot_revision" required>
+                            <option value="">Select a revision</option>
+                            @foreach ($revisions as $revision)
+                                <option value="{{ $revision->id }}" @selected($pilotRevision === (int) $revision->id)>#{{ $revision->id }} · {{ $revision->municipality_key }}</option>
+                            @endforeach
+                        </select>
+                    </label>
+                    <label>Pilot office workflow
+                        <select name="pilot_definition">
+                            <option value="">No office workflow selected</option>
+                            @foreach ($definitions->where('workflow', 'office_permit') as $definition)
+                                <option value="{{ $definition->id }}" @selected($pilotDefinition === (int) $definition->id)>{{ $definition->municipality_key }} · v{{ $definition->version }} · #{{ $definition->id }}</option>
+                            @endforeach
+                        </select>
+                    </label>
+                    <button class="secondary-button">Check pilot readiness</button>
+                </form>
+                @if ($pilotReview)
+                    <ul class="list-disc pl-5">
+                        @foreach (array_keys($pilotReview['results'] ?? []) as $sku)<li>{{ $sku }}</li>@endforeach
+                    </ul>
+                    @if ($pilotReview['errors'])
+                        <h3 class="font-medium">Resolve these items before activation</h3>
+                        <ul role="alert" class="list-disc pl-5">
+                            @foreach ($pilotReview['errors'] as $error)<li>{{ $error }}</li>@endforeach
+                        </ul>
+                    @else
+                        <form method="POST" action="{{ route('admin.permit-commissioning.pilot.activate') }}" class="flex flex-col gap-3">
+                            @csrf
+                            <input type="hidden" name="pilot_revision" value="{{ $pilotRevision }}">
+                            <input type="hidden" name="pilot_definition" value="{{ $pilotDefinition }}">
+                            <label>Municipal sign-off reference <input name="pilot_authority" required maxlength="120"></label>
+                            <label><input name="pilot_confirmed" type="checkbox" value="1" required> Treasury and the permitting office approved activation, and the supervised payment and scheduler checks are complete.</label>
+                            <button class="primary-button self-start">Activate pilot</button>
+                        </form>
+                    @endif
+                @endif
+            @endif
+        </section>
+
         @if ($draft)
             <section class="rounded-xl border p-4">
                 <h2 class="font-semibold">Review draft</h2>

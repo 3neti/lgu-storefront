@@ -19,8 +19,12 @@ class InstantCheckout
         private PermitIssuanceWorkflow $issuance,
     ) {}
 
-    public static function policy(string $sku): ?array
+    public static function policy(string $sku, ?int $activationId = null): ?array
     {
+        if ($activationId !== null) {
+            return app(PilotActivation::class)->policy($activationId, $sku);
+        }
+
         $policy = config('permit-workflow.instant', [])[$sku] ?? null;
         $selection = app(PermitCommissioning::class)->selection($sku);
         if ($selection === null) {
@@ -67,7 +71,8 @@ class InstantCheckout
             if ($existing) {
                 return $existing->payment_id;
             }
-            $policy = self::validatePolicy(self::policy($application->fee_sku) ?? []);
+            $pin = app(PermitRulePin::class)->find($applicationId);
+            $policy = self::validatePolicy(self::policy($application->fee_sku, $pin['pilot_activation_id'] ?? null) ?? []);
             $definition = DB::table('permit_workflow_definitions')->find($policy['definition_id']);
             $this->require($definition && $definition->published_at && $definition->workflow === 'instant_permit', 'An authorized instant definition is required.');
             $system = isset($policy['system_actor']);

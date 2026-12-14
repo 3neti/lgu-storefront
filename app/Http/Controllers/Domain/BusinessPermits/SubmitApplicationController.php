@@ -23,7 +23,7 @@ class SubmitApplicationController extends Controller
             $draft = BusinessPermitApplication::query()->lockForUpdate()->findOrFail($businessPermit->id);
             abort_unless($draft->customer_id === $customer->id, 404);
             $pin = app(PermitRulePin::class)->pin($draft, filled($answer) ? $answer === 'yes' : null);
-            $policy = empty($pin['tasks']) && $draft->status === ApplicationStatus::Draft ? $instant->policy($draft->fee_sku) : null;
+            $policy = empty($pin['tasks']) && $draft->status === ApplicationStatus::Draft ? $instant->policy($draft->fee_sku, $pin['pilot_activation_id'] ?? null) : null;
             if ($policy) {
                 return $instant->begin($draft->id, $customer->id, trim($customer->first_name.' '.$customer->last_name));
             }

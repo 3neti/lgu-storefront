@@ -67,6 +67,9 @@ if ($commissioned || getenv('PERMIT_RECORDING_PROFILE') === 'instant') {
         $definitionId = $repository->storeDraft('browser-test', file_get_contents(app_path('Domain/BusinessPermits/Definitions/instant-permit.v1.yaml')), 1);
         $repository->publish($definitionId, 1);
         $db::table('permit_receipt_stock')->insert(['pool' => 'browser-test', 'number' => 'TEST-001']);
+        if ($commissioned) {
+            $db::table('permit_receipt_stock')->insert(['pool' => 'browser-test', 'number' => 'TEST-002']);
+        }
     }
     $policy = [
         'definition_id' => $definitionId, 'amount' => '12.34', 'authority' => 'TEST ONLY',
@@ -95,7 +98,21 @@ if ($commissioned || getenv('PERMIT_RECORDING_PROFILE') === 'instant') {
             $officeDefinition = $repository->storeDraft('browser-test', file_get_contents(app_path('Domain/BusinessPermits/Definitions/office-permit.v1.yaml')), 1);
             $repository->publish($officeDefinition, 1);
         }
-        config(['permit-workflow.rule_revision_id' => $revision, 'permit-workflow.rule_office_definition_id' => $officeDefinition]);
+        config(['permit-workflow.rule_revision_id' => null, 'permit-workflow.rule_office_definition_id' => null]);
+        config(['permit-workflow.instant.MAYOR-MANUFACTURER-2' => array_replace($policy, ['amount' => '23.45'])]);
+        if ($path === '/__commissioned_fixture' && $_SERVER['REQUEST_METHOD'] === 'GET') {
+            $replacement = $db::table('permit_rule_revisions')->where('municipality_key', 'browser-test')->where('id', '<>', $revision)->value('id');
+            if (! $replacement) {
+                $rules = json_decode($db::table('permit_rule_revisions')->find($revision)->rules, true, flags: JSON_THROW_ON_ERROR);
+                $rules['skus']['MAYOR-MANUFACTURER-1']['fees']['treasury'] = ['outcome' => 'fixed', 'minor' => 1234];
+                $replacement = $app->make(CommissioningRulePublication::class)
+                    ->publish('browser-test', json_encode($rules, JSON_THROW_ON_ERROR), 1);
+            }
+            header('Content-Type: application/json');
+            echo json_encode(compact('revision', 'replacement', 'officeDefinition'), JSON_THROW_ON_ERROR);
+
+            return true;
+        }
         if ($path === '/__commissioned_state' && $_SERVER['REQUEST_METHOD'] === 'GET') {
             header('Content-Type: application/json');
             echo json_encode($db::table('permit_application_rule_pins as pins')
@@ -108,7 +125,7 @@ if ($commissioned || getenv('PERMIT_RECORDING_PROFILE') === 'instant') {
                     ->whereRaw('correction.id = (select max(history.id) from permit_classification_corrections as history where history.application_id = applications.id)'))
                 ->leftJoin('business_permit_assessments as assessment', 'assessment.application_id', '=', 'applications.id')
                 ->leftJoin('business_permit_payment_requests as payments', 'payments.assessment_id', '=', 'assessment.id')
-                ->orderBy('applications.id')->get(['applications.fee_sku', 'pins.revision_id', 'pins.premises_altered', 'correction.corrected_sku', 'correction.reason as correction_reason', 'assessment.submitted_total', 'assessment.status as assessment_status', 'work.office_name', 'work.ordered_at', 'assignment.kind as assignment', 'assignment.assignee_id', 'assignment.reason', 'payments.status as payment_status']), JSON_THROW_ON_ERROR);
+                ->orderBy('applications.id')->get(['applications.fee_sku', 'pins.revision_id', 'pins.pilot_activation_id', 'pins.premises_altered', 'correction.corrected_sku', 'correction.reason as correction_reason', 'assessment.submitted_total', 'assessment.status as assessment_status', 'work.office_name', 'work.ordered_at', 'assignment.kind as assignment', 'assignment.assignee_id', 'assignment.reason', 'payments.status as payment_status']), JSON_THROW_ON_ERROR);
 
             return true;
         }

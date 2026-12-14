@@ -9,7 +9,8 @@ class PermitRulePin
 {
     public function asksAboutAlterations(string $sku): bool
     {
-        $id = config('permit-workflow.rule_revision_id');
+        $activation = app(PilotActivation::class)->current();
+        $id = $activation->revision_id ?? config('permit-workflow.rule_revision_id');
         $revision = $id ? DB::table('permit_rule_revisions')->find($id) : null;
         $rules = $revision ? json_decode($revision->rules, true, flags: JSON_THROW_ON_ERROR) : [];
         if (! isset($rules['skus'][$sku])) {
@@ -26,7 +27,8 @@ class PermitRulePin
             return $existing;
         }
 
-        $id = config('permit-workflow.rule_revision_id');
+        $activation = app(PilotActivation::class)->current();
+        $id = $activation->revision_id ?? config('permit-workflow.rule_revision_id');
         if (! $id) {
             return null;
         }
@@ -42,7 +44,7 @@ class PermitRulePin
         $definition = null;
         if ($effective['tasks']) {
             $this->require(count($effective['tasks']) === 1, 'The pilot supports one Engineering exception per application.');
-            $definition = DB::table('permit_workflow_definitions')->find(config('permit-workflow.rule_office_definition_id'));
+            $definition = DB::table('permit_workflow_definitions')->find($activation ? $activation->office_definition_id : config('permit-workflow.rule_office_definition_id'));
             $this->require($definition && $definition->published_at && $definition->workflow === 'office_permit'
                 && $definition->municipality_key === $revision->municipality_key, 'Configure a published office workflow for this municipality.');
             foreach ($effective['tasks'] as $task) {
@@ -50,12 +52,13 @@ class PermitRulePin
             }
         }
         if (! $effective['tasks']) {
-            $this->require(InstantCheckout::policy($application->fee_sku) !== null, 'Configure instant checkout for this commissioned SKU.');
+            $this->require(! $activation || isset(config('permit-workflow.instant', [])[$application->fee_sku]), 'Online checkout for this classification is paused.');
+            $this->require(InstantCheckout::policy($application->fee_sku, $activation?->id) !== null, 'Configure instant checkout for this commissioned SKU.');
         }
         $snapshot = json_encode($effective, JSON_THROW_ON_ERROR);
         DB::table('permit_application_rule_pins')->insert([
             'application_id' => $application->id, 'revision_id' => $revision->id, 'definition_id' => $definition?->id,
-            'fingerprint' => $revision->fingerprint, 'premises_altered' => $altered, 'effective_rules' => $snapshot,
+            'pilot_activation_id' => $activation?->id, 'fingerprint' => $revision->fingerprint, 'premises_altered' => $altered, 'effective_rules' => $snapshot,
             'effective_hash' => hash('sha256', $snapshot), 'created_at' => now(),
         ]);
 
@@ -83,7 +86,7 @@ class PermitRulePin
         }
 
         return $effective + [
-            'revision_id' => $pin->revision_id, 'definition_id' => $pin->definition_id,
+            'revision_id' => $pin->revision_id, 'definition_id' => $pin->definition_id, 'pilot_activation_id' => $pin->pilot_activation_id,
             'declared_sku' => $original['sku'], 'premises_altered' => $pin->premises_altered,
             'correction' => $correction,
         ];

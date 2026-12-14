@@ -30,7 +30,7 @@ class ApplicationWorkflow
             $definitionId = $selection['definition_id'] ?? config('permit-workflow.staff_definition_id');
             if ($application->status === ApplicationStatus::Draft) {
                 $pin = app(PermitRulePin::class)->pin($application, null);
-                $definitionId = $pin['definition_id'] ?? (InstantCheckout::policy($application->fee_sku)['definition_id'] ?? $definitionId);
+                $definitionId = $pin['definition_id'] ?? (InstantCheckout::policy($application->fee_sku, $pin['pilot_activation_id'] ?? null)['definition_id'] ?? $definitionId);
             }
             if ($definitionId && $application->status === ApplicationStatus::Draft) {
                 app(StaffWorkflowExecution::class)->start($applicationId, (int) $definitionId);

@@ -133,7 +133,7 @@ class PermitCommissioning
         return null;
     }
 
-    private function instantReadiness(array $policy): ?string
+    public function instantReadiness(array $policy): ?string
     {
         try {
             $policy = InstantCheckout::validatePolicy($policy);
@@ -154,7 +154,7 @@ class PermitCommissioning
         return null;
     }
 
-    private function hasIndependentAssessmentActors(): bool
+    public function hasIndependentAssessmentActors(): bool
     {
         $staff = Admin::query()->with('role')->where('status', true)->get();
         $permissions = ['permit-assessments', 'permit-assessments.verify', 'permit-assessments.approve'];

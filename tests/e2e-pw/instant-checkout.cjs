@@ -48,13 +48,46 @@ async function download(page, name) {
     return { href, hash: crypto.createHash('sha256').update(data).digest('hex') };
 }
 
-async function commissioned(browser, owner, outsider) {
+async function staff(browser, role) {
+    const context = await browser.newContext();
+    await context.route('**/*', route => new URL(route.request().url()).origin === base ? route.continue() : route.abort());
+    const tab = await context.newPage();
+    await tab.goto(base + '/admin/login');
+    await tab.locator('[name="email"]').fill(role + '@recording.test');
+    await tab.locator('[name="password"]').fill(password);
+    await tab.getByRole('button', { name: /Sign In/ }).first().click();
+    await tab.waitForURL(url => !url.pathname.endsWith('/login'));
+    return tab;
+}
+
+const click = (tab, name) => tab.getByRole('button', { name }).first().click();
+
+async function activatePilot(admin, revision, definition, checkBlocked = false) {
+    await admin.goto(base + '/admin/permit-workflow');
+    await admin.getByLabel('Published rule revision').selectOption(String(revision));
+    if (checkBlocked) {
+        await click(admin, /Check pilot readiness/);
+        await admin.getByText('Select a published office workflow for this municipality.', { exact: true }).waitFor();
+        assert.equal(await admin.getByRole('button', { name: 'Activate pilot' }).count(), 0);
+    }
+    await admin.getByLabel('Pilot office workflow').selectOption(String(definition));
+    await click(admin, /Check pilot readiness/);
+    await admin.getByLabel('Municipal sign-off reference').fill('SIMULATED-SIGNOFF');
+    await admin.locator('[name="pilot_confirmed"]').check();
+    await click(admin, /^Activate pilot$/);
+    await admin.getByRole('status').getByText(/active for new submissions/).waitFor();
+    await admin.getByText(new RegExp('Active rule revision #' + revision + ' ·')).waitFor();
+}
+
+async function commissioned(browser, owner, outsider, pilot) {
     const state = async () => {
         const response = await owner.context.request.get(base + '/__commissioned_state');
         assert.equal(response.status(), 200);
         return response.json();
     };
     const [ordinary] = await state();
+    assert.equal(ordinary.revision_id, pilot.fixture.revision);
+    assert.ok(ordinary.pilot_activation_id);
     assert.equal(ordinary.fee_sku, 'MAYOR-MANUFACTURER-1');
     assert.equal(ordinary.office_name, null);
     assert.equal(ordinary.payment_status, 'provider_confirmed');
@@ -84,19 +117,7 @@ async function commissioned(browser, owner, outsider) {
     assert.ok((await page.locator('body').innerText()).includes('Your application has been submitted for review.'), await page.locator('body').innerText());
     assert.equal(await page.getByRole('link', { name: /Review assessment and payment/ }).count(), 0);
 
-    const staff = async (role) => {
-        const context = await browser.newContext();
-        await context.route('**/*', route => new URL(route.request().url()).origin === base ? route.continue() : route.abort());
-        const tab = await context.newPage();
-        await tab.goto(base + '/admin/login');
-        await tab.locator('[name="email"]').fill(role + '@recording.test');
-        await tab.locator('[name="password"]').fill(password);
-        await tab.getByRole('button', { name: /Sign In/ }).first().click();
-        await tab.waitForURL(url => !url.pathname.endsWith('/login'));
-        return tab;
-    };
-    const click = (tab, name) => tab.getByRole('button', { name }).first().click();
-    const preparer = await staff('preparer');
+    const preparer = pilot.admin;
     const reviewResponse = await preparer.goto(base + '/admin/business-permits/' + id);
     assert.equal(reviewResponse.status(), 200, await preparer.locator('body').innerText());
     assert.ok(await preparer.getByRole('button', { name: /Start review/ }).count(), await preparer.locator('body').innerText());
@@ -106,6 +127,13 @@ async function commissioned(browser, owner, outsider) {
     const [, pending] = await state();
     assert.equal(pending.fee_sku, 'MAYOR-MANUFACTURER-2');
     assert.equal(pending.revision_id, ordinary.revision_id);
+    assert.equal(pending.pilot_activation_id, ordinary.pilot_activation_id);
+    await activatePilot(preparer, pilot.fixture.replacement, pilot.fixture.officeDefinition);
+    const [stillOrdinary, stillPending] = await state();
+    for (const pinned of [stillOrdinary, stillPending]) {
+        assert.equal(pinned.revision_id, pilot.fixture.revision);
+        assert.equal(pinned.pilot_activation_id, ordinary.pilot_activation_id);
+    }
     assert.equal(pending.office_name, 'Engineering');
     assert.equal(pending.assignment, 'office');
     assert.equal(pending.ordered_at, null);
@@ -116,7 +144,7 @@ async function commissioned(browser, owner, outsider) {
     await click(preparer, /Start assessment/);
     await preparer.getByText('Complete the previous workflow tasks before starting assessment.', { exact: true }).waitFor();
 
-    const engineer = await staff('approver');
+    const engineer = await staff(browser, 'approver');
     await engineer.goto(base + '/admin/permit-office-inbox');
     await engineer.getByRole('link', { name: /TEST ONLY Altered Premises · Engineering/ }).click();
     await engineer.getByText('Site visit:', { exact: false }).waitFor();
@@ -156,7 +184,7 @@ async function commissioned(browser, owner, outsider) {
     await page.reload();
     assert.equal(await page.getByRole('link', { name: /Review assessment and payment/ }).count(), 0);
     const assessment = preparer.url();
-    const verifier = await staff('verifier');
+    const verifier = await staff(browser, 'verifier');
     await verifier.goto(assessment);
     await click(verifier, /Verify snapshot/);
     const [, verified] = await state();
@@ -282,6 +310,9 @@ async function commissioned(browser, owner, outsider) {
 
     await submitAltered('TEST Delegate');
     let latest = (await state()).at(-1);
+    assert.equal(latest.revision_id, pilot.fixture.replacement);
+    assert.notEqual(latest.pilot_activation_id, ordinary.pilot_activation_id);
+    console.log('PASS: Admin activated both revisions. Existing applications retained their pins and a new application used the replacement.');
     assert.equal(latest.assignment, 'delegate');
     assert.equal(latest.assignee_id, 2);
     assert.equal(latest.payment_status, null);
@@ -332,6 +363,15 @@ async function commissioned(browser, owner, outsider) {
 (async () => {
     const browser = await chromium.launch();
     try {
+        let pilot;
+        if (process.env.PERMIT_RECORDING_PROFILE === 'commissioned') {
+            const admin = await staff(browser, 'preparer');
+            const response = await admin.context().request.get(base + '/__commissioned_fixture');
+            assert.equal(response.status(), 200);
+            const fixture = await response.json();
+            await activatePilot(admin, fixture.revision, fixture.officeDefinition, true);
+            pilot = { admin, fixture };
+        }
         const owner = await customer(browser, 'instant-owner@recording.test', true);
         const { page, fill, button } = owner;
         await page.waitForURL('**/business-permits/new**');
@@ -367,7 +407,7 @@ async function commissioned(browser, owner, outsider) {
             const response = await outsider.context.request.get(document.href, { maxRedirects: 0 });
             assert.equal(response.status(), 404);
         }
-        if (process.env.PERMIT_RECORDING_PROFILE === 'commissioned') await commissioned(browser, owner, outsider);
+        if (pilot) await commissioned(browser, owner, outsider, pilot);
         console.log('PASS: Browser checkout, simulated background QR Ph reconciliation, both PDF downloads, three refreshes, single fulfillment, and cross-account denial.');
     } finally {
         await browser.close();

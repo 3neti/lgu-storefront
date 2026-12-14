@@ -102,6 +102,12 @@ Complete and record both office sign-offs before the supervised live transaction
 4. Download both PDFs from the applicant's account. Treasury checks the receipt number against the approved stock and matches the amount and payment reference to the actual settlement report. The permitting office checks the permit number, signatory, and validity dates, then scans the public verification QR. From a separate signed-in account, confirm both document download URLs return HTTP 404.
 5. Log the target URL, SKU, fee, published workflow version, application and payment references, reconciliation time, settlement reference, receipt number, permit number, and both offices' acceptance. Keep credentials and applicant data out of the report. If settlement is pending or any check fails, keep public activation on hold. Assign the exception to the named owner and recover the existing transaction without asking the applicant to pay again.
 
+### Activate a commissioned rule revision
+
+In Bagisto Admin, open **Permit Workflow → Pilot activation**. Select the published rule revision and the municipality's published office workflow if the revision requires Engineering. **Check pilot readiness** lists the included classifications and any blockers. Once the supervised transaction and scheduler checks are complete and both offices have signed off, enter the sign-off reference and choose **Activate pilot**.
+
+A new activation applies to new submissions on this storefront. Existing applications keep their rule revision and checkout policy. For an emergency pause of new instant submissions, remove the affected SKU from the deployment's instant map and refresh cached configuration. To change approved fees or authority, keep public access restricted while updating the deployed instant policy and activating the replacement revision.
+
 ### Public activation
 
 - [ ] Treasury and the permitting office accept the supervised transaction results, including actual settlement and both final PDFs.
