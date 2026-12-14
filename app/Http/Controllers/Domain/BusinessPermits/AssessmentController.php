@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Domain\BusinessPermits;
 
 use App\Domain\BusinessPermits\ApplicationStatus;
 use App\Domain\BusinessPermits\AssessmentWorkflow;
+use App\Domain\BusinessPermits\PermitRulePin;
 use App\Http\Controllers\Controller;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -37,13 +38,14 @@ class AssessmentController extends Controller
             ->join('business_permit_applications as applications', 'applications.id', '=', 'assessments.application_id')
             ->where('assessments.id', $assessment)->select('assessments.*', 'applications.business_name', 'applications.fee_name')->first();
         abort_unless($record, 404);
+        $correction = app(PermitRulePin::class)->find($record->application_id)['correction'] ?? null;
         $lines = DB::table('business_permit_assessment_lines')->where('assessment_id', $assessment)->orderBy('id')->get();
         $total = DB::table('business_permit_assessment_lines')->where('assessment_id', $assessment)->whereNull('voided_at')->selectRaw('COALESCE(SUM(amount), 0) as total')->value('total');
         $events = DB::table('business_permit_assessment_events')->where('assessment_id', $assessment)->orderBy('id')->get();
 
         $payment = DB::table('business_permit_payment_requests')->where('assessment_id', $assessment)->first();
 
-        return view('business-permits.assessments.show', compact('record', 'lines', 'total', 'events', 'payment'));
+        return view('business-permits.assessments.show', compact('record', 'correction', 'lines', 'total', 'events', 'payment'));
     }
 
     public function addLine(Request $request, int $assessment, AssessmentWorkflow $workflow): RedirectResponse

@@ -72,9 +72,54 @@ class PermitRulePin
         $this->require($revision && hash_equals($pin->fingerprint, hash('sha256', $revision->rules))
             && hash_equals($pin->effective_hash, hash('sha256', $pin->effective_rules)), 'The pinned commissioning evidence changed.');
 
-        return json_decode($pin->effective_rules, true, flags: JSON_THROW_ON_ERROR) + [
+        $original = json_decode($pin->effective_rules, true, flags: JSON_THROW_ON_ERROR);
+        $correction = DB::table('permit_classification_corrections')->where('application_id', $applicationId)->latest('id')->first();
+        $effective = $original;
+        if ($correction) {
+            $this->require((int) $correction->revision_id === (int) $pin->revision_id
+                && hash_equals($correction->effective_hash, hash('sha256', $correction->effective_rules)), 'The classification correction evidence changed.');
+            $effective = json_decode($correction->effective_rules, true, flags: JSON_THROW_ON_ERROR);
+            $this->require($effective['sku'] === $correction->corrected_sku && $effective['classification_name'] === $correction->corrected_name, 'The classification correction evidence is inconsistent.');
+        }
+
+        return $effective + [
             'revision_id' => $pin->revision_id, 'definition_id' => $pin->definition_id,
+            'declared_sku' => $original['sku'], 'premises_altered' => $pin->premises_altered,
+            'correction' => $correction,
         ];
+    }
+
+    public function correctionOptions(int $applicationId): array
+    {
+        $pin = $this->find($applicationId);
+        if (! $pin || ! $pin['tasks']) {
+            return [];
+        }
+        $revision = DB::table('permit_rule_revisions')->find($pin['revision_id']);
+        $rules = json_decode($revision->rules, true, flags: JSON_THROW_ON_ERROR);
+        $choices = [];
+        foreach ($rules['skus'] as $sku => $selection) {
+            if ($sku === $pin['sku'] || $selection['category'] !== $pin['category']) {
+                continue;
+            }
+            $result = app(CommissioningRulePreview::class)->resolve($rules, $sku, $pin['premises_altered'] === null ? null : (bool) $pin['premises_altered']);
+            if ($result['errors'] || in_array('manual', array_column($result['fees'], 'outcome'), true)
+                || $result['authority'] !== $pin['authority'] || ! array_filter($result['fees'], fn ($fee) => $fee['outcome'] === 'fixed')) {
+                continue;
+            }
+            foreach ($result['tasks'] as $task) {
+                if ($task['office'] !== 'engineering' || $task['action'] !== 'Site visit') {
+                    continue 2;
+                }
+            }
+            $name = DB::table('product_flat')->where('sku', $sku)->where('status', 1)->where('visible_individually', 1)
+                ->orderBy('id')->value('name');
+            if ($name) {
+                $choices[$sku] = $result + ['classification_name' => $name];
+            }
+        }
+
+        return $choices;
     }
 
     private function require(bool $valid, string $message): void

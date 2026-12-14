@@ -88,6 +88,7 @@ if ($commissioned || getenv('PERMIT_RECORDING_PROFILE') === 'instant') {
             }
             $rules = config('permit-rule-preview');
             $rules['default']['authority'] = $policy['authority'];
+            $rules['skus']['MAYOR-MANUFACTURER-2']['fees']['treasury'] = ['outcome' => 'fixed', 'minor' => 2345];
             $revision = $app->make(CommissioningRulePublication::class)
                 ->publish('browser-test', json_encode($rules, JSON_THROW_ON_ERROR), 1);
             $repository = $app->make(WorkflowDefinitionRepository::class);
@@ -103,9 +104,11 @@ if ($commissioned || getenv('PERMIT_RECORDING_PROFILE') === 'instant') {
                 ->leftJoin('permit_office_work as work', 'work.routing_id', '=', 'routing.id')
                 ->leftJoin('permit_office_assignment_events as assignment', fn ($join) => $join->on('assignment.work_id', '=', 'work.id')
                     ->whereRaw('assignment.id = (select max(history.id) from permit_office_assignment_events as history where history.work_id = work.id)'))
+                ->leftJoin('permit_classification_corrections as correction', fn ($join) => $join->on('correction.application_id', '=', 'applications.id')
+                    ->whereRaw('correction.id = (select max(history.id) from permit_classification_corrections as history where history.application_id = applications.id)'))
                 ->leftJoin('business_permit_assessments as assessment', 'assessment.application_id', '=', 'applications.id')
                 ->leftJoin('business_permit_payment_requests as payments', 'payments.assessment_id', '=', 'assessment.id')
-                ->orderBy('applications.id')->get(['applications.fee_sku', 'pins.revision_id', 'work.office_name', 'work.ordered_at', 'assignment.kind as assignment', 'assignment.assignee_id', 'assignment.reason', 'payments.status as payment_status']), JSON_THROW_ON_ERROR);
+                ->orderBy('applications.id')->get(['applications.fee_sku', 'pins.revision_id', 'pins.premises_altered', 'correction.corrected_sku', 'correction.reason as correction_reason', 'assessment.submitted_total', 'assessment.status as assessment_status', 'work.office_name', 'work.ordered_at', 'assignment.kind as assignment', 'assignment.assignee_id', 'assignment.reason', 'payments.status as payment_status']), JSON_THROW_ON_ERROR);
 
             return true;
         }

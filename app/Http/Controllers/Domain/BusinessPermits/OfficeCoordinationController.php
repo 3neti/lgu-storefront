@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Domain\BusinessPermits;
 use App\Domain\BusinessPermits\OfficeAuthority;
 use App\Domain\BusinessPermits\OfficeCoordination;
 use App\Domain\BusinessPermits\OfficeTaskAssignments;
+use App\Domain\BusinessPermits\PermitRulePin;
 use App\Domain\BusinessPermits\StaffWorkflowExecution;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -56,13 +57,19 @@ class OfficeCoordinationController
             ->select('events.*', 'actor.name as actor_name', 'assignee.name as assignee_name')->get() : collect();
         $action = $engine->currentAction($application);
 
-        return view('business-permits.staff.offices', compact('application', 'offices', 'canRoute', 'work', 'action', 'canReassign', 'history'));
+        $pins = app(PermitRulePin::class);
+        $pin = $pins->find($application);
+        $correction = $pin['correction'] ?? null;
+        $correctionOptions = $action === 'collect_office_orders' && $work->contains(fn ($item) => $item->may_act && $item->assignment && ! $item->ordered_at)
+            ? $pins->correctionOptions($application) : [];
+
+        return view('business-permits.staff.offices', compact('correctionOptions', 'correction', 'application', 'offices', 'canRoute', 'work', 'action', 'canReassign', 'history'));
     }
 
     public function update(Request $request, int $application, OfficeCoordination $coordination): RedirectResponse
     {
         $actor = auth()->guard('admin')->id();
-        $action = $request->validate(['action' => 'required|in:route,order,certify,reassign'])['action'];
+        $action = $request->validate(['action' => 'required|in:route,order,certify,reassign,correct-classification'])['action'];
         if ($action === 'route') {
             $data = $request->validate(['context' => 'required|string|max:255', 'instructions' => 'required|array', 'instructions.*' => 'nullable|string|max:255']);
             $coordination->route($application, $actor, $data['context'], array_filter($data['instructions'], fn ($value) => filled($value)));
@@ -70,6 +77,11 @@ class OfficeCoordinationController
             abort_unless(bouncer()->hasPermission('permit-maintenance') && bouncer()->hasPermission('settings.users.edit'), 403);
             $data = $request->validate(['office' => 'required|integer', 'assignee' => 'nullable|integer|min:1', 'reason' => 'required|string|max:255']);
             $coordination->reassign($application, (int) $data['office'], $actor, $data['reason'], filled($data['assignee'] ?? null) ? (int) $data['assignee'] : null);
+        } elseif ($action === 'correct-classification') {
+            $data = $request->validate(['office' => 'required|integer', 'sku' => 'required|string|max:255', 'reason' => 'required|string|max:255']);
+            $coordination->correctClassification($application, (int) $data['office'], $actor, $data['sku'], $data['reason']);
+
+            return redirect()->route('admin.business-permits.offices', $application)->with('status', 'Classification correction recorded.');
         } elseif ($action === 'order') {
             $data = $request->validate(['office' => 'required|integer', 'amount' => 'required|string', 'reference' => 'required|string|max:255']);
             $coordination->order($application, (int) $data['office'], $actor, $data['amount'], $data['reference']);

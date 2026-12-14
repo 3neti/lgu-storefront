@@ -228,6 +228,18 @@ class AssessmentWorkflow
             ])->all(),
         ];
 
+        $pin = app(PermitRulePin::class)->find((int) $application->id);
+        if ($correction = $pin['correction'] ?? null) {
+            $data['fee_sku'] = $correction->corrected_sku;
+            $data['fee_name'] = $correction->corrected_name;
+            $data['classification_correction'] = [
+                'id' => (string) $correction->id, 'revision_id' => (string) $correction->revision_id,
+                'declared_sku' => $application->fee_sku, 'premises_altered' => $pin['premises_altered'],
+                'reason' => $correction->reason, 'actor_id' => (string) $correction->actor_id,
+                'effective_hash' => $correction->effective_hash,
+            ];
+        }
+
         return json_encode($data, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR);
     }
 

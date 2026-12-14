@@ -36,7 +36,15 @@
                     <button class="civic-button" type="submit">Save draft <span>→</span></button>
                     @endif
                 </form>
-                <aside class="civic-fee-card"><span class="civic-label">SELECTED FEE CLASSIFICATION</span><div class="civic-fee-card__info"><strong>{{ $application->fee_name ?? $product->name }}</strong></div><p class="civic-fee-card__note">This selection is a starting point, not an assessment. The issuing office will confirm the classification and fees.</p><div class="civic-fee-card__rule"></div><div class="civic-fee-card__info"><span>APPLICATION STATUS</span><strong>{{ $application->exists ? $application->status->label() : 'Draft · Not submitted' }}</strong></div>@if ($application->exists && $application->isEditable())<p class="civic-fee-card__note">Save your latest changes before submitting for review.</p><form method="POST" action="{{ route('business-permits.submit', $application) }}">@csrf
+                <aside class="civic-fee-card"><span class="civic-label">SELECTED FEE CLASSIFICATION</span><div class="civic-fee-card__info"><strong>{{ $application->fee_name ?? $product->name }}</strong></div><p class="civic-fee-card__note">This selection is a starting point, not an assessment. The issuing office will confirm the classification and fees.</p>@if ($classification = $rulePin['correction'] ?? null)
+                        <div class="civic-fee-card__info">
+                            <span>YOUR ORIGINAL CLASSIFICATION</span><strong>{{ $application->fee_name }} ({{ $rulePin['declared_sku'] }})</strong>
+                            <span>MUNICIPAL CHARGE CLASSIFICATION</span><strong>{{ $classification->corrected_name }} ({{ $classification->corrected_sku }})</strong>
+                        </div>
+                        <p class="civic-fee-card__note">{{ $classification->reason }}</p>
+                        @unless ($paymentId ?? null)<p class="civic-fee-card__note">Payment is available after the revised assessment is approved.</p>@endunless
+                    @endif
+                    <div class="civic-fee-card__rule"></div><div class="civic-fee-card__info"><span>APPLICATION STATUS</span><strong>{{ $application->exists ? $application->status->label() : 'Draft · Not submitted' }}</strong></div>@if ($application->exists && $application->isEditable())<p class="civic-fee-card__note">Save your latest changes before submitting for review.</p><form method="POST" action="{{ route('business-permits.submit', $application) }}">@csrf
                     @if ($asksAboutAlterations ?? false)
                         <fieldset>
                             <legend>Have the premises been altered?</legend>

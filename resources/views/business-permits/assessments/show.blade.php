@@ -1,6 +1,13 @@
 <x-admin::layouts>
     <x-slot:title>Permit assessment</x-slot:title>
-    <div class="flex flex-col gap-5 p-6"><div><a class="text-sm text-blue-700 underline" href="{{ route('admin.permit-assessments.index') }}">← Assessment queue</a><h1 class="mt-3 text-2xl font-bold">{{ $record->business_name }}</h1><p class="mt-2 text-gray-500">{{ $record->fee_name }} · {{ match ($record->status) { 'draft' => 'Draft', 'submitted' => 'Submitted for verification', 'verified' => 'Verified · Awaiting approval', 'approved' => 'Approved assessment', default => 'Unknown status' } }}</p></div>
+    <div class="flex flex-col gap-5 p-6"><div><a class="text-sm text-blue-700 underline" href="{{ route('admin.permit-assessments.index') }}">← Assessment queue</a><h1 class="mt-3 text-2xl font-bold">{{ $record->business_name }}</h1><p class="mt-2 text-gray-500">{{ $correction->corrected_name ?? $record->fee_name }} · {{ match ($record->status) { 'draft' => 'Draft', 'submitted' => 'Submitted for verification', 'verified' => 'Verified · Awaiting approval', 'approved' => 'Approved assessment', default => 'Unknown status' } }}</p></div>
+        @if ($correction)
+            <div class="rounded-xl bg-white p-6 shadow dark:bg-gray-900">
+                <p><strong>Declared classification</strong> {{ $record->fee_name }}</p>
+                <p><strong>Revised charge classification</strong> <span>{{ $correction->corrected_name }}</span> ({{ $correction->corrected_sku }})</p>
+                <p><strong>Reason for correction</strong> {{ $correction->reason }}</p>
+            </div>
+        @endif
         @if (session('status'))<p role="status" class="rounded bg-green-50 p-4 text-green-800">{{ session('status') }}</p>@endif
         @if ($errors->any())<div role="alert" class="rounded bg-red-50 p-4 text-red-800">@foreach ($errors->all() as $error)<p>{{ $error }}</p>@endforeach</div>@endif
         <p class="rounded bg-amber-50 p-4 text-sm text-amber-900">{{ $record->status === 'approved' ? 'This assessment is approved. Payment, official receipt, and permit issuance remain separate steps.' : 'Manually entered charges must be verified against the applicable authority. This assessment is not approved, payable, or a permit.' }}</p>

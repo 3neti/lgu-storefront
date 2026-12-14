@@ -5,6 +5,9 @@
         <h1 class="text-xl font-semibold">Office coordination</h1>
         @if(session('status')) <p role="status">{{ session('status') }}</p> @endif
         @foreach($errors->all() as $error) <p role="alert">{{ $error }}</p> @endforeach
+        @if ($correction)
+            <p>Current charge classification: {{ $correction->corrected_name }} ({{ $correction->corrected_sku }}). {{ $correction->reason }}</p>
+        @endif
         @if($canRoute && $action === 'route_offices')
             <form method="POST" class="flex flex-col gap-3">
                 @csrf
@@ -28,6 +31,22 @@
                     <p>Certified · {{ $item->certification_note }}</p>
                 @endif
                 @if($action === 'collect_office_orders' && !$item->ordered_at && $item->may_act)
+                    @if ($correctionOptions && $item->assignment)
+                        <form method="POST" class="mb-4 flex flex-col gap-3">
+                            @csrf
+                            <input type="hidden" name="action" value="correct-classification">
+                            <input type="hidden" name="office" value="{{ $item->office_id }}">
+                            <label>Corrected classification
+                                <select name="sku" required>
+                                    @foreach ($correctionOptions as $sku => $choice)
+                                        <option value="{{ $sku }}">{{ $choice['classification_name'] }} ({{ $sku }})</option>
+                                    @endforeach
+                                </select>
+                            </label>
+                            <label>Reason for correction <input name="reason" required maxlength="255"></label>
+                            <button class="secondary-button">Record classification correction</button>
+                        </form>
+                    @endif
                     <form method="POST" class="mt-3 flex flex-col gap-3">
                         @csrf
                         <input type="hidden" name="action" value="order">

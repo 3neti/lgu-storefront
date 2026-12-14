@@ -77,6 +77,31 @@ class OfficeCoordination
         });
     }
 
+    public function correctClassification(int $applicationId, int $officeId, int $actorId, string $sku, string $reason): void
+    {
+        Validator::make(compact('sku', 'reason'), ['sku' => 'required|string|max:255', 'reason' => 'required|string|max:255'])->validate();
+        DB::transaction(function () use ($applicationId, $officeId, $actorId, $sku, $reason) {
+            $municipality = $this->municipality($applicationId, 'collect_office_orders');
+            $work = $this->work($applicationId, $officeId, $actorId, $municipality);
+            $office = DB::table('permit_offices')->find($officeId);
+            $this->require($office?->code === 'engineering' && $work->ordered_at === null
+                && ! DB::table('business_permit_assessments')->where('application_id', $applicationId)->exists(), 'Correct the classification before closing Engineering work or starting assessment.');
+            $pins = app(PermitRulePin::class);
+            $pin = $pins->find($applicationId);
+            $choice = $pins->correctionOptions($applicationId)[$sku] ?? null;
+            $this->require($choice !== null, 'Choose an eligible correction from the pinned rule revision.');
+            // Preserve the already required field work. A change of fee classification does not satisfy the site visit.
+            $choice['tasks'] = $pin['tasks'];
+            $snapshot = json_encode($choice, JSON_THROW_ON_ERROR);
+            DB::table('permit_classification_corrections')->insert([
+                'application_id' => $applicationId, 'work_id' => $work->id, 'revision_id' => $pin['revision_id'],
+                'actor_id' => $actorId, 'previous_sku' => $pin['sku'], 'corrected_sku' => $sku,
+                'corrected_name' => $choice['classification_name'], 'reason' => $reason,
+                'effective_rules' => $snapshot, 'effective_hash' => hash('sha256', $snapshot), 'created_at' => now(),
+            ]);
+        });
+    }
+
     public function reassign(int $applicationId, int $officeId, int $actorId, string $reason, ?int $assignee): void
     {
         DB::transaction(function () use ($applicationId, $officeId, $actorId, $reason, $assignee) {

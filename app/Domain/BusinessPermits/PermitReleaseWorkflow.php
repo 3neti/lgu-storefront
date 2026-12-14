@@ -93,8 +93,15 @@ class PermitReleaseWorkflow
                 throw ValidationException::withMessages(['document' => 'A matching authorization and unchanged supporting evidence are required.']);
             }
 
+            $application = DB::table('business_permit_applications')->where('id', $applicationId)->first();
+            $pin = app(PermitRulePin::class)->find($applicationId);
+            if ($correction = $pin['correction'] ?? null) {
+                $application->fee_sku = $correction->corrected_sku;
+                $application->fee_name = $correction->corrected_name;
+            }
+
             return [
-                'application' => DB::table('business_permit_applications')->where('id', $applicationId)->first(),
+                'application' => $application,
                 'authorization' => $authorization,
                 'receipt' => DB::table('business_permit_receipts')->where('id', $evidence['receipt_id'])->first(),
             ];
