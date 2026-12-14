@@ -12,8 +12,10 @@ class PermitDocument
 
     public function render(int $applicationId, bool $releasedOnly = false): string
     {
+        abort_if($releasedOnly && ! DB::table('business_permit_authorizations')
+            ->where('application_id', $applicationId)->whereNotNull('released_at')->exists(), 404);
+
         $data = $this->workflow->documentData($applicationId);
-        abort_if($releasedOnly && ! $data['authorization']->released_at, 404);
 
         $issuance = DB::table('business_permit_issuances')->where('authorization_id', $data['authorization']->id)->first();
         if ($issuance) {

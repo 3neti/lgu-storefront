@@ -19,7 +19,7 @@
             @if ($receiptAvailable ?? false)
                 <p><a class="civic-button" href="{{ route('business-permits.receipt', $application) }}">Download official receipt</a></p>
             @endif
-            @if (($permit ?? null)?->released_at)<div class="civic-application__success" role="status">Permit {{ $permit->permit_number }} was recorded as released to {{ $permit->released_to }}. <a href="{{ route('business-permits.document', $application) }}">Download permit PDF</a>. The PDF does not contain a digital signature; contact the issuing office for the signed permit.</div>@elseif ($permit ?? null)<div class="civic-application__success" role="status">The municipality has recorded authorization. Permit release is pending.</div>@endif
+            @if (($permit ?? null)?->released_at)<div class="civic-application__success" role="status">Permit {{ $permit->permit_number }} was recorded as released to {{ $permit->released_to }}. <a download href="{{ route('business-permits.document', $application) }}">Download permit PDF</a>. The PDF does not contain a digital signature; contact the issuing office for the signed permit.</div>@elseif ($permitPending ?? null)<p role="status">{{ $permitPending }}</p>@endif
             <div class="civic-application__grid">
                 <form method="POST" action="{{ $application->exists ? route('business-permits.update', $application) : route('business-permits.store') }}" class="civic-application__form">
                     @csrf

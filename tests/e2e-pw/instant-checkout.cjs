@@ -48,7 +48,7 @@ async function download(page, name) {
     return { href, hash: crypto.createHash('sha256').update(data).digest('hex') };
 }
 
-async function commissioned(browser, owner) {
+async function commissioned(browser, owner, outsider) {
     const state = async () => {
         const response = await owner.context.request.get(base + '/__commissioned_state');
         assert.equal(response.status(), 200);
@@ -182,6 +182,73 @@ async function commissioned(browser, owner) {
     assert.equal(Number(rows[1].submitted_total), 12.34);
     console.log('PASS: Engineering corrected the classification, preserved the declaration, and QR Ph used the approved revised amount.');
     assert.equal(rows[1].payment_status, 'provider_confirmed');
+    const receiptUrl = base + '/business-permits/' + id + '/receipt';
+    const permitUrl = base + '/business-permits/' + id + '/document';
+    const expectUnavailable = async (customer, url) => {
+        const response = await customer.context.request.get(url, { maxRedirects: 0 });
+        assert.equal(response.status(), 404);
+    };
+    await expectUnavailable(owner, receiptUrl);
+    await expectUnavailable(owner, permitUrl);
+
+    await preparer.goto(base + '/admin/permit-treasury');
+    await preparer.getByRole('row', { name: /TEST ONLY Altered Premises/ }).getByRole('link', { name: 'View' }).click();
+    await click(preparer, /Record collection/);
+    await preparer.locator('[name="receipt_number"]').fill('TEST-OR-ENGINEERING');
+    const today = await preparer.locator('[name="receipt_date"]').getAttribute('max') || new Date().toISOString().slice(0, 10);
+    await preparer.locator('[name="receipt_date"]').fill(today);
+    await click(preparer, /Record receipt details/);
+
+    await page.goto(application);
+    await page.getByText('Waiting for post-payment certification from Engineering.', { exact: true }).waitFor();
+    const officeReceipt = await download(page, 'Download official receipt');
+    assert.equal(officeReceipt.href, receiptUrl);
+    assert.equal(await page.getByRole('link', { name: 'Download permit PDF' }).count(), 0);
+    await expectUnavailable(owner, permitUrl);
+    await expectUnavailable(outsider, receiptUrl);
+
+    const release = base + '/admin/permit-release/' + id;
+    await engineer.goto(base + '/admin/permit-office-inbox');
+    await engineer.getByRole('link', { name: /TEST ONLY Altered Premises · Engineering/ }).click();
+    await engineer.locator('[name="note"]').fill('Simulated post-payment certification');
+    await click(engineer, /Certify office work/);
+    await engineer.getByText('Office work recorded.').waitFor();
+    await page.reload();
+    await page.getByText('Waiting for municipal authorization.', { exact: true }).waitFor();
+
+    await preparer.goto(release);
+    await preparer.locator('[name="authorization_reference"]').fill('TEST-ENGINEERING-AUTH');
+    await preparer.locator('[name="requirements_confirmed"]').check();
+    await click(preparer, /Record authorization/);
+    await preparer.getByText('Permit authorization recorded.').waitFor();
+    await page.reload();
+    await page.getByText('Waiting for the permitting office to issue the permit.', { exact: true }).waitFor();
+    for (const [field, value] of Object.entries({
+        permit_number: 'TEST-ENGINEERING-PERMIT', municipality: 'Test Municipality',
+        signatory_name: 'Test Mayor', signatory_title: 'Mayor', heading: 'Test Permit',
+        issued_on: today, valid_from: today, valid_until: '2099-12-31',
+        statement: 'Simulated browser test for permit issuance.',
+    })) await preparer.locator(`[name="${field}"]`).fill(value);
+    await preparer.locator('[name="issue_confirmed"]').check();
+    await click(preparer, /Issue permit PDF/);
+    await preparer.getByText(/Permit issued. Print the document/).waitFor();
+    await page.reload();
+    await page.getByText('Waiting for the permitting office to release the permit.', { exact: true }).waitFor();
+    await expectUnavailable(owner, permitUrl);
+
+    await preparer.locator('[name="released_to"]').fill('Test Applicant');
+    await preparer.locator('[name="handover_confirmed"]').check();
+    await click(preparer, /Record release/);
+    await preparer.getByText('Permit release recorded.').waitFor();
+    await page.reload();
+    const officePermit = await download(page, 'Download permit PDF');
+    assert.equal(officePermit.href, permitUrl);
+    assert.notEqual(officePermit.hash, officeReceipt.hash);
+    await download(page, 'Download official receipt');
+    await expectUnavailable(outsider, receiptUrl);
+    await expectUnavailable(outsider, permitUrl);
+    console.log('PASS: Applicant downloaded the receipt during certification and the permit after release; another customer was denied both.');
+
     const options = base + '/admin/permit-workflow/offices?municipality=browser-test';
     const assignments = base + '/admin/permit-workflow/assignments?municipality=browser-test';
     const engineeringStaff = () => preparer.locator('section').filter({ has: preparer.getByRole('heading', { name: /Recorder Approver/ }) });
@@ -300,7 +367,7 @@ async function commissioned(browser, owner) {
             const response = await outsider.context.request.get(document.href, { maxRedirects: 0 });
             assert.equal(response.status(), 404);
         }
-        if (process.env.PERMIT_RECORDING_PROFILE === 'commissioned') await commissioned(browser, owner);
+        if (process.env.PERMIT_RECORDING_PROFILE === 'commissioned') await commissioned(browser, owner, outsider);
         console.log('PASS: Browser checkout, simulated background QR Ph reconciliation, both PDF downloads, three refreshes, single fulfillment, and cross-account denial.');
     } finally {
         await browser.close();

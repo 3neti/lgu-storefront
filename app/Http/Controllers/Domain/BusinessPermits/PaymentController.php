@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Domain\BusinessPermits;
 
 use App\Domain\BusinessPermits\PaymentWorkflow;
+use App\Domain\BusinessPermits\ReceiptDocument;
 use App\Domain\BusinessPermits\XChangePartnerClient;
 use App\Http\Controllers\Controller;
 use Illuminate\Http\Client\ConnectionException;
@@ -34,7 +35,7 @@ class PaymentController extends Controller
         return back()->with('status', 'Payment status checked with the provider.');
     }
 
-    public function show(int $payment, PaymentWorkflow $workflow, XChangePartnerClient $client): View
+    public function show(int $payment, PaymentWorkflow $workflow, XChangePartnerClient $client, ReceiptDocument $receipts): View
     {
         $record = $workflow->ownedPayment($payment, auth()->guard('customer')->id());
         $workflow->validateCurrent($record);
@@ -48,7 +49,7 @@ class PaymentController extends Controller
 
         $instantFulfilled = DB::table('permit_instant_checkouts')->where('payment_id', $payment)->whereNotNull('fulfilled_at')->exists();
 
-        return view('business-permits.payment', ['payment' => $record, 'qr' => $qr, 'enabled' => $client->enabled(), 'collection' => $collection, 'receipt' => $receipt, 'instantFulfilled' => $instantFulfilled, 'assessmentDetails' => $assessmentDetails]);
+        return view('business-permits.payment', ['payment' => $record, 'qr' => $qr, 'enabled' => $client->enabled(), 'collection' => $collection, 'receipt' => $receipt, 'receiptAvailable' => $receipts->available($assessment->application_id), 'instantFulfilled' => $instantFulfilled, 'assessmentDetails' => $assessmentDetails]);
     }
 
     public function initiate(int $payment, PaymentWorkflow $workflow): RedirectResponse

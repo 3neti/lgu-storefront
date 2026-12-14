@@ -7,6 +7,8 @@ use App\Domain\BusinessPermits\ApplicationWorkflow;
 use App\Domain\BusinessPermits\BusinessPermitApplication;
 use App\Domain\BusinessPermits\OfficeTaskAssignments;
 use App\Domain\BusinessPermits\PermitRulePin;
+use App\Domain\BusinessPermits\ReceiptDocument;
+use App\Domain\BusinessPermits\StaffWorkflowExecution;
 use App\Http\Requests\SaveBusinessPermitApplicationRequest;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -50,7 +52,7 @@ class BusinessPermitApplicationController extends Controller
         return redirect()->route('business-permits.edit', $application)->with('status', 'Your draft has been saved. It has not been submitted.');
     }
 
-    public function edit(BusinessPermitApplication $businessPermit): View
+    public function edit(BusinessPermitApplication $businessPermit, ReceiptDocument $receipts): View
     {
         $this->ensureOwnership($businessPermit);
 
@@ -60,7 +62,28 @@ class BusinessPermitApplicationController extends Controller
 
         $permit = DB::table('business_permit_authorizations')->where('application_id', $businessPermit->id)->first();
 
-        $receiptAvailable = DB::table('permit_instant_checkouts')->where('application_id', $businessPermit->id)->whereNotNull('receipt_pdf')->whereNotNull('fulfilled_at')->exists();
+        $receiptAvailable = $receipts->available($businessPermit->id);
+        $permitPending = null;
+        if ($receiptAvailable && ! $permit?->released_at) {
+            $action = app(StaffWorkflowExecution::class)->currentAction($businessPermit->id);
+            $permitPending = match ($action) {
+                'certify_office_work' => 'Waiting for post-payment certification from the assigned offices.',
+                'authorize_permit' => 'Waiting for municipal authorization.',
+                'issue_permit' => 'Waiting for the permitting office to issue the permit.',
+                'release_permit' => 'Waiting for the permitting office to release the permit.',
+                default => $permit ? 'Waiting for permit issuance or release.' : 'Waiting for municipal authorization.',
+            };
+
+            if ($action === 'certify_office_work') {
+                $offices = DB::table('permit_office_work as work')
+                    ->join('permit_office_routings as routing', 'routing.id', '=', 'work.routing_id')
+                    ->where('routing.application_id', $businessPermit->id)->whereNull('work.certified_at')
+                    ->orderBy('work.office_name')->distinct()->pluck('work.office_name');
+                if ($offices->isNotEmpty()) {
+                    $permitPending = 'Waiting for post-payment certification from '.$offices->join(', ', ' and ').'.';
+                }
+            }
+        }
 
         $officeTask = DB::table('permit_office_work as work')
             ->join('permit_office_routings as routing', 'routing.id', '=', 'work.routing_id')
@@ -70,7 +93,7 @@ class BusinessPermitApplicationController extends Controller
 
         $rulePin = app(PermitRulePin::class)->find($businessPermit->id);
 
-        return view('business-permits.form', ['rulePin' => $rulePin, 'application' => $businessPermit, 'product' => null, 'correction' => $correction, 'paymentId' => $paymentId, 'permit' => $permit, 'receiptAvailable' => $receiptAvailable, 'officeTask' => $officeTask, 'officeAssignment' => $officeAssignment, 'asksAboutAlterations' => $businessPermit->status === ApplicationStatus::Draft && app(PermitRulePin::class)->asksAboutAlterations($businessPermit->fee_sku)]);
+        return view('business-permits.form', ['rulePin' => $rulePin, 'application' => $businessPermit, 'product' => null, 'correction' => $correction, 'paymentId' => $paymentId, 'permit' => $permit, 'receiptAvailable' => $receiptAvailable, 'permitPending' => $permitPending, 'officeTask' => $officeTask, 'officeAssignment' => $officeAssignment, 'asksAboutAlterations' => $businessPermit->status === ApplicationStatus::Draft && app(PermitRulePin::class)->asksAboutAlterations($businessPermit->fee_sku)]);
     }
 
     public function update(SaveBusinessPermitApplicationRequest $request, BusinessPermitApplication $businessPermit, ApplicationWorkflow $workflow): RedirectResponse

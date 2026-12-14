@@ -14,16 +14,25 @@ use Illuminate\View\View;
 
 class OfficeCoordinationController
 {
-    public function inbox(OfficeTaskAssignments $assignments): View
+    public function inbox(OfficeTaskAssignments $assignments, StaffWorkflowExecution $engine): View
     {
         $actor = auth()->guard('admin')->id();
         $work = DB::table('permit_office_work as work')
             ->join('permit_office_routings as routing', 'routing.id', '=', 'work.routing_id')
             ->join('business_permit_applications as applications', 'applications.id', '=', 'routing.application_id')
             ->join('permit_workflow_runs as runs', 'runs.application_id', '=', 'applications.id')
-            ->whereNull('work.ordered_at')->whereNull('runs.completed_at')
+            ->whereNull('work.certified_at')->whereNull('runs.completed_at')
             ->select('work.*', 'applications.id as application_id', 'applications.business_name')->get()
-            ->filter(fn ($item) => $assignments->mayComplete($item, $actor));
+            ->filter(fn ($item) => $assignments->mayComplete($item, $actor))
+            ->filter(function ($item) use ($engine) {
+                $item->action = $engine->currentAction($item->application_id);
+
+                return match ($item->action) {
+                    'collect_office_orders' => $item->ordered_at === null,
+                    'certify_office_work' => $item->ordered_at !== null,
+                    default => false,
+                };
+            });
 
         return view('business-permits.staff.office-inbox', compact('work'));
     }
