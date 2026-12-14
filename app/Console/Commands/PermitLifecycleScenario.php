@@ -7,12 +7,14 @@ use App\Domain\BusinessPermits\ApplicationWorkflow;
 use App\Domain\BusinessPermits\ApplicationWorkflowDefinition;
 use App\Domain\BusinessPermits\AssessmentWorkflow;
 use App\Domain\BusinessPermits\BusinessPermitApplication;
+use App\Domain\BusinessPermits\CommissioningRulePublication;
 use App\Domain\BusinessPermits\InstantCheckout;
 use App\Domain\BusinessPermits\OfficeCoordination;
 use App\Domain\BusinessPermits\PaymentWorkflow;
 use App\Domain\BusinessPermits\PermitDocument;
 use App\Domain\BusinessPermits\PermitIssuanceWorkflow;
 use App\Domain\BusinessPermits\PermitReleaseWorkflow;
+use App\Domain\BusinessPermits\PermitRulePin;
 use App\Domain\BusinessPermits\PermitSystemActor;
 use App\Domain\BusinessPermits\PublicPermitVerification;
 use App\Domain\BusinessPermits\TreasuryWorkflow;
@@ -27,7 +29,7 @@ use Symfony\Component\HttpKernel\Exception\HttpException;
 
 class PermitLifecycleScenario extends Command
 {
-    protected $signature = 'permits:scenario {--office} {--instant} {--self-service}';
+    protected $signature = 'permits:scenario {--office} {--instant} {--self-service} {--commissioned}';
 
     protected $description = 'Run a synthetic permit lifecycle through release and roll back all records';
 
@@ -41,6 +43,11 @@ class PermitLifecycleScenario extends Command
 
         $previousDefinition = config('permit-workflow.staff_definition_id');
         $previousInstant = config('permit-workflow.instant');
+        $previousRules = [
+            'permit-workflow.rule_revision_id' => config('permit-workflow.rule_revision_id'),
+            'permit-workflow.rule_office_definition_id' => config('permit-workflow.rule_office_definition_id'),
+        ];
+        $commissioned = (bool) $this->option('commissioned');
         DB::beginTransaction();
         try {
             $definitions->load(ApplicationWorkflowDefinition::CURRENT_VERSION);
@@ -82,11 +89,37 @@ class PermitLifecycleScenario extends Command
 
                 return self::SUCCESS;
             }
-            $officeProfile = $this->option('office');
+            $officeProfile = $commissioned || $this->option('office');
             $profile = $officeProfile ? 'office-permit' : 'staff-permit';
             $definitionId = $repository->storeDraft($municipalityKey, file_get_contents(app_path('Domain/BusinessPermits/Definitions/'.$profile.'.v1.yaml')), $staffId);
             $repository->publish($definitionId, $staffId);
             config(['permit-workflow.staff_definition_id' => $definitionId]);
+            if ($commissioned) {
+                $rules = config('permit-rule-preview');
+                $rules['default']['authority'] = 'TEST AUTHORITY';
+                $rules['default']['fees']['treasury']['minor'] = 30030;
+                $engineering = DB::table('permit_offices')->insertGetId(['municipality_key' => $municipalityKey, 'code' => 'engineering', 'name' => 'Engineering']);
+                DB::table('permit_offices')->insert(['municipality_key' => $municipalityKey, 'code' => 'treasury', 'name' => 'Treasury']);
+                DB::table('permit_office_memberships')->insert(['office_id' => $engineering, 'admin_id' => $approverId]);
+                $revision = app(CommissioningRulePublication::class)
+                    ->publish($municipalityKey, json_encode($rules, JSON_THROW_ON_ERROR), $staffId);
+                config(['permit-workflow.rule_revision_id' => $revision, 'permit-workflow.rule_office_definition_id' => $definitionId]);
+                $instantDefinition = $repository->storeDraft($municipalityKey, file_get_contents(app_path('Domain/BusinessPermits/Definitions/instant-permit.v2.yaml')), $staffId);
+                $repository->publish($instantDefinition, $staffId);
+                $ordinary = (array) DB::table('business_permit_applications')->find($applicationId);
+                unset($ordinary['id']);
+                $ordinary['fee_sku'] = 'MAYOR-MANUFACTURER-1';
+                $ordinaryId = DB::table('business_permit_applications')->insertGetId($ordinary);
+                $this->instant($ordinaryId, $customerId, $instantDefinition, ['system_actor' => PermitSystemActor::KEY], $token);
+                if (DB::table('permit_office_routings')->where('application_id', $ordinaryId)->exists()
+                    || (int) DB::table('permit_application_rule_pins')->where('application_id', $ordinaryId)->value('revision_id') !== $revision) {
+                    throw new RuntimeException('The ordinary SKU must pin the revision without opening office work.');
+                }
+                DB::table('business_permit_applications')->where('id', $applicationId)->update(['fee_sku' => 'MAYOR-MANUFACTURER-2']);
+                app(PermitRulePin::class)->pin(BusinessPermitApplication::findOrFail($applicationId), true);
+                config(['permit-workflow.rule_revision_id' => null]);
+                $this->info('PASS: The ordinary commissioned SKU completed checkout without office work.');
+            }
             $applications->submit($applicationId, $customerId, 'Scenario Applicant');
             $applications->review($applicationId, ApplicationStatus::UnderReview, $staffId, 'Scenario Reviewer', null);
             $applications->review($applicationId, ApplicationStatus::ChangesRequested, $staffId, 'Scenario Reviewer', 'Update the business address.');
@@ -102,7 +135,31 @@ class PermitLifecycleScenario extends Command
                 throw new RuntimeException('Workflow definition version or transition history does not match the scenario.');
             }
             $this->info('PASS: Versioned application workflow, corrections and transition history.');
-            if ($officeProfile) {
+            if ($commissioned) {
+                $coordination = app(OfficeCoordination::class);
+                $officeIds = ['engineering' => $engineering];
+                $routing = DB::table('permit_office_routings')->where('application_id', $applicationId)->first();
+                $work = DB::table('permit_office_work')->where('routing_id', $routing->id)->get();
+                if ($work->count() !== 1 || (int) $work->sole()->office_id !== $engineering
+                    || (int) DB::table('permit_application_rule_pins')->where('application_id', $applicationId)->value('revision_id') !== $revision) {
+                    throw new RuntimeException('The altered premises must route once to Engineering using the pinned revision.');
+                }
+                try {
+                    $coordination->order($applicationId, $engineering, $verifierId, '0.00', 'Wrong office');
+                    throw new RuntimeException('Unassigned actor completed the site visit.');
+                } catch (HttpException $exception) {
+                    if ($exception->getStatusCode() !== 403) {
+                        throw $exception;
+                    }
+                }
+                try {
+                    $assessments->start($applicationId, $staffId, 'Scenario Reviewer');
+                    throw new RuntimeException('Assessment started before the site visit.');
+                } catch (ValidationException) {
+                    $coordination->order($applicationId, $engineering, $approverId, '0.00', 'Synthetic site visit completed');
+                }
+                $this->info('PASS: Altered premises routed to Engineering and held assessment until the assigned officer acted.');
+            } elseif ($officeProfile) {
                 $coordination = app(OfficeCoordination::class);
                 $officeIds = [];
                 foreach (['bplo' => $staffId, 'health' => $verifierId, 'engineering' => $approverId] as $code => $adminId) {
@@ -132,7 +189,9 @@ class PermitLifecycleScenario extends Command
             if (! $officeProfile) {
                 $assessments->addLine($assessmentId, ['description' => 'Synthetic charge A', 'amount' => '100.10', 'source_reference' => 'Synthetic reference'], $staffId, 'Scenario Reviewer');
             }
-            $assessments->addLine($assessmentId, ['description' => 'Synthetic charge B', 'amount' => '200.20', 'source_reference' => 'Synthetic reference'], $staffId, 'Scenario Reviewer');
+            if (! $commissioned) {
+                $assessments->addLine($assessmentId, ['description' => 'Synthetic charge B', 'amount' => '200.20', 'source_reference' => 'Synthetic reference'], $staffId, 'Scenario Reviewer');
+            }
             $assessments->submit($assessmentId, $staffId, 'Scenario Reviewer');
             $assessment = DB::table('business_permit_assessments')->find($assessmentId);
             if ($assessment->status !== 'submitted' || $assessment->submitted_total !== '300.30') {
@@ -217,7 +276,9 @@ class PermitLifecycleScenario extends Command
             $this->info('PASS: Treasury collection and manually numbered official receipt, with idempotent recording.');
 
             if ($officeProfile) {
-                $coordination->certify($applicationId, $officeIds['health'], $verifierId, 'Health requirements met');
+                if (! $commissioned) {
+                    $coordination->certify($applicationId, $officeIds['health'], $verifierId, 'Health requirements met');
+                }
                 try {
                     $permits->authorize($applicationId, 'SCENARIO-AUTH', true, $approverId, 'Scenario Approver');
                     throw new RuntimeException('Authorization bypassed outstanding certification.');
@@ -274,6 +335,7 @@ class PermitLifecycleScenario extends Command
         } finally {
             config(['permit-workflow.staff_definition_id' => $previousDefinition]);
             config(['permit-workflow.instant' => $previousInstant]);
+            config($previousRules);
             DB::rollBack();
             $this->info('Scenario records rolled back.');
         }
@@ -281,7 +343,8 @@ class PermitLifecycleScenario extends Command
 
     private function instant(int $applicationId, int $customerId, int $definitionId, array $actors, string $token): void
     {
-        config(['permit-workflow.instant' => ['SCENARIO' => [
+        $sku = DB::table('business_permit_applications')->where('id', $applicationId)->value('fee_sku');
+        config(['permit-workflow.instant' => [$sku => [
             'definition_id' => $definitionId, 'amount' => '300.30', 'authority' => 'TEST AUTHORITY',
             'municipality' => 'Test Municipality', 'signatory_name' => 'Test Mayor', 'signatory_title' => 'Mayor',
             'heading' => 'TEST Permit', 'statement' => 'Synthetic scenario document', 'receipt_heading' => 'TEST Receipt',

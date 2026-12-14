@@ -35,7 +35,7 @@ if [[ "$ready" != 1 ]]; then
     echo 'The isolated recording server could not start safely.' >&2
     exit 1
 fi
-if [[ "${PERMIT_RECORDING_PROFILE:-}" == instant ]]; then
+if [[ "${PERMIT_RECORDING_PROFILE:-}" == instant || "${PERMIT_RECORDING_PROFILE:-}" == commissioned ]]; then
     node tests/e2e-pw/instant-checkout.cjs
 else
     node tests/e2e-pw/permit-recording.cjs

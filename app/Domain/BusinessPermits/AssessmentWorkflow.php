@@ -38,6 +38,20 @@ class AssessmentWorkflow
                 ], $actorId, $actorName);
             }
 
+            $pin = app(PermitRulePin::class)->find($applicationId);
+            if ($pin && $pin['tasks']) {
+                foreach ($pin['fees'] as $office => $fee) {
+                    if ($fee['outcome'] === 'fixed') {
+                        $minor = $fee['minor'];
+                        $this->addLine($id, [
+                            'description' => ucfirst($office).' commissioned fee',
+                            'amount' => sprintf('%d.%02d', intdiv($minor, 100), $minor % 100),
+                            'source_reference' => 'Commissioned rule #'.$pin['revision_id'].' / '.$office,
+                        ], $actorId, $actorName);
+                    }
+                }
+            }
+
             return $id;
         });
     }
@@ -80,7 +94,23 @@ class AssessmentWorkflow
             if (! $lines->exists()) {
                 throw ValidationException::withMessages(['assessment' => 'Add at least one line before submitting for verification.']);
             }
-            $total = $lines->selectRaw('SUM(amount) as total')->value('total');
+            $total = (clone $lines)->selectRaw('SUM(amount) as total')->value('total');
+            $pin = app(PermitRulePin::class)->find((int) $assessment->application_id);
+            if ($pin && $pin['tasks']) {
+                $expected = [];
+                foreach ($pin['fees'] as $office => $fee) {
+                    if ($fee['outcome'] === 'fixed') {
+                        $minor = $fee['minor'];
+                        $expected['Commissioned rule #'.$pin['revision_id'].' / '.$office] = sprintf('%d.%02d', intdiv($minor, 100), $minor % 100);
+                    }
+                }
+                $actual = $lines->pluck('amount', 'source_reference')->all();
+                ksort($expected);
+                ksort($actual);
+                if ($actual !== $expected || $lines->count() !== count($expected)) {
+                    throw ValidationException::withMessages(['assessment' => 'This pilot assessment must match the pinned fee lines.']);
+                }
+            }
             $snapshot = $this->snapshot($assessment, $total);
             DB::table('business_permit_assessments')->where('id', $assessmentId)->update([
                 'status' => 'submitted', 'submitted_total' => $total, 'submitted_by' => $actorId, 'submitted_at' => now(), 'snapshot_data' => $snapshot, 'snapshot_hash' => hash('sha256', $snapshot), 'updated_at' => now(),

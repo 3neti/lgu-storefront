@@ -33,7 +33,15 @@
                     <button class="civic-button" type="submit">Save draft <span>→</span></button>
                     @endif
                 </form>
-                <aside class="civic-fee-card"><span class="civic-label">SELECTED FEE CLASSIFICATION</span><div class="civic-fee-card__info"><strong>{{ $application->fee_name ?? $product->name }}</strong></div><p class="civic-fee-card__note">This selection is a starting point, not an assessment. The issuing office will confirm the classification and fees.</p><div class="civic-fee-card__rule"></div><div class="civic-fee-card__info"><span>APPLICATION STATUS</span><strong>{{ $application->exists ? $application->status->label() : 'Draft · Not submitted' }}</strong></div>@if ($application->exists && $application->isEditable())<p class="civic-fee-card__note">Save your latest changes before submitting for review.</p><form method="POST" action="{{ route('business-permits.submit', $application) }}">@csrf<button class="civic-button" type="submit">Submit for review <span>→</span></button></form>@endif<p class="civic-fee-card__note">Review does not approve a permit or establish an amount due.</p>@if ($paymentId ?? null)<a class="civic-button" href="{{ route('business-permits.payment.show', $paymentId) }}">Review assessment and payment →</a>@endif</aside>
+                <aside class="civic-fee-card"><span class="civic-label">SELECTED FEE CLASSIFICATION</span><div class="civic-fee-card__info"><strong>{{ $application->fee_name ?? $product->name }}</strong></div><p class="civic-fee-card__note">This selection is a starting point, not an assessment. The issuing office will confirm the classification and fees.</p><div class="civic-fee-card__rule"></div><div class="civic-fee-card__info"><span>APPLICATION STATUS</span><strong>{{ $application->exists ? $application->status->label() : 'Draft · Not submitted' }}</strong></div>@if ($application->exists && $application->isEditable())<p class="civic-fee-card__note">Save your latest changes before submitting for review.</p><form method="POST" action="{{ route('business-permits.submit', $application) }}">@csrf
+                    @if ($asksAboutAlterations ?? false)
+                        <fieldset>
+                            <legend>Have the premises been altered?</legend>
+                            <label><input type="radio" name="premises_altered" value="yes" required @checked(old('premises_altered') === 'yes')> Yes</label>
+                            <label><input type="radio" name="premises_altered" value="no" @checked(old('premises_altered') === 'no')> No</label>
+                        </fieldset>
+                    @endif
+                    <button class="civic-button" type="submit">Submit for review <span>→</span></button></form>@endif<p class="civic-fee-card__note">Review does not approve a permit or establish an amount due.</p>@if ($paymentId ?? null)<a class="civic-button" href="{{ route('business-permits.payment.show', $paymentId) }}">Review assessment and payment →</a>@endif</aside>
             </div>
         </div></div>
     </div>

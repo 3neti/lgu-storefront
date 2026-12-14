@@ -54,7 +54,8 @@ $app->singleton(XChangePartnerClient::class, fn () => new class extends XChangeP
     }
 });
 Http::preventStrayRequests();
-if (getenv('PERMIT_RECORDING_PROFILE') === 'instant') {
+$commissioned = getenv('PERMIT_RECORDING_PROFILE') === 'commissioned';
+if ($commissioned || getenv('PERMIT_RECORDING_PROFILE') === 'instant') {
     $db = \Illuminate\Support\Facades\DB::class;
     $definitionId = $db::table('permit_workflow_definitions')->where('workflow', 'instant_permit')->value('id');
     if (! $definitionId) {
@@ -71,6 +72,38 @@ if (getenv('PERMIT_RECORDING_PROFILE') === 'instant') {
         'preparer' => 1, 'verifier' => 2, 'approver' => 3,
     ];
     config(['permit-workflow.instant' => ['MAYOR-MANUFACTURER-1' => $policy]]);
+    if ($commissioned) {
+        $revision = $db::table('permit_rule_revisions')->where('municipality_key', 'browser-test')->value('id');
+        $officeDefinition = $db::table('permit_workflow_definitions')->where('workflow', 'office_permit')->value('id');
+        if (! $revision) {
+            foreach (['treasury', 'engineering'] as $code) {
+                $officeId = $db::table('permit_offices')->insertGetId(['municipality_key' => 'browser-test', 'code' => $code, 'name' => ucfirst($code)]);
+                if ($code === 'engineering') {
+                    $db::table('permit_office_memberships')->insert(['office_id' => $officeId, 'admin_id' => 3]);
+                }
+            }
+            $rules = config('permit-rule-preview');
+            $rules['default']['authority'] = $policy['authority'];
+            $revision = $app->make(\App\Domain\BusinessPermits\CommissioningRulePublication::class)
+                ->publish('browser-test', json_encode($rules, JSON_THROW_ON_ERROR), 1);
+            $repository = $app->make(\App\Domain\BusinessPermits\WorkflowDefinitionRepository::class);
+            $officeDefinition = $repository->storeDraft('browser-test', file_get_contents(app_path('Domain/BusinessPermits/Definitions/office-permit.v1.yaml')), 1);
+            $repository->publish($officeDefinition, 1);
+        }
+        config(['permit-workflow.rule_revision_id' => $revision, 'permit-workflow.rule_office_definition_id' => $officeDefinition]);
+        if ($path === '/__commissioned_state' && $_SERVER['REQUEST_METHOD'] === 'GET') {
+            header('Content-Type: application/json');
+            echo json_encode($db::table('permit_application_rule_pins as pins')
+                ->join('business_permit_applications as applications', 'applications.id', '=', 'pins.application_id')
+                ->leftJoin('permit_office_routings as routing', 'routing.application_id', '=', 'applications.id')
+                ->leftJoin('permit_office_work as work', 'work.routing_id', '=', 'routing.id')
+                ->leftJoin('business_permit_assessments as assessment', 'assessment.application_id', '=', 'applications.id')
+                ->leftJoin('business_permit_payment_requests as payments', 'payments.assessment_id', '=', 'assessment.id')
+                ->orderBy('applications.id')->get(['applications.fee_sku', 'pins.revision_id', 'work.office_name', 'work.ordered_at', 'payments.status as payment_status']), JSON_THROW_ON_ERROR);
+
+            return true;
+        }
+    }
     if ($path === '/__instant_tick' && $_SERVER['REQUEST_METHOD'] === 'POST') {
         \Illuminate\Support\Facades\Artisan::call('permits:reconcile-instant');
         header('Content-Type: application/json');

@@ -83,6 +83,12 @@ class InstantCheckout
             $name = $system ? PermitSystemActor::NAME : 'Instant checkout automation';
             $this->require($this->availableStock($policy['pool'])->exists(), 'Official receipt stock is unavailable.');
             $this->applications->submit($applicationId, $customerId, $customerName);
+            $pin = app(PermitRulePin::class)->find($applicationId);
+            if ($pin) {
+                $amount = explode('.', $policy['amount']);
+                $this->require($pin['tasks'] === [] && $pin['total_minor'] === (int) $amount[0] * 100 + (int) $amount[1]
+                    && $pin['authority'] === $policy['authority'], 'The instant fee and authority must match the pinned rules.');
+            }
             if ($system) {
                 app(PermitSystemActor::class)->authorize($applicationId, $policy);
             }

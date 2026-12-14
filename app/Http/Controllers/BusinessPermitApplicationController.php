@@ -2,8 +2,10 @@
 
 namespace App\Http\Controllers;
 
+use App\Domain\BusinessPermits\ApplicationStatus;
 use App\Domain\BusinessPermits\ApplicationWorkflow;
 use App\Domain\BusinessPermits\BusinessPermitApplication;
+use App\Domain\BusinessPermits\PermitRulePin;
 use App\Http\Requests\SaveBusinessPermitApplicationRequest;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -59,7 +61,7 @@ class BusinessPermitApplicationController extends Controller
 
         $receiptAvailable = DB::table('permit_instant_checkouts')->where('application_id', $businessPermit->id)->whereNotNull('receipt_pdf')->whereNotNull('fulfilled_at')->exists();
 
-        return view('business-permits.form', ['application' => $businessPermit, 'product' => null, 'correction' => $correction, 'paymentId' => $paymentId, 'permit' => $permit, 'receiptAvailable' => $receiptAvailable]);
+        return view('business-permits.form', ['application' => $businessPermit, 'product' => null, 'correction' => $correction, 'paymentId' => $paymentId, 'permit' => $permit, 'receiptAvailable' => $receiptAvailable, 'asksAboutAlterations' => $businessPermit->status === ApplicationStatus::Draft && app(PermitRulePin::class)->asksAboutAlterations($businessPermit->fee_sku)]);
     }
 
     public function update(SaveBusinessPermitApplicationRequest $request, BusinessPermitApplication $businessPermit, ApplicationWorkflow $workflow): RedirectResponse

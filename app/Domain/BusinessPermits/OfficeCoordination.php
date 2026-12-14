@@ -20,7 +20,13 @@ class OfficeCoordination
         DB::transaction(function () use ($applicationId, $actorId, $context, $instructionsByOffice) {
             $municipality = $this->municipality($applicationId, 'route_offices');
             $bplo = DB::table('permit_offices')->where('municipality_key', $municipality)->where('code', 'bplo')->value('id');
-            abort_unless($bplo && $this->authority->isActiveMember($municipality, $bplo, $actorId), 403);
+            if ($actorId === PermitSystemActor::ID) {
+                $pin = app(PermitRulePin::class)->find($applicationId);
+                $engineering = DB::table('permit_offices')->where('municipality_key', $municipality)->where('code', 'engineering')->value('id');
+                abort_unless($engineering && ! empty($pin['tasks']) && array_keys($instructionsByOffice) === [(int) $engineering], 403);
+            } else {
+                abort_unless($bplo && $this->authority->isActiveMember($municipality, $bplo, $actorId), 403);
+            }
             $routing = DB::table('permit_office_routings')->insertGetId([
                 'application_id' => $applicationId, 'routed_by' => $actorId, 'context' => $context, 'created_at' => now(),
             ]);
@@ -35,6 +41,17 @@ class OfficeCoordination
         });
     }
 
+    public function routePinnedEngineering(int $applicationId): void
+    {
+        $municipality = $this->municipality($applicationId, 'route_offices');
+        $office = DB::table('permit_offices')->where('municipality_key', $municipality)->where('code', 'engineering')->where('active', true)->value('id');
+        $this->require((bool) $office, 'An active Engineering office is required.');
+        $pin = app(PermitRulePin::class)->find($applicationId);
+        $this->route($applicationId, PermitSystemActor::ID, 'Published rule revision #'.$pin['revision_id'], [
+            (int) $office => 'Site visit: confirm the alterations to the premises and record the outcome.',
+        ]);
+    }
+
     public function order(int $applicationId, int $officeId, int $actorId, string $amount, string $reference): void
     {
         Validator::make(compact('amount', 'reference'), [
@@ -44,6 +61,9 @@ class OfficeCoordination
         DB::transaction(function () use ($applicationId, $officeId, $actorId, $amount, $reference) {
             $municipality = $this->municipality($applicationId, 'collect_office_orders');
             $work = $this->work($applicationId, $officeId, $actorId, $municipality);
+            if (app(PermitRulePin::class)->find($applicationId)) {
+                $this->require($amount === '0.00', 'The commissioned site visit has no additional fee.');
+            }
             $this->require($work->ordered_at === null, 'This office outcome has already been recorded.');
             DB::table('permit_office_work')->where('id', $work->id)->update([
                 'amount' => $amount, 'order_reference' => $reference, 'ordered_by' => $actorId, 'ordered_at' => now(),

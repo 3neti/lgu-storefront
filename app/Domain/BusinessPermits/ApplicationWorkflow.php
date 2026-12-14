@@ -29,7 +29,8 @@ class ApplicationWorkflow
             $selection = $application->status === ApplicationStatus::Draft ? app(PermitCommissioning::class)->selection($application->fee_sku) : null;
             $definitionId = $selection['definition_id'] ?? config('permit-workflow.staff_definition_id');
             if ($application->status === ApplicationStatus::Draft) {
-                $definitionId = InstantCheckout::policy($application->fee_sku)['definition_id'] ?? $definitionId;
+                $pin = app(PermitRulePin::class)->pin($application, null);
+                $definitionId = $pin['definition_id'] ?? (InstantCheckout::policy($application->fee_sku)['definition_id'] ?? $definitionId);
             }
             if ($definitionId && $application->status === ApplicationStatus::Draft) {
                 app(StaffWorkflowExecution::class)->start($applicationId, (int) $definitionId);
@@ -67,6 +68,9 @@ class ApplicationWorkflow
             if ($target !== ApplicationStatus::UnderReview) {
                 app(StaffWorkflowExecution::class)->record($applicationId, 'review_application',
                     $target === ApplicationStatus::Reviewed ? 'approved' : 'changes_requested', $eventId);
+                if ($target === ApplicationStatus::Reviewed && ! empty(app(PermitRulePin::class)->find($applicationId)['tasks'])) {
+                    app(OfficeCoordination::class)->routePinnedEngineering($applicationId);
+                }
             }
         });
     }
