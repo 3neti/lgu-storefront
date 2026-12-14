@@ -5,9 +5,12 @@ const crypto = require('node:crypto');
 
 const base = process.env.PERMIT_RECORDING_URL || 'http://127.0.0.1:8765';
 const password = 'RecordingOnly2026!';
+const profile = process.env.PERMIT_RECORDING_PROFILE;
+const recordingDir = profile === 'development' ? process.env.PERMIT_RECORDING_DIR : undefined;
 
 async function customer(browser, email, start) {
-    const context = await browser.newContext({ acceptDownloads: true });
+    const video = start && recordingDir ? { viewport: { width: 1280, height: 800 }, recordVideo: { dir: recordingDir } } : {};
+    const context = await browser.newContext({ acceptDownloads: true, ...video });
     await context.route('**/*', route => new URL(route.request().url()).origin === base ? route.continue() : route.abort());
     const page = await context.newPage();
     const fill = (name, value) => page.locator(`[name="${name}"]`).first().fill(value);
@@ -38,11 +41,12 @@ async function customer(browser, email, start) {
     return { context, page, fill, button };
 }
 
-async function download(page, name) {
+async function download(page, name, outputName) {
     const link = page.getByRole('link', { name, exact: true });
     const href = await link.getAttribute('href');
     const [file] = await Promise.all([page.waitForEvent('download'), link.click()]);
     const data = await fs.readFile(await file.path());
+    if (recordingDir && outputName) await file.saveAs(recordingDir + '/' + outputName);
     assert.equal(data.subarray(0, 5).toString(), '%PDF-');
     assert.match(file.suggestedFilename(), /\.pdf$/);
     return { href, hash: crypto.createHash('sha256').update(data).digest('hex') };
@@ -70,13 +74,15 @@ async function activatePilot(admin, revision, definition, checkBlocked = false) 
         await admin.getByText('Select a published office workflow for this municipality.', { exact: true }).waitFor();
         assert.equal(await admin.getByRole('button', { name: 'Activate pilot' }).count(), 0);
     }
-    await admin.getByLabel('Pilot office workflow').selectOption(String(definition));
+    if (definition) await admin.getByLabel('Pilot office workflow').selectOption(String(definition));
     await click(admin, /Check pilot readiness/);
     await admin.getByLabel('Municipal sign-off reference').fill('SIMULATED-SIGNOFF');
     await admin.locator('[name="pilot_confirmed"]').check();
     await click(admin, /^Activate pilot$/);
     await admin.getByRole('status').getByText(/active for new submissions/).waitFor();
-    await admin.getByText(new RegExp('Active rule revision #' + revision + ' ·')).waitFor();
+    const activated = admin.getByText(new RegExp('Active rule revision #' + revision + ' ·'));
+    await activated.waitFor();
+    return Number((await activated.innerText()).match(/Activation #(\d+)/)[1]);
 }
 
 async function commissioned(browser, owner, outsider, pilot) {
@@ -361,10 +367,20 @@ async function commissioned(browser, owner, outsider, pilot) {
 }
 
 (async () => {
-    const browser = await chromium.launch();
+    if (recordingDir) await fs.mkdir(recordingDir, { recursive: true });
+    const browser = await chromium.launch(recordingDir ? { slowMo: 150 } : {});
     try {
         let pilot;
-        if (process.env.PERMIT_RECORDING_PROFILE === 'commissioned') {
+        let development;
+        if (profile === 'development') {
+            const admin = await staff(browser, 'preparer');
+            const response = await admin.context().request.get(base + '/__development_fixture');
+            assert.equal(response.status(), 200);
+            const { revision } = await response.json();
+            const activation = await activatePilot(admin, revision);
+            development = { revision, activation };
+        }
+        if (profile === 'commissioned') {
             const admin = await staff(browser, 'preparer');
             const response = await admin.context().request.get(base + '/__commissioned_fixture');
             assert.equal(response.status(), 200);
@@ -382,8 +398,9 @@ async function commissioned(browser, owner, outsider, pilot) {
         await button(/Save draft/).click();
         await button(/Submit for review/).click();
         await page.waitForURL('**/permit-payments/*');
-        await page.locator('.civic-fee-card__amount').getByText('₱12.34', { exact: true }).waitFor();
-        await page.getByRole('region', { name: 'Review your approved assessment' }).getByText('₱12.34', { exact: true }).waitFor();
+        const amount = development ? '₱5.00' : '₱12.34';
+        await page.locator('.civic-fee-card__amount').getByText(amount, { exact: true }).waitFor();
+        await page.getByRole('region', { name: 'Review your approved assessment' }).getByText(amount, { exact: true }).waitFor();
         await button(/Generate QR Ph/).click();
         await page.getByRole('img', { name: 'QR Ph payment instructions' }).waitFor();
         const tick = async () => {
@@ -394,8 +411,8 @@ async function commissioned(browser, owner, outsider, pilot) {
         const expected = { payments: 1, receipts: 1, permits: 1, allocations: 1 };
         assert.deepEqual(await tick(), expected);
         await page.reload();
-        const permit = await download(page, 'Download permit');
-        const receipt = await download(page, 'Download official receipt');
+        const permit = await download(page, 'Download permit', 'Test business permit.pdf');
+        const receipt = await download(page, 'Download official receipt', 'Test official receipt.pdf');
         for (let attempt = 0; attempt < 3; attempt++) {
             await page.reload();
             assert.deepEqual(await download(page, 'Download permit'), permit);
@@ -407,7 +424,22 @@ async function commissioned(browser, owner, outsider, pilot) {
             const response = await outsider.context.request.get(document.href, { maxRedirects: 0 });
             assert.equal(response.status(), 404);
         }
+        if (development) {
+            const response = await owner.context.request.get(base + '/__development_result');
+            assert.equal(response.status(), 200);
+            assert.deepEqual(await response.json(), {
+                amount: 500, status: 'provider_confirmed', actor: 'municipal-permit-system',
+                revision: development.revision, activation: development.activation, receipt: 'TEST-001',
+            });
+            console.log('PASS: The Admin-activated development revision reconciled PHP 5.00 and issued test receipt TEST-001.');
+        }
         if (pilot) await commissioned(browser, owner, outsider, pilot);
+        if (recordingDir) {
+            const video = page.video();
+            await owner.context.close();
+            await fs.rename(await video.path(), recordingDir + '/Applicant walkthrough.webm');
+            console.log('Recording and test PDFs saved in ' + recordingDir);
+        }
         console.log('PASS: Browser checkout, simulated background QR Ph reconciliation, both PDF downloads, three refreshes, single fulfillment, and cross-account denial.');
     } finally {
         await browser.close();

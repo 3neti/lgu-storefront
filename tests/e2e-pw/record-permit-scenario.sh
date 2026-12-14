@@ -15,7 +15,9 @@ cleanup() {
         php tests/e2e-pw/permit-recording-db.php drop "$database"
     fi
 }
-trap cleanup EXIT INT TERM
+trap cleanup EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
 
 php tests/e2e-pw/permit-recording-db.php create "$database"
 created=1
@@ -35,8 +37,7 @@ if [[ "$ready" != 1 ]]; then
     echo 'The isolated recording server could not start safely.' >&2
     exit 1
 fi
-if [[ "${PERMIT_RECORDING_PROFILE:-}" == instant || "${PERMIT_RECORDING_PROFILE:-}" == commissioned ]]; then
-    node tests/e2e-pw/instant-checkout.cjs
-else
-    node tests/e2e-pw/permit-recording.cjs
-fi
+case "${PERMIT_RECORDING_PROFILE:-}" in
+    instant|commissioned|development) node tests/e2e-pw/instant-checkout.cjs ;;
+    *) node tests/e2e-pw/permit-recording.cjs ;;
+esac

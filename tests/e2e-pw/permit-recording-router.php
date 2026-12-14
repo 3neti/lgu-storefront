@@ -58,13 +58,16 @@ $app->singleton(XChangePartnerClient::class, fn () => new class extends XChangeP
     }
 });
 Http::preventStrayRequests();
-$commissioned = getenv('PERMIT_RECORDING_PROFILE') === 'commissioned';
-if ($commissioned || getenv('PERMIT_RECORDING_PROFILE') === 'instant') {
+$profile = getenv('PERMIT_RECORDING_PROFILE');
+$commissioned = $profile === 'commissioned';
+$development = $profile === 'development';
+if (in_array($profile, ['instant', 'commissioned', 'development'], true)) {
     $db = DB::class;
     $definitionId = $db::table('permit_workflow_definitions')->where('workflow', 'instant_permit')->value('id');
     if (! $definitionId) {
         $repository = $app->make(WorkflowDefinitionRepository::class);
-        $definitionId = $repository->storeDraft('browser-test', file_get_contents(app_path('Domain/BusinessPermits/Definitions/instant-permit.v1.yaml')), 1);
+        $version = $development ? 2 : 1;
+        $definitionId = $repository->storeDraft('browser-test', file_get_contents(app_path("Domain/BusinessPermits/Definitions/instant-permit.v{$version}.yaml")), 1);
         $repository->publish($definitionId, 1);
         $db::table('permit_receipt_stock')->insert(['pool' => 'browser-test', 'number' => 'TEST-001']);
         if ($commissioned) {
@@ -72,12 +75,13 @@ if ($commissioned || getenv('PERMIT_RECORDING_PROFILE') === 'instant') {
         }
     }
     $policy = [
-        'definition_id' => $definitionId, 'amount' => '12.34', 'authority' => 'TEST ONLY',
+        'definition_id' => $definitionId,
+        'amount' => $development ? '5.00' : '12.34',
+        'authority' => $development ? 'DEV-ONLY-LOCAL-MICRO-001' : 'TEST ONLY',
         'municipality' => 'Test Municipality', 'signatory_name' => 'Test Mayor', 'signatory_title' => 'Mayor',
         'heading' => 'TEST Permit', 'statement' => 'Simulated browser acceptance fixture', 'receipt_heading' => 'TEST Receipt',
         'pool' => 'browser-test', 'permit_prefix' => 'TEST-INSTANT', 'valid_days' => 30,
-        'preparer' => 1, 'verifier' => 2, 'approver' => 3,
-    ];
+    ] + ($development ? ['system_actor' => 'municipal-permit-system'] : ['preparer' => 1, 'verifier' => 2, 'approver' => 3]);
     config(['permit-workflow.instant' => ['MAYOR-MANUFACTURER-1' => $policy]]);
     if ($commissioned) {
         $revision = $db::table('permit_rule_revisions')->where('municipality_key', 'browser-test')->value('id');
@@ -126,6 +130,41 @@ if ($commissioned || getenv('PERMIT_RECORDING_PROFILE') === 'instant') {
                 ->leftJoin('business_permit_assessments as assessment', 'assessment.application_id', '=', 'applications.id')
                 ->leftJoin('business_permit_payment_requests as payments', 'payments.assessment_id', '=', 'assessment.id')
                 ->orderBy('applications.id')->get(['applications.fee_sku', 'pins.revision_id', 'pins.pilot_activation_id', 'pins.premises_altered', 'correction.corrected_sku', 'correction.reason as correction_reason', 'assessment.submitted_total', 'assessment.status as assessment_status', 'work.office_name', 'work.ordered_at', 'assignment.kind as assignment', 'assignment.assignee_id', 'assignment.reason', 'payments.status as payment_status']), JSON_THROW_ON_ERROR);
+
+            return true;
+        }
+    }
+    if ($development) {
+        config(['permit-workflow.rule_revision_id' => null, 'permit-workflow.rule_office_definition_id' => null]);
+        if ($path === '/__development_fixture' && $_SERVER['REQUEST_METHOD'] === 'GET') {
+            $revision = $db::table('permit_rule_revisions')->where('municipality_key', 'browser-test')->value('id');
+            if (! $revision) {
+                $db::table('permit_offices')->insert(['municipality_key' => 'browser-test', 'code' => 'treasury', 'name' => 'Treasury']);
+                $rules = [
+                    'default' => ['authority' => $policy['authority'], 'fees' => ['treasury' => ['outcome' => 'fixed', 'minor' => 500]]],
+                    'categories' => ['manufacturing' => []],
+                    'skus' => ['MAYOR-MANUFACTURER-1' => ['category' => 'manufacturing']],
+                ];
+                $revision = $app->make(CommissioningRulePublication::class)
+                    ->publish('browser-test', json_encode($rules, JSON_THROW_ON_ERROR), 1);
+            }
+            header('Content-Type: application/json');
+            echo json_encode(['revision' => (int) $revision], JSON_THROW_ON_ERROR);
+
+            return true;
+        }
+        if ($path === '/__development_result' && $_SERVER['REQUEST_METHOD'] === 'GET') {
+            $payment = $db::table('business_permit_payment_requests')->first();
+            $pin = $db::table('permit_application_rule_pins')->first();
+            header('Content-Type: application/json');
+            echo json_encode([
+                'amount' => (int) ($payment?->provider_collected_minor ?? 0),
+                'status' => $payment?->status,
+                'actor' => $db::table('permit_system_authorizations')->value('actor'),
+                'revision' => (int) ($pin?->revision_id ?? 0),
+                'activation' => (int) ($pin?->pilot_activation_id ?? 0),
+                'receipt' => $db::table('business_permit_receipts')->value('receipt_number'),
+            ], JSON_THROW_ON_ERROR);
 
             return true;
         }

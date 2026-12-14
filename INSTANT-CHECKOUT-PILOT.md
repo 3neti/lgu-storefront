@@ -75,6 +75,18 @@ PERMIT_RECORDING_PROFILE=instant tests/e2e-pw/record-permit-scenario.sh
 
 This checks the two PDFs, repeated refreshes, single fulfillment, and access from a second account. It runs the reconciliation command through a test-only endpoint and does not prove staging scheduler or provider connectivity.
 
+### ₱5.00 development rehearsal
+
+From a local checkout with the current migrations, the permit catalog, and Playwright with Chromium installed, run:
+
+```sh
+PERMIT_RECORDING_PROFILE=development tests/e2e-pw/record-permit-scenario.sh
+```
+
+The command creates a fresh database, publishes a one-SKU Micro industry fixture, and activates it in Bagisto Admin. The browser checks the ₱5.00 approved amount, runs the reconciliation command with simulated QR Ph, and verifies both PDFs, retry safety, and cross-account access denial. The fixture uses the municipal system actor and test receipt `TEST-001`. The server and disposable database are removed on exit. The local storefront's publication and activation records are unchanged.
+
+Set `PERMIT_RECORDING_DIR` to an output directory to keep the applicant video and both test PDFs. Set `PERMIT_PLAYWRIGHT_MODULE` to the installed Playwright module path if Node cannot resolve it from this checkout.
+
 ## Go-live checklist for the first SKU
 
 Record the approvals and the supervised transaction results in the [Treasury and permitting office sign-off packet](INSTANT-CHECKOUT-PILOT-SIGN-OFF.md).
