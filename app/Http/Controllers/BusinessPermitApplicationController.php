@@ -93,7 +93,7 @@ class BusinessPermitApplicationController extends Controller
 
         $rulePin = app(PermitRulePin::class)->find($businessPermit->id);
 
-        return view('business-permits.form', ['rulePin' => $rulePin, 'application' => $businessPermit, 'product' => null, 'correction' => $correction, 'paymentId' => $paymentId, 'permit' => $permit, 'receiptAvailable' => $receiptAvailable, 'permitPending' => $permitPending, 'officeTask' => $officeTask, 'officeAssignment' => $officeAssignment, 'asksAboutAlterations' => $businessPermit->status === ApplicationStatus::Draft && app(PermitRulePin::class)->asksAboutAlterations($businessPermit->fee_sku)]);
+        return view('business-permits.form', ['rulePin' => $rulePin, 'application' => $businessPermit, 'product' => null, 'correction' => $correction, 'paymentId' => $paymentId, 'permit' => $permit, 'receiptAvailable' => $receiptAvailable, 'permitPending' => $permitPending, 'officeTask' => $officeTask, 'officeAssignment' => $officeAssignment, 'asksAboutAlterations' => $businessPermit->status === ApplicationStatus::Draft && app(PermitRulePin::class)->asksAboutAlterations($businessPermit->fee_sku, (int) $businessPermit->customer_id)]);
     }
 
     public function update(SaveBusinessPermitApplicationRequest $request, BusinessPermitApplication $businessPermit, ApplicationWorkflow $workflow): RedirectResponse

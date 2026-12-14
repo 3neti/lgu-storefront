@@ -7,9 +7,9 @@ use Illuminate\Validation\ValidationException;
 
 class PermitRulePin
 {
-    public function asksAboutAlterations(string $sku): bool
+    public function asksAboutAlterations(string $sku, ?int $customerId = null): bool
     {
-        $activation = app(PilotActivation::class)->current();
+        $activation = $customerId ? app(PilotActivation::class)->forCustomer($customerId) : null;
         $id = $activation->revision_id ?? config('permit-workflow.rule_revision_id');
         $revision = $id ? DB::table('permit_rule_revisions')->find($id) : null;
         $rules = $revision ? json_decode($revision->rules, true, flags: JSON_THROW_ON_ERROR) : [];
@@ -27,7 +27,7 @@ class PermitRulePin
             return $existing;
         }
 
-        $activation = app(PilotActivation::class)->current();
+        $activation = app(PilotActivation::class)->forCustomer((int) $application->customer_id);
         $id = $activation->revision_id ?? config('permit-workflow.rule_revision_id');
         if (! $id) {
             return null;

@@ -103,6 +103,19 @@ PERMIT_RECORDING_PROFILE=staff tests/e2e-pw/record-permit-scenario.sh
 
 The browser publishes a staff-reviewed YAML version in Bagisto Admin, selects it in the staffing settings, and verifies its exact definition ID and YAML hash through permit release. Three separate accounts prepare, verify, and approve the ₱5.00 assessment. The test uses simulated QR Ph, a staff-recorded test receipt, and checks both PDF downloads, public verification, and denial from another account. The command saves applicant and staff recordings, the published YAML, the review screenshot, and the test PDFs in `PERMIT_RECORDING_DIR` or `/private/tmp/lgu-permit-recording`.
 
+## Rehearse on the regular local storefront
+
+With Herd serving `http://lgu.test`, apply the migrations and enable the local simulator. Set `PERMIT_LOCAL_SIMULATION_REVISION` to the published development revision and `PERMIT_LOCAL_SIMULATION_DEFINITION` to its matching self-service definition. The two-SKU setup uses revision 16 and self-service definition 50. For office and staff rehearsals, configure the three active development accounts `lgu-r16-preparer@example.test`, `lgu-r16-verifier@example.test`, and `lgu-r16-approver@example.test` with the corresponding assessment and Treasury or release permissions. Assign the test approver to Engineering for the office rehearsal.
+
+```sh
+node tests/e2e-pw/local-rehearsal.cjs all
+# Or select self-service, office, or staff instead of all.
+```
+
+The command refuses to start while a pilot is active. It creates a separate test applicant per path, restricts temporary checkout activation to that applicant, and uses simulated QR Ph. The office path uses the Engineering correction to reach ₱5.00. The staff path keeps the pilot inactive and gives only its test applicant a temporary workflow selection. Test applications and completed documents remain in the local database for inspection. The command stops its own activation and removes the staff test scope on success, failure, or interruption. Both scopes also expire after ten minutes.
+
+The output directory contains browser recordings, both downloaded PDFs per workflow, and the completed workflow references. Set `PERMIT_RECORDING_DIR` to choose the parent directory and `PERMIT_PLAYWRIGHT_MODULE` if Node needs the path to an installed Playwright module.
+
 ## Go-live checklist for the first SKU
 
 Record the approvals and the supervised transaction results in the [Treasury and permitting office sign-off packet](INSTANT-CHECKOUT-PILOT-SIGN-OFF.md).

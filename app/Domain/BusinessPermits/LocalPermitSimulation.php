@@ -2,6 +2,7 @@
 
 namespace App\Domain\BusinessPermits;
 
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use RuntimeException;
 use SimpleSoftwareIO\QrCode\Generator;
@@ -35,16 +36,22 @@ class LocalPermitSimulation extends XChangePartnerClient
 
     public static function staffDefinition(int $customerId, string $sku): ?int
     {
-        if (! self::enabledForLocalStorefront() || $customerId < 1
-            || $customerId !== (int) config('permit-workflow.simulation.staff_customer_id')
-            || $sku !== 'MAYOR-MANUFACTURER-1') {
+        if (! self::enabledForLocalStorefront() || $customerId < 1 || $sku !== 'MAYOR-MANUFACTURER-1') {
             return null;
         }
 
-        $definition = DB::table('permit_workflow_definitions')->where('workflow', 'staff_permit')->whereNotNull('published_at')
-            ->where('id', config('permit-workflow.simulation.staff_definition_id'))->value('id');
+        $id = $customerId === (int) config('permit-workflow.simulation.staff_customer_id')
+            ? config('permit-workflow.simulation.staff_definition_id')
+            : Cache::store('database')->get(self::staffScopeKey($customerId));
+        $definition = $id ? DB::table('permit_workflow_definitions')->where('workflow', 'staff_permit')->whereNotNull('published_at')
+            ->where('id', $id)->value('id') : null;
 
         return $definition ? (int) $definition : null;
+    }
+
+    public static function staffScopeKey(int $customerId): string
+    {
+        return 'local-permit-rehearsal:staff:'.$customerId;
     }
 
     public function enabled(): bool

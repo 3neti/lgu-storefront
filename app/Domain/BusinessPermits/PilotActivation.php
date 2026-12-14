@@ -20,6 +20,17 @@ class PilotActivation
         return $latest;
     }
 
+    public function forCustomer(int $customerId): ?object
+    {
+        $activation = $this->current();
+        if ($activation?->rehearsal_customer_id
+            && (! LocalPermitSimulation::enabledForLocalStorefront() || (int) $activation->rehearsal_customer_id !== $customerId)) {
+            return null;
+        }
+
+        return $activation;
+    }
+
     public function policy(int $activationId, string $sku): array
     {
         $activation = DB::table('permit_pilot_activations')->find($activationId);
@@ -105,9 +116,9 @@ class PilotActivation
         return compact('revision', 'results', 'policies', 'needsOffice') + ['errors' => array_values(array_unique($errors))];
     }
 
-    public function activate(int $revisionId, ?int $definitionId, string $authority, int $actor, ?DateTimeInterface $expires = null): int
+    public function activate(int $revisionId, ?int $definitionId, string $authority, int $actor, ?DateTimeInterface $expires = null, ?int $rehearsalCustomer = null): int
     {
-        return DB::transaction(function () use ($revisionId, $definitionId, $authority, $actor, $expires) {
+        return DB::transaction(function () use ($revisionId, $definitionId, $authority, $actor, $expires, $rehearsalCustomer) {
             $review = $this->review($revisionId, $definitionId);
             if ($review['errors']) {
                 throw ValidationException::withMessages(['pilot' => $review['errors']]);
@@ -118,7 +129,7 @@ class PilotActivation
             return DB::table('permit_pilot_activations')->insertGetId([
                 'revision_id' => $revisionId, 'office_definition_id' => $review['needsOffice'] ? $definitionId : null,
                 'instant_policies' => $policies, 'policy_hash' => hash('sha256', $policies),
-                'authority_reference' => $authority, 'activated_by' => $actor, 'activated_at' => now(), 'expires_at' => $expires,
+                'authority_reference' => $authority, 'activated_by' => $actor, 'activated_at' => now(), 'expires_at' => $expires, 'rehearsal_customer_id' => $rehearsalCustomer,
             ]);
         });
     }
