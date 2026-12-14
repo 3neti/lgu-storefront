@@ -5,6 +5,7 @@
         <div class="civic-detail"><div class="civic-container civic-application"><a class="civic-detail__back" href="{{ route('business-permits.edit', $payment->application_id) }}">← Back to application</a><span class="civic-label">BUSINESS PERMIT</span><h1>Payment request</h1>
             @if (session('status'))<div class="civic-application__success" role="status">{{ session('status') }}</div>@endif
             @if ($errors->any())<div class="civic-application__error" role="alert">@foreach ($errors->all() as $error)<p>{{ $error }}</p>@endforeach</div>@endif
+            @if ($simulated ?? false)<p role="status" class="civic-application__success">Development simulation. No money will be collected.</p>@endif
             <section class="civic-application__form" aria-labelledby="assessment-summary">
                 <h2 id="assessment-summary">Review your approved assessment</h2>
                 <p>{{ $assessmentDetails['fee_name'] }}</p>

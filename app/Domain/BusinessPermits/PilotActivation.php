@@ -40,7 +40,8 @@ class PilotActivation
         foreach ($results as $sku => $answers) {
             foreach ($answers as $answer => $result) {
                 if (! $result['tasks']) {
-                    $policy = config('permit-workflow.instant', [])[$sku] ?? [];
+                    $policy = LocalPermitSimulation::checkoutPolicy($revisionId, $sku)
+                        ?? config('permit-workflow.instant', [])[$sku] ?? [];
                     if (empty($policy['definition_id'])) {
                         $errors[] = "{$sku}: Configure a fixed-fee checkout policy with a published instant workflow.";
 

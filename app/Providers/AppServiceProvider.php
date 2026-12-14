@@ -2,6 +2,8 @@
 
 namespace App\Providers;
 
+use App\Domain\BusinessPermits\LocalPermitSimulation;
+use App\Domain\BusinessPermits\XChangePartnerClient;
 use App\View\Composers\MunicipalCatalogComposer;
 use Barryvdh\Debugbar\Facades\Debugbar;
 use Illuminate\Support\Facades\Artisan;
@@ -17,6 +19,10 @@ class AppServiceProvider extends ServiceProvider
      */
     public function register(): void
     {
+        if (LocalPermitSimulation::enabledForLocalStorefront()) {
+            $this->app->bind(XChangePartnerClient::class, LocalPermitSimulation::class);
+        }
+
         $allowedIPs = array_map('trim', explode(',', config('app.debug_allowed_ips', '')));
 
         $allowedIPs = array_filter($allowedIPs);

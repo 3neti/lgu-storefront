@@ -52,7 +52,8 @@ class PermitRulePin
             }
         }
         if (! $effective['tasks']) {
-            $this->require(! $activation || isset(config('permit-workflow.instant', [])[$application->fee_sku]), 'Online checkout for this classification is paused.');
+            $this->require(! $activation || isset(config('permit-workflow.instant', [])[$application->fee_sku])
+                || LocalPermitSimulation::checkoutPolicy((int) $revision->id, $application->fee_sku) !== null, 'Online checkout for this classification is paused.');
             $this->require(InstantCheckout::policy($application->fee_sku, $activation?->id) !== null, 'Configure instant checkout for this commissioned SKU.');
         }
         $snapshot = json_encode($effective, JSON_THROW_ON_ERROR);
