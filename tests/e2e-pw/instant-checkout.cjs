@@ -2,6 +2,7 @@ const { chromium } = require(process.env.PERMIT_PLAYWRIGHT_MODULE || 'playwright
 const assert = require('node:assert/strict');
 const fs = require('node:fs/promises');
 const crypto = require('node:crypto');
+const publishWorkflow = require('./workflow-publication.cjs');
 
 const base = process.env.PERMIT_RECORDING_URL || 'http://127.0.0.1:8765';
 const password = 'RecordingOnly2026!';
@@ -83,36 +84,6 @@ async function activatePilot(admin, revision, definition, checkBlocked = false) 
     const activated = admin.getByText(new RegExp('Active rule revision #' + revision + ' ·'));
     await activated.waitFor();
     return Number((await activated.innerText()).match(/Activation #(\d+)/)[1]);
-}
-
-async function publishWorkflow(admin, templateName, workflow, templateVersion) {
-    await admin.goto(base + '/admin/permit-workflow/definitions');
-    await admin.getByRole('link', { name: 'Create YAML draft', exact: true }).click();
-    await admin.getByRole('link', { name: templateName, exact: true }).click();
-    await admin.getByLabel('Municipality key').fill('browser-test');
-    const editor = admin.getByLabel('Workflow YAML');
-    const template = await editor.inputValue();
-    const versionLine = new RegExp('^version: ' + templateVersion + '$', 'm');
-    assert.match(template, new RegExp('^workflow: ' + workflow + '$', 'm'));
-    assert.match(template, versionLine);
-    const version = templateVersion + 1;
-    const yaml = template.replace(versionLine, 'version: ' + version).trim();
-    await editor.fill(yaml);
-    await click(admin, /^Save and review draft$/);
-    await admin.getByRole('heading', { name: 'Steps and transitions' }).waitFor();
-    await admin.getByText(/Validation passed/).waitFor();
-    const definition = Number(new URL(admin.url()).pathname.split('/').at(-1));
-    assert.ok(Number.isInteger(definition) && definition > 0);
-    if (recordingDir) await admin.screenshot({ path: recordingDir + '/' + workflow + ' YAML review.png' });
-
-    await click(admin, /^Publish workflow definition$/);
-    await admin.getByRole('status').getByText(/Workflow published/).waitFor();
-    await admin.getByRole('link', { name: 'Open Permit Workflow', exact: true }).click();
-    const published = admin.locator('select[name="default[definition_id]"]').locator('option[value="' + definition + '"]');
-    await published.waitFor({ state: 'attached' });
-    assert.match(await published.textContent(), new RegExp(workflow + ' v' + version));
-    console.log('PASS: Created, reviewed and published ' + workflow + ' v' + version + ' in Admin (definition #' + definition + ').');
-    return { definition, yaml };
 }
 
 function verifyOfficeDefinition(row, office) {
@@ -429,7 +400,7 @@ async function commissioned(browser, owner, outsider, pilot) {
             assert.equal(response.status(), 200);
             const { revision } = await response.json();
 
-            const { definition, yaml } = await publishWorkflow(admin, 'Self-service with municipal system actor', 'instant_permit', 2);
+            const { definition, yaml } = await publishWorkflow(admin, base, 'Self-service with municipal system actor', 'instant_permit', 2, recordingDir);
             const activation = await activatePilot(admin, revision);
             development = { revision, activation, definition, yaml };
         }
@@ -438,7 +409,7 @@ async function commissioned(browser, owner, outsider, pilot) {
             const response = await admin.context().request.get(base + '/__commissioned_fixture');
             assert.equal(response.status(), 200);
             const fixture = await response.json();
-            const office = await publishWorkflow(admin, 'Office coordination', 'office_permit', 1);
+            const office = await publishWorkflow(admin, base, 'Office coordination', 'office_permit', 1, recordingDir);
             fixture.officeDefinition = office.definition;
             await activatePilot(admin, fixture.revision, office.definition, true);
             pilot = { admin, fixture, office };

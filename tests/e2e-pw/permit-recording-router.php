@@ -196,4 +196,32 @@ if (in_array($profile, ['instant', 'commissioned', 'development'], true)) {
         return true;
     }
 }
+if ($profile === false || $profile === '' || $profile === 'staff') {
+    config([
+        'permit-workflow.instant' => [], 'permit-workflow.rule_revision_id' => null,
+        'permit-workflow.rule_office_definition_id' => null, 'permit-workflow.staff_definition_id' => null,
+    ]);
+    if ($_SERVER['REQUEST_METHOD'] === 'GET' && preg_match('#^/__staff_state/([1-9][0-9]*)$#D', $path, $match)) {
+        $id = (int) $match[1];
+        $workflow = DB::table('permit_workflow_runs as runs')
+            ->join('permit_workflow_definitions as definitions', 'definitions.id', '=', 'runs.definition_id')
+            ->leftJoin('business_permit_assessments as assessments', 'assessments.application_id', '=', 'runs.application_id')
+            ->leftJoin('business_permit_payment_requests as payments', 'payments.assessment_id', '=', 'assessments.id')
+            ->leftJoin('business_permit_collections as collections', 'collections.payment_id', '=', 'payments.id')
+            ->leftJoin('business_permit_receipts as receipts', 'receipts.collection_id', '=', 'collections.id')
+            ->leftJoin('business_permit_authorizations as authorizations', 'authorizations.application_id', '=', 'runs.application_id')
+            ->where('runs.application_id', $id)->whereNotNull('definitions.published_at')
+            ->first([
+                'runs.definition_id', 'runs.definition_hash', 'runs.completed_at', 'definitions.definition',
+                'assessments.prepared_by', 'assessments.verified_by', 'assessments.approved_by',
+                'payments.provider_collected_minor', 'receipts.receipt_number', 'authorizations.released_at',
+            ]);
+        $tasks = DB::table('permit_workflow_tasks')->where('application_id', $id)
+            ->whereNotNull('completed_at')->orderBy('sequence')->pluck('step');
+        header('Content-Type: application/json');
+        echo json_encode(compact('workflow', 'tasks'), JSON_THROW_ON_ERROR);
+
+        return true;
+    }
+}
 $app->handleRequest(Request::capture());

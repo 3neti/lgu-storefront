@@ -95,6 +95,14 @@ PERMIT_RECORDING_PROFILE=commissioned tests/e2e-pw/record-permit-scenario.sh
 
 The browser creates, reviews, and publishes an office-coordination YAML version before activating the two-SKU fixture. It verifies that the altered-premises application stays pinned to that exact definition and hash through Engineering review, payment, receipt, certification, and permit release. The revised assessment is ₱5.00, and QR Ph is simulated. Set `PERMIT_RECORDING_DIR` to retain the YAML review, published YAML, applicant walkthrough, and test PDFs.
 
+### ₱5.00 standard staff-reviewed rehearsal
+
+```sh
+PERMIT_RECORDING_PROFILE=staff tests/e2e-pw/record-permit-scenario.sh
+```
+
+The browser publishes a staff-reviewed YAML version in Bagisto Admin, selects it in the staffing settings, and verifies its exact definition ID and YAML hash through permit release. Three separate accounts prepare, verify, and approve the ₱5.00 assessment. The test uses simulated QR Ph, a staff-recorded test receipt, and checks both PDF downloads, public verification, and denial from another account. The command saves applicant and staff recordings, the published YAML, the review screenshot, and the test PDFs in `PERMIT_RECORDING_DIR` or `/private/tmp/lgu-permit-recording`.
+
 ## Go-live checklist for the first SKU
 
 Record the approvals and the supervised transaction results in the [Treasury and permitting office sign-off packet](INSTANT-CHECKOUT-PILOT-SIGN-OFF.md).
