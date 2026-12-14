@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers\Domain\BusinessPermits;
 
+use App\Domain\BusinessPermits\OfficeTaskAssignments;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -20,7 +21,15 @@ class PermitStaffMaintenanceController
         [$municipality, $municipalities] = $this->browseMunicipality($request);
         $offices = DB::table('permit_offices')->where('municipality_key', $municipality)->orderBy('code')->paginate(25)->withQueryString();
 
-        return view('business-permits.office-maintenance', compact('municipality', 'municipalities', 'offices'));
+        $delegations = DB::table('permit_office_delegations')->whereIn('office_id', $offices->pluck('id'))->get()->keyBy('office_id');
+        $staff = collect();
+        if (bouncer()->hasPermission('settings.users.edit')) {
+            $admin = AdminProxy::modelClass();
+            $staff = $admin::query()->where('status', true)->with('role')->orderBy('name')->get()
+                ->filter(fn ($person) => bouncer()->canGrantRole($person->role) && app(OfficeTaskAssignments::class)->canAct($person->id));
+        }
+
+        return view('business-permits.office-maintenance', compact('municipality', 'municipalities', 'offices', 'delegations', 'staff'));
     }
 
     public function createOffice(Request $request): RedirectResponse
@@ -44,6 +53,28 @@ class PermitStaffMaintenanceController
         $query->update($data + ['updated_at' => now()]);
 
         return $this->officeRedirect($municipality, 'Office updated.');
+    }
+
+    public function saveDelegation(Request $request, int $office): RedirectResponse
+    {
+        $this->requireUserManagement();
+        $municipality = $this->municipality($request);
+        $data = $request->validate(['admin_id' => 'nullable|integer|min:1', 'reference' => 'required_with:admin_id|nullable|string|max:255']);
+        $target = DB::table('permit_offices')->where('municipality_key', $municipality)->find($office);
+        abort_unless($target && $target->code === 'engineering', 404);
+        if (blank($data['admin_id'] ?? null)) {
+            DB::table('permit_office_delegations')->where('office_id', $office)->delete();
+        } else {
+            $admin = AdminProxy::modelClass();
+            $delegate = $admin::query()->with('role')->findOrFail($data['admin_id']);
+            abort_unless(bouncer()->canGrantRole($delegate->role) && app(OfficeTaskAssignments::class)->canAct($delegate->id), 403);
+            DB::table('permit_office_delegations')->updateOrInsert(['office_id' => $office], [
+                'admin_id' => $delegate->id, 'authorized_by' => auth()->guard('admin')->id(),
+                'authority_reference' => $data['reference'], 'created_at' => now(),
+            ]);
+        }
+
+        return $this->officeRedirect($municipality, 'Engineering delegation saved.');
     }
 
     public function assignments(Request $request): View

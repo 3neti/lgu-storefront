@@ -55,7 +55,7 @@ class PermitLifecycleScenario extends Command
             $customerId = DB::table('customers')->insertGetId(['first_name' => 'Scenario', 'last_name' => 'Applicant', 'email' => 'scenario-'.$token.'@example.test', 'status' => 1, 'is_verified' => 1, 'created_at' => now(), 'updated_at' => now()]);
             $system = (bool) $this->option('self-service');
             $adminCount = DB::table('admins')->count();
-            $roleId = DB::table('roles')->insertGetId(['name' => 'Scenario '.$token, 'permission_type' => 'custom', 'permissions' => '[]', 'created_at' => now(), 'updated_at' => now()]);
+            $roleId = DB::table('roles')->insertGetId(['name' => 'Scenario '.$token, 'permission_type' => 'custom', 'permissions' => json_encode(['business-permits'], JSON_THROW_ON_ERROR), 'created_at' => now(), 'updated_at' => now()]);
             $staffId = DB::table('admins')->insertGetId(['name' => 'Scenario Reviewer', 'email' => 'scenario-staff-'.$token.'@example.test', 'role_id' => $roleId, 'status' => 1, 'created_at' => now(), 'updated_at' => now()]);
             $verifierId = $system ? PermitSystemActor::ID : DB::table('admins')->insertGetId(['name' => 'Scenario Verifier', 'email' => 'scenario-verifier-'.$token.'@example.test', 'role_id' => $roleId, 'status' => 1, 'created_at' => now(), 'updated_at' => now()]);
             $approverId = $system ? PermitSystemActor::ID : DB::table('admins')->insertGetId(['name' => 'Scenario Approver', 'email' => 'scenario-approver-'.$token.'@example.test', 'role_id' => $roleId, 'status' => 1, 'created_at' => now(), 'updated_at' => now()]);

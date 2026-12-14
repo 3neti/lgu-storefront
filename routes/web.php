@@ -37,6 +37,7 @@ Route::middleware([AuthenticateCustomer::class, NoCacheMiddleware::class])->grou
 Route::prefix(config('app.admin_url'))->middleware(['admin', NoCacheMiddleware::class])->group(function () {
     Route::get('/permit-workflow/offices', [PermitStaffMaintenanceController::class, 'offices'])->name('admin.permit-maintenance.offices');
     Route::post('/permit-workflow/offices', [PermitStaffMaintenanceController::class, 'createOffice'])->name('admin.permit-maintenance.offices.create');
+    Route::put('/permit-workflow/offices/{office}/delegation', [PermitStaffMaintenanceController::class, 'saveDelegation'])->name('admin.permit-maintenance.offices.delegation');
     Route::put('/permit-workflow/offices/{office}', [PermitStaffMaintenanceController::class, 'updateOffice'])->name('admin.permit-maintenance.offices.update');
     Route::get('/permit-workflow/assignments', [PermitStaffMaintenanceController::class, 'assignments'])->name('admin.permit-maintenance.assignments');
     Route::put('/permit-workflow/assignments/{staff}/role', [PermitStaffMaintenanceController::class, 'assignRole'])->name('admin.permit-maintenance.assignments.role');
@@ -52,6 +53,7 @@ Route::prefix(config('app.admin_url'))->middleware(['admin', NoCacheMiddleware::
     Route::post('/permit-workflow/publish', [PermitCommissioningController::class, 'publish'])->name('admin.permit-commissioning.publish');
     Route::get('/business-permits', [StaffReviewController::class, 'index'])->name('admin.business-permits.index');
     Route::get('/business-permits/{businessPermit}', [StaffReviewController::class, 'show'])->name('admin.business-permits.show');
+    Route::get('/permit-office-inbox', [OfficeCoordinationController::class, 'inbox'])->name('admin.business-permits.office-inbox');
     Route::get('/business-permits/{application}/offices', [OfficeCoordinationController::class, 'show'])->name('admin.business-permits.offices');
     Route::post('/business-permits/{application}/offices', [OfficeCoordinationController::class, 'update'])->name('admin.business-permits.offices.update');
     Route::post('/business-permits/{businessPermit}/review', [StaffReviewController::class, 'update'])->name('admin.business-permits.review');

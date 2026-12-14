@@ -107,6 +107,7 @@ async function commissioned(browser, owner) {
     assert.equal(pending.fee_sku, 'MAYOR-MANUFACTURER-2');
     assert.equal(pending.revision_id, ordinary.revision_id);
     assert.equal(pending.office_name, 'Engineering');
+    assert.equal(pending.assignment, 'office');
     assert.equal(pending.ordered_at, null);
     assert.equal(pending.payment_status, null);
     await page.reload();
@@ -116,7 +117,8 @@ async function commissioned(browser, owner) {
     await preparer.getByText('Complete the previous workflow tasks before starting assessment.', { exact: true }).waitFor();
 
     const engineer = await staff('approver');
-    await engineer.goto(base + '/admin/business-permits/' + id + '/offices');
+    await engineer.goto(base + '/admin/permit-office-inbox');
+    await engineer.getByRole('link', { name: /TEST ONLY Altered Premises · Engineering/ }).click();
     await engineer.getByText('Site visit:', { exact: false }).waitFor();
     await engineer.locator('[name="amount"]').fill('0.00');
     await engineer.locator('[name="reference"]').fill('Simulated site visit completed');
@@ -145,6 +147,83 @@ async function commissioned(browser, owner) {
     assert.equal(rows.length, 2);
     assert.ok(rows[1].ordered_at);
     assert.equal(rows[1].payment_status, 'provider_confirmed');
+    const options = base + '/admin/permit-workflow/offices?municipality=browser-test';
+    const assignments = base + '/admin/permit-workflow/assignments?municipality=browser-test';
+    const engineeringStaff = () => preparer.locator('section').filter({ has: preparer.getByRole('heading', { name: /Recorder Approver/ }) });
+    const engineeringMembership = () => engineeringStaff().locator('li').filter({ hasText: 'Engineering' });
+    await preparer.goto(assignments);
+    await engineeringMembership().getByRole('button', { name: 'Remove membership' }).click();
+    await preparer.getByRole('status').getByText('Office membership saved.').waitFor();
+    await preparer.goto(options);
+    await preparer.getByLabel('Site-visit delegate when Engineering is unstaffed').selectOption({ label: 'Recorder Verifier' });
+    await preparer.getByLabel('Authority reference').fill('TEST-DELEGATION-1');
+    await click(preparer, /Save delegation/);
+    await preparer.getByText('Engineering delegation saved.').waitFor();
+
+    const submitAltered = async (name) => {
+        await page.goto(base + '/business-permits/new?fee=MAYOR-MANUFACTURER-2');
+        for (const [field, value] of Object.entries({ business_name: name, owner_name: 'Test Applicant',
+            business_address: 'Test address', nature_of_business: 'Test service', contact_number: '0000000000' })) {
+            await fill(field, value);
+        }
+        await button(/Save draft/).click();
+        const current = page.url();
+        const applicationId = current.match(/business-permits\/(\d+)\/edit/)[1];
+        await page.getByRole('radio', { name: 'Yes', exact: true }).check();
+        await button(/Submit for review/).click();
+        await page.getByText('Your application has been submitted for review.').waitFor();
+        await preparer.goto(base + '/admin/business-permits/' + applicationId);
+        await click(preparer, /Start review/);
+        await click(preparer, /Complete review/);
+        return { current, officeUrl: base + '/admin/business-permits/' + applicationId + '/offices' };
+    };
+
+    await submitAltered('TEST Delegate');
+    let latest = (await state()).at(-1);
+    assert.equal(latest.assignment, 'delegate');
+    assert.equal(latest.assignee_id, 2);
+    assert.equal(latest.payment_status, null);
+    await verifier.goto(base + '/admin/permit-office-inbox');
+    await verifier.getByRole('link', { name: /TEST Delegate · Engineering/ }).click();
+    await verifier.getByText('Routing: Authorized delegate').waitFor();
+    await verifier.locator('[name="amount"]').fill('0.00');
+    await verifier.locator('[name="reference"]').fill('Simulated visit under TEST-DELEGATION-1');
+    await click(verifier, /Record office outcome/);
+    await verifier.getByText('Office work recorded.').waitFor();
+    assert.ok((await state()).at(-1).ordered_at);
+
+    await preparer.goto(options);
+    await preparer.getByLabel('Site-visit delegate when Engineering is unstaffed').selectOption('');
+    await click(preparer, /Save delegation/);
+    await preparer.getByText('Engineering delegation saved.').waitFor();
+    const held = await submitAltered('TEST Hold');
+    latest = (await state()).at(-1);
+    assert.equal(latest.assignment, 'hold');
+    assert.equal(latest.payment_status, null);
+    await preparer.goto(held.officeUrl);
+    await preparer.getByText('Waiting for an authorized assignment', { exact: false }).waitFor();
+    assert.equal(await preparer.getByRole('button', { name: /Record office outcome/ }).count(), 0);
+    await page.goto(held.current);
+    await page.getByText('Waiting for an authorized office assignment.', { exact: false }).waitFor();
+    assert.equal(await page.getByRole('link', { name: /Review assessment and payment/ }).count(), 0);
+
+    await preparer.goto(assignments);
+    await engineeringMembership().getByRole('button', { name: 'Assign membership', exact: true }).click();
+    await preparer.getByText('Office membership saved.').waitFor();
+    await engineer.goto(base + '/admin/permit-office-inbox');
+    assert.equal(await engineer.getByRole('link', { name: /TEST Hold · Engineering/ }).count(), 0);
+    await preparer.goto(held.officeUrl);
+    await preparer.getByLabel('Assignee').selectOption({ label: 'Recorder Approver' });
+    await preparer.getByLabel('Reason for reassignment').fill('Engineering staffing restored');
+    await click(preparer, /Reassign task/);
+    await preparer.getByText('Engineering staffing restored', { exact: false }).waitFor();
+    latest = (await state()).at(-1);
+    assert.equal(latest.assignment, 'officer');
+    assert.equal(latest.assignee_id, 3);
+    assert.equal(latest.reason, 'Engineering staffing restored');
+    await engineer.goto(base + '/admin/permit-office-inbox');
+    await engineer.getByRole('link', { name: /TEST Hold · Engineering/ }).waitFor();
+    console.log('PASS: Engineering inbox, authorized delegate, unstaffed hold, and audited reassignment.');
     console.log('PASS: Ordinary SKU had no office work; altered premises waited for Engineering before assessment and simulated QR Ph payment.');
 }
 

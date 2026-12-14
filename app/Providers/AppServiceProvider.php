@@ -40,7 +40,7 @@ class AppServiceProvider extends ServiceProvider
         config()->set('acl', array_merge(config('acl', []), [[
             'key' => 'permit-maintenance', 'name' => 'Maintain permit offices and staff assignments',
             'route' => [
-                'admin.permit-maintenance.offices', 'admin.permit-maintenance.offices.create', 'admin.permit-maintenance.offices.update',
+                'admin.permit-maintenance.offices', 'admin.permit-maintenance.offices.create', 'admin.permit-maintenance.offices.update', 'admin.permit-maintenance.offices.delegation',
                 'admin.permit-maintenance.assignments', 'admin.permit-maintenance.assignments.role', 'admin.permit-maintenance.assignments.office',
             ],
             'sort' => 8,
@@ -63,7 +63,7 @@ class AppServiceProvider extends ServiceProvider
         config()->set('acl', array_merge(config('acl', []), [[
             'key' => 'business-permits',
             'name' => 'Business permit review',
-            'route' => ['admin.business-permits.index', 'admin.business-permits.show', 'admin.business-permits.review', 'admin.business-permits.offices', 'admin.business-permits.offices.update'],
+            'route' => ['admin.business-permits.index', 'admin.business-permits.show', 'admin.business-permits.review', 'admin.business-permits.offices', 'admin.business-permits.offices.update', 'admin.business-permits.office-inbox'],
             'sort' => 2,
         ]]));
 

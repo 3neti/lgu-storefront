@@ -55,6 +55,23 @@
                     </label>
                     <button class="secondary-button">Save office</button>
                 </form>
+                @if ($office->code === 'engineering' && bouncer()->hasPermission('settings.users.edit'))
+                    <form method="POST" action="{{ route('admin.permit-maintenance.offices.delegation', $office->id) }}" class="flex flex-wrap items-end gap-3 rounded border p-4">
+                        @csrf
+                        @method('PUT')
+                        <input type="hidden" name="municipality" value="{{ $municipality }}">
+                        <label>Site-visit delegate when Engineering is unstaffed
+                            <select name="admin_id">
+                                <option value="">No delegate</option>
+                                @foreach ($staff as $person)
+                                    <option value="{{ $person->id }}" @selected(($delegations[$office->id]->admin_id ?? null) === $person->id)>{{ $person->name }}</option>
+                                @endforeach
+                            </select>
+                        </label>
+                        <label>Authority reference <input name="reference" value="{{ $delegations[$office->id]->authority_reference ?? '' }}" maxlength="255"></label>
+                        <button class="secondary-button">Save delegation</button>
+                    </form>
+                @endif
             @empty
                 <p>No offices have been added for this municipality.</p>
             @endforelse

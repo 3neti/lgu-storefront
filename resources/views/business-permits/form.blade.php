@@ -13,6 +13,9 @@
             @if (session('status'))<div class="civic-application__success" role="status">{{ session('status') }}</div>@endif
             @if ($errors->any())<div class="civic-application__error" role="alert"><strong>Please review the following:</strong><ul>@foreach ($errors->all() as $error)<li>{{ $error }}</li>@endforeach</ul></div>@endif
             @if (($correction ?? null) && $application->status === \App\Domain\BusinessPermits\ApplicationStatus::ChangesRequested)<div class="civic-application__error"><strong>Changes requested:</strong> {{ $correction }}</div>@endif
+            @if ($officeAssignment ?? null)
+                <p role="status">{{ $officeAssignment->kind === 'hold' ? 'Waiting for an authorized office assignment.' : 'Waiting for '.$officeTask->office_name.' to complete the site visit.' }} Payment is unavailable until this step is complete.</p>
+            @endif
             @if ($receiptAvailable ?? false)
                 <p><a class="civic-button" href="{{ route('business-permits.receipt', $application) }}">Download official receipt</a></p>
             @endif

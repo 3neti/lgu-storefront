@@ -33,9 +33,12 @@ class OfficeCoordination
             foreach ($instructionsByOffice as $officeId => $instructions) {
                 $office = DB::table('permit_offices')->where('municipality_key', $municipality)->where('active', true)->find($officeId);
                 $this->require($office !== null, 'Select an active municipal office.');
-                DB::table('permit_office_work')->insert([
+                $workId = DB::table('permit_office_work')->insertGetId([
                     'routing_id' => $routing, 'office_id' => $office->id, 'office_name' => $office->name, 'instructions' => $instructions,
                 ]);
+                if ($actorId === PermitSystemActor::ID) {
+                    app(OfficeTaskAssignments::class)->record($workId, $office->id, $actorId, $context);
+                }
             }
             $this->workflow->record($applicationId, 'route_offices', 'routed', $routing);
         });
@@ -74,6 +77,18 @@ class OfficeCoordination
         });
     }
 
+    public function reassign(int $applicationId, int $officeId, int $actorId, string $reason, ?int $assignee): void
+    {
+        DB::transaction(function () use ($applicationId, $officeId, $actorId, $reason, $assignee) {
+            BusinessPermitApplication::query()->lockForUpdate()->findOrFail($applicationId);
+            $stage = $this->workflow->currentAction($applicationId);
+            $this->require(in_array($stage, ['collect_office_orders', 'certify_office_work'], true), 'The office task is not open.');
+            $work = $this->workForOffice($applicationId, $officeId);
+            $this->require(($stage === 'collect_office_orders' ? $work->ordered_at === null : $work->certified_at === null) && app(OfficeTaskAssignments::class)->current($work->id) !== null, 'This task is unavailable for reassignment.');
+            app(OfficeTaskAssignments::class)->record($work->id, $officeId, $actorId, $reason, $assignee);
+        });
+    }
+
     public function certify(int $applicationId, int $officeId, int $actorId, string $note): void
     {
         Validator::make(compact('note'), ['note' => 'required|string|max:255'])->validate();
@@ -106,8 +121,16 @@ class OfficeCoordination
 
     private function work(int $applicationId, int $officeId, int $actorId, string $municipality): object
     {
-        abort_unless($this->authority->isActiveMember($municipality, $officeId, $actorId), 403);
+        $work = $this->workForOffice($applicationId, $officeId);
+        $assignments = app(OfficeTaskAssignments::class);
+        $usesAssignment = $assignments->current($work->id) !== null;
+        abort_unless($usesAssignment ? $assignments->mayComplete($work, $actorId) : $this->authority->isActiveMember($municipality, $officeId, $actorId), 403);
 
+        return $work;
+    }
+
+    private function workForOffice(int $applicationId, int $officeId): object
+    {
         return DB::table('permit_office_work as work')->join('permit_office_routings as routing', 'routing.id', '=', 'work.routing_id')
             ->where('routing.application_id', $applicationId)->where('work.office_id', $officeId)->select('work.*')->firstOrFail();
     }

@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Domain\BusinessPermits;
 
 use App\Domain\BusinessPermits\OfficeAuthority;
 use App\Domain\BusinessPermits\OfficeCoordination;
+use App\Domain\BusinessPermits\OfficeTaskAssignments;
 use App\Domain\BusinessPermits\StaffWorkflowExecution;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -12,6 +13,20 @@ use Illuminate\View\View;
 
 class OfficeCoordinationController
 {
+    public function inbox(OfficeTaskAssignments $assignments): View
+    {
+        $actor = auth()->guard('admin')->id();
+        $work = DB::table('permit_office_work as work')
+            ->join('permit_office_routings as routing', 'routing.id', '=', 'work.routing_id')
+            ->join('business_permit_applications as applications', 'applications.id', '=', 'routing.application_id')
+            ->join('permit_workflow_runs as runs', 'runs.application_id', '=', 'applications.id')
+            ->whereNull('work.ordered_at')->whereNull('runs.completed_at')
+            ->select('work.*', 'applications.id as application_id', 'applications.business_name')->get()
+            ->filter(fn ($item) => $assignments->mayComplete($item, $actor));
+
+        return view('business-permits.staff.office-inbox', compact('work'));
+    }
+
     public function show(int $application, StaffWorkflowExecution $engine, OfficeAuthority $authority): View
     {
         $municipality = DB::table('permit_workflow_runs as runs')->join('permit_workflow_definitions as definitions', 'definitions.id', '=', 'runs.definition_id')
@@ -21,21 +36,40 @@ class OfficeCoordinationController
         $offices = DB::table('permit_offices')->where('municipality_key', $municipality)->where('active', true)->orderBy('name')->get();
         $bplo = $offices->firstWhere('code', 'bplo');
         $canRoute = $bplo && $authority->isActiveMember($municipality, $bplo->id, $actor);
+        $assignments = app(OfficeTaskAssignments::class);
+        $canReassign = bouncer()->hasPermission('permit-maintenance') && bouncer()->hasPermission('settings.users.edit');
         $work = DB::table('permit_office_work as work')->join('permit_office_routings as routing', 'routing.id', '=', 'work.routing_id')
             ->where('routing.application_id', $application)->select('work.*')->get()
-            ->filter(fn ($item) => $authority->isActiveMember($municipality, $item->office_id, $actor));
+            ->map(function ($item) use ($assignments, $authority, $municipality, $actor) {
+                $item->assignment = $assignments->current($item->id);
+                $item->may_act = $item->assignment
+                    ? $assignments->mayComplete($item, $actor)
+                    : $authority->isActiveMember($municipality, $item->office_id, $actor);
+                $item->eligible_staff = $item->assignment ? DB::table('admins')->whereIn('id', $assignments->eligibleStaff($item->office_id))->pluck('name', 'id') : [];
+
+                return $item;
+            })->filter(fn ($item) => $item->may_act || ($canReassign && $item->assignment));
+        $history = $canReassign ? DB::table('permit_office_assignment_events as events')
+            ->leftJoin('admins as actor', 'actor.id', '=', 'events.actor_id')
+            ->leftJoin('admins as assignee', 'assignee.id', '=', 'events.assignee_id')
+            ->whereIn('events.work_id', $work->pluck('id'))->orderByDesc('events.id')
+            ->select('events.*', 'actor.name as actor_name', 'assignee.name as assignee_name')->get() : collect();
         $action = $engine->currentAction($application);
 
-        return view('business-permits.staff.offices', compact('application', 'offices', 'canRoute', 'work', 'action'));
+        return view('business-permits.staff.offices', compact('application', 'offices', 'canRoute', 'work', 'action', 'canReassign', 'history'));
     }
 
     public function update(Request $request, int $application, OfficeCoordination $coordination): RedirectResponse
     {
         $actor = auth()->guard('admin')->id();
-        $action = $request->validate(['action' => 'required|in:route,order,certify'])['action'];
+        $action = $request->validate(['action' => 'required|in:route,order,certify,reassign'])['action'];
         if ($action === 'route') {
             $data = $request->validate(['context' => 'required|string|max:255', 'instructions' => 'required|array', 'instructions.*' => 'nullable|string|max:255']);
             $coordination->route($application, $actor, $data['context'], array_filter($data['instructions'], fn ($value) => filled($value)));
+        } elseif ($action === 'reassign') {
+            abort_unless(bouncer()->hasPermission('permit-maintenance') && bouncer()->hasPermission('settings.users.edit'), 403);
+            $data = $request->validate(['office' => 'required|integer', 'assignee' => 'nullable|integer|min:1', 'reason' => 'required|string|max:255']);
+            $coordination->reassign($application, (int) $data['office'], $actor, $data['reason'], filled($data['assignee'] ?? null) ? (int) $data['assignee'] : null);
         } elseif ($action === 'order') {
             $data = $request->validate(['office' => 'required|integer', 'amount' => 'required|string', 'reference' => 'required|string|max:255']);
             $coordination->order($application, (int) $data['office'], $actor, $data['amount'], $data['reference']);

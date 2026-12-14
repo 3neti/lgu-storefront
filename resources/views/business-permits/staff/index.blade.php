@@ -1,5 +1,6 @@
 <x-admin::layouts>
     <x-slot:title>Business permit review</x-slot:title>
+    <a class="m-6 underline" href="{{ route('admin.business-permits.office-inbox') }}">Office inbox</a>
     <div class="flex flex-col gap-5 p-6">
         <div><p class="text-sm text-gray-500">MUNICIPAL SERVICES</p><h1 class="text-2xl font-bold">Business permit review</h1><p class="mt-2 text-gray-500">Applications submitted by business owners and awaiting review.</p></div>
         <div class="overflow-x-auto rounded-xl bg-white p-5 shadow dark:bg-gray-900">

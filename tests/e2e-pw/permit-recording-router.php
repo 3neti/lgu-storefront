@@ -1,8 +1,12 @@
 <?php
 
+use App\Domain\BusinessPermits\CommissioningRulePublication;
+use App\Domain\BusinessPermits\WorkflowDefinitionRepository;
 use App\Domain\BusinessPermits\XChangePartnerClient;
 use Illuminate\Contracts\Console\Kernel;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Artisan;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
 use SimpleSoftwareIO\QrCode\Generator;
 
@@ -56,10 +60,10 @@ $app->singleton(XChangePartnerClient::class, fn () => new class extends XChangeP
 Http::preventStrayRequests();
 $commissioned = getenv('PERMIT_RECORDING_PROFILE') === 'commissioned';
 if ($commissioned || getenv('PERMIT_RECORDING_PROFILE') === 'instant') {
-    $db = \Illuminate\Support\Facades\DB::class;
+    $db = DB::class;
     $definitionId = $db::table('permit_workflow_definitions')->where('workflow', 'instant_permit')->value('id');
     if (! $definitionId) {
-        $repository = $app->make(\App\Domain\BusinessPermits\WorkflowDefinitionRepository::class);
+        $repository = $app->make(WorkflowDefinitionRepository::class);
         $definitionId = $repository->storeDraft('browser-test', file_get_contents(app_path('Domain/BusinessPermits/Definitions/instant-permit.v1.yaml')), 1);
         $repository->publish($definitionId, 1);
         $db::table('permit_receipt_stock')->insert(['pool' => 'browser-test', 'number' => 'TEST-001']);
@@ -84,9 +88,9 @@ if ($commissioned || getenv('PERMIT_RECORDING_PROFILE') === 'instant') {
             }
             $rules = config('permit-rule-preview');
             $rules['default']['authority'] = $policy['authority'];
-            $revision = $app->make(\App\Domain\BusinessPermits\CommissioningRulePublication::class)
+            $revision = $app->make(CommissioningRulePublication::class)
                 ->publish('browser-test', json_encode($rules, JSON_THROW_ON_ERROR), 1);
-            $repository = $app->make(\App\Domain\BusinessPermits\WorkflowDefinitionRepository::class);
+            $repository = $app->make(WorkflowDefinitionRepository::class);
             $officeDefinition = $repository->storeDraft('browser-test', file_get_contents(app_path('Domain/BusinessPermits/Definitions/office-permit.v1.yaml')), 1);
             $repository->publish($officeDefinition, 1);
         }
@@ -97,15 +101,17 @@ if ($commissioned || getenv('PERMIT_RECORDING_PROFILE') === 'instant') {
                 ->join('business_permit_applications as applications', 'applications.id', '=', 'pins.application_id')
                 ->leftJoin('permit_office_routings as routing', 'routing.application_id', '=', 'applications.id')
                 ->leftJoin('permit_office_work as work', 'work.routing_id', '=', 'routing.id')
+                ->leftJoin('permit_office_assignment_events as assignment', fn ($join) => $join->on('assignment.work_id', '=', 'work.id')
+                    ->whereRaw('assignment.id = (select max(history.id) from permit_office_assignment_events as history where history.work_id = work.id)'))
                 ->leftJoin('business_permit_assessments as assessment', 'assessment.application_id', '=', 'applications.id')
                 ->leftJoin('business_permit_payment_requests as payments', 'payments.assessment_id', '=', 'assessment.id')
-                ->orderBy('applications.id')->get(['applications.fee_sku', 'pins.revision_id', 'work.office_name', 'work.ordered_at', 'payments.status as payment_status']), JSON_THROW_ON_ERROR);
+                ->orderBy('applications.id')->get(['applications.fee_sku', 'pins.revision_id', 'work.office_name', 'work.ordered_at', 'assignment.kind as assignment', 'assignment.assignee_id', 'assignment.reason', 'payments.status as payment_status']), JSON_THROW_ON_ERROR);
 
             return true;
         }
     }
     if ($path === '/__instant_tick' && $_SERVER['REQUEST_METHOD'] === 'POST') {
-        \Illuminate\Support\Facades\Artisan::call('permits:reconcile-instant');
+        Artisan::call('permits:reconcile-instant');
         header('Content-Type: application/json');
         echo json_encode([
             'payments' => $db::table('business_permit_payment_requests')->count(),

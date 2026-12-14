@@ -5,6 +5,7 @@ namespace App\Http\Controllers;
 use App\Domain\BusinessPermits\ApplicationStatus;
 use App\Domain\BusinessPermits\ApplicationWorkflow;
 use App\Domain\BusinessPermits\BusinessPermitApplication;
+use App\Domain\BusinessPermits\OfficeTaskAssignments;
 use App\Domain\BusinessPermits\PermitRulePin;
 use App\Http\Requests\SaveBusinessPermitApplicationRequest;
 use Illuminate\Http\RedirectResponse;
@@ -61,7 +62,13 @@ class BusinessPermitApplicationController extends Controller
 
         $receiptAvailable = DB::table('permit_instant_checkouts')->where('application_id', $businessPermit->id)->whereNotNull('receipt_pdf')->whereNotNull('fulfilled_at')->exists();
 
-        return view('business-permits.form', ['application' => $businessPermit, 'product' => null, 'correction' => $correction, 'paymentId' => $paymentId, 'permit' => $permit, 'receiptAvailable' => $receiptAvailable, 'asksAboutAlterations' => $businessPermit->status === ApplicationStatus::Draft && app(PermitRulePin::class)->asksAboutAlterations($businessPermit->fee_sku)]);
+        $officeTask = DB::table('permit_office_work as work')
+            ->join('permit_office_routings as routing', 'routing.id', '=', 'work.routing_id')
+            ->where('routing.application_id', $businessPermit->id)->whereNull('work.ordered_at')
+            ->select('work.id', 'work.office_name')->first();
+        $officeAssignment = $officeTask ? app(OfficeTaskAssignments::class)->current($officeTask->id) : null;
+
+        return view('business-permits.form', ['application' => $businessPermit, 'product' => null, 'correction' => $correction, 'paymentId' => $paymentId, 'permit' => $permit, 'receiptAvailable' => $receiptAvailable, 'officeTask' => $officeTask, 'officeAssignment' => $officeAssignment, 'asksAboutAlterations' => $businessPermit->status === ApplicationStatus::Draft && app(PermitRulePin::class)->asksAboutAlterations($businessPermit->fee_sku)]);
     }
 
     public function update(SaveBusinessPermitApplicationRequest $request, BusinessPermitApplication $businessPermit, ApplicationWorkflow $workflow): RedirectResponse
