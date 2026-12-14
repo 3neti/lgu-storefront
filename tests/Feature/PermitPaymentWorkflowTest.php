@@ -3,27 +3,38 @@
 use App\Domain\BusinessPermits\AssessmentWorkflow;
 use App\Domain\BusinessPermits\BusinessPermitApplication;
 use App\Domain\BusinessPermits\PaymentWorkflow;
+use App\Domain\BusinessPermits\TreasuryWorkflow;
 use Illuminate\Http\Client\Request;
 use Illuminate\Support\Facades\Crypt;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
+use Illuminate\Validation\ValidationException;
 use Tests\TestCase;
 use Webkul\Customer\Models\Customer;
+use Webkul\Product\Models\Product;
 use Webkul\User\Models\Admin;
 use Webkul\User\Models\Role;
 
 uses(TestCase::class);
 
-function approvedPermitPayment(): array
+function approvedPermitPayment(array $lines = ['Schedule' => 30030], ?string $sku = null): array
 {
     $customer = Customer::factory()->create();
     $preparer = Admin::factory()->create();
     $verifier = Admin::factory()->create();
     $approver = Admin::factory()->create();
-    $application = BusinessPermitApplication::factory()->create(['customer_id' => $customer->id, 'status' => 'reviewed']);
+    $application = BusinessPermitApplication::factory()->create([
+        'customer_id' => $customer->id, 'status' => 'reviewed', 'fee_sku' => $sku ?? 'MAYOR-EXAMPLE',
+    ]);
     $workflow = app(AssessmentWorkflow::class);
     $assessmentId = $workflow->start($application->id, $preparer->id, $preparer->name);
-    $workflow->addLine($assessmentId, ['description' => 'Fee', 'amount' => '300.30', 'source_reference' => 'Schedule'], $preparer->id, $preparer->name);
+    foreach ($lines as $source => $minor) {
+        $workflow->addLine($assessmentId, [
+            'description' => $source,
+            'amount' => sprintf('%d.%02d', intdiv($minor, 100), $minor % 100),
+            'source_reference' => $source,
+        ], $preparer->id, $preparer->name);
+    }
     $workflow->submit($assessmentId, $preparer->id, $preparer->name);
     $workflow->verify($assessmentId, $verifier->id, $verifier->name);
     $workflow->approve($assessmentId, $approver->id, $approver->name);
@@ -186,3 +197,81 @@ test('authorized staff can reconcile a paid request exactly once without custome
     expect(DB::table('business_permit_payment_events')->where('payment_id', $id)->where('action', 'provider_confirmed')->where('actor_type', 'admin')->where('actor_id', $staff->id)->count())->toBe(1);
     Http::assertSentCount(2);
 });
+
+test('the seven-line BPLS assessment survives catalogue repricing through QR Ph and Treasury', function (bool $matches) {
+    $fixture = require __DIR__.'/../Fixtures/bpls-assessment.php';
+    $product = Product::factory()->virtual()->create();
+    $priceAttribute = DB::table('attributes')->where('code', 'price')->sole();
+    $price = DB::table('product_attribute_values')->where('product_id', $product->id)->where('attribute_id', $priceAttribute->id);
+    DB::table('product_attribute_values')->insert([
+        'product_id' => $product->id, 'attribute_id' => $priceAttribute->id, 'float_value' => '1000.00',
+    ]);
+    [$customer, $staff, $application, $assessmentId] = approvedPermitPayment($fixture['lines'], $product->sku);
+    expect($application->fresh()->fee_sku)->toBe($product->sku);
+    $assessment = DB::table('business_permit_assessments')->find($assessmentId);
+    $lines = DB::table('business_permit_assessment_lines')->where('assessment_id', $assessmentId)->orderBy('id');
+    expect($lines->pluck('amount', 'source_reference')->map(fn ($amount) => (int) str_replace('.', '', $amount))->all())
+        ->toBe($fixture['lines'])
+        ->and($assessment->submitted_total)->toBe('3975.00')
+        ->and($assessment->approved_hash)->toHaveLength(64)
+        ->toBe($assessment->snapshot_hash)->toBe($assessment->verified_hash);
+    app(AssessmentWorkflow::class)->assertApprovedSnapshot($assessment);
+
+    expect($price->update(['float_value' => '9999.00']))->toBe(1);
+    $workflow = app(PaymentWorkflow::class);
+    $id = $workflow->prepare($assessmentId, $staff->id);
+    expect($workflow->prepare($assessmentId, $staff->id))->toBe($id);
+    expect(DB::table('business_permit_payment_requests')->where('assessment_id', $assessmentId)->count())->toBe(1);
+    $payment = DB::table('business_permit_payment_requests')->find($id);
+    expect($payment->amount_minor)->toBe($fixture['total_minor'])->and($payment->assessment_hash)->toBe($assessment->approved_hash);
+
+    Http::preventStrayRequests();
+    config()->set('services.x_change_qr', ['enabled' => true, 'base_url' => 'https://xchange.example.test', 'client_id' => 'test-client', 'client_secret' => 'test-secret', 'settlement_rail' => 'INSTAPAY']);
+    Http::fake(function (Request $request) use ($payment, $fixture, $matches) {
+        $reference = ['external_reference' => $payment->external_reference];
+        $total = $fixture['total_minor'];
+
+        return match (true) {
+            str_ends_with($request->url(), '/oauth/token') => Http::response(['access_token' => 'test-token']),
+            str_ends_with($request->url(), '/payment-attempts') => Http::response(['data' => $reference + [
+                'attempt' => [
+                    'reference' => 'BPLS-SPECIMEN-ATTEMPT', 'status' => 'awaiting_payment',
+                    'amount_minor' => $total, 'currency' => 'PHP', 'expires_at' => now()->addMinutes(10)->toIso8601String(),
+                    'qr_code' => ['mime_type' => 'image/png', 'base64_payload' => base64_encode("\x89PNG\r\n\x1a\nfixture")],
+                ],
+            ]], 201),
+            $request->method() === 'POST' && str_ends_with($request->url(), '/pay-codes') => Http::response(['data' => $reference + ['code' => 'PAYCODE1']], 201),
+            $request->method() === 'GET' => Http::response(['data' => $reference + [
+                'currency' => 'PHP', 'status' => ['is_terminal' => true],
+                'collection' => [
+                    'target_amount_minor' => $total, 'collected_total_minor' => $matches ? $total : $total - 1,
+                    'is_fully_collected' => $matches,
+                ],
+            ]]),
+            default => throw new LogicException('Unexpected simulated x-change request.'),
+        };
+    });
+    $workflow->initiate($id, $customer->id);
+    Http::assertSent(fn (Request $request) => str_ends_with($request->url(), '/pay-codes')
+        && $request['target_amount'] === '3975.00' && $request->hasHeader('Idempotency-Key', $payment->issue_key));
+    Http::assertSent(fn (Request $request) => str_ends_with($request->url(), '/payment-attempts')
+        && $request->hasHeader('Idempotency-Key', $payment->attempt_key));
+    $workflow->check($id, $customer->id);
+
+    $treasury = app(TreasuryWorkflow::class);
+    $collections = DB::table('business_permit_collections')->where('payment_id', $id);
+    if (! $matches) {
+        expect(DB::table('business_permit_payment_requests')->find($id)->status)->toBe('review_required');
+        expect(fn () => $treasury->recordCollection($id, $staff->id, $staff->name))->toThrow(ValidationException::class);
+        expect($collections->count())->toBe(0);
+
+        return;
+    }
+
+    $workflow->check($id, $customer->id);
+    $collectionId = $treasury->recordCollection($id, $staff->id, $staff->name);
+    expect($treasury->recordCollection($id, $staff->id, $staff->name))->toBe($collectionId);
+    $collection = $collections->sole();
+    expect($collection->amount_minor)->toBe($fixture['total_minor'])
+        ->and($collection->assessment_hash)->toBe($assessment->approved_hash);
+})->with(['matching settlement' => [true], 'one-centavo short settlement' => [false]]);
