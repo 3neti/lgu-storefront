@@ -65,6 +65,7 @@ class AppServiceProvider extends ServiceProvider
                 'admin.permit-commissioning.rule-preview',
                 'admin.permit-commissioning.fees.edit',
                 'admin.permit-commissioning.fees.review',
+                'admin.permit-commissioning.fees.calculate',
                 'admin.permit-commissioning.rules.review',
                 'admin.permit-commissioning.rules.publish',
                 'admin.permit-commissioning.pilot.activate',

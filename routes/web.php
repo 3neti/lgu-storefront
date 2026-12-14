@@ -55,6 +55,7 @@ Route::prefix(config('app.admin_url'))->middleware(['admin', NoCacheMiddleware::
     Route::get('/permit-workflow/definitions/{definition}', [WorkflowDefinitionController::class, 'show'])->whereNumber('definition')->name('admin.permit-commissioning.definitions.show');
     Route::post('/permit-workflow/definitions/{definition}/publish', [WorkflowDefinitionController::class, 'publish'])->whereNumber('definition')->name('admin.permit-commissioning.definitions.publish');
     Route::get('/permit-workflow/fees', [PermitCommissioningController::class, 'editFees'])->name('admin.permit-commissioning.fees.edit');
+    Route::post('/permit-workflow/fees/calculate', [PermitCommissioningController::class, 'calculateFees'])->name('admin.permit-commissioning.fees.calculate');
     Route::post('/permit-workflow/fees/review', [PermitCommissioningController::class, 'reviewFees'])->name('admin.permit-commissioning.fees.review');
     Route::get('/permit-workflow/rule-preview', [PermitCommissioningController::class, 'previewRules'])->name('admin.permit-commissioning.rule-preview');
     Route::post('/permit-workflow/rules/review', [PermitCommissioningController::class, 'reviewRules'])->name('admin.permit-commissioning.rules.review');

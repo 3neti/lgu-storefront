@@ -6,6 +6,7 @@ use App\Domain\BusinessPermits\CommissioningFeeForm;
 use App\Domain\BusinessPermits\CommissioningRulePreview;
 use App\Domain\BusinessPermits\CommissioningRulePublication;
 use App\Domain\BusinessPermits\PermitCommissioning;
+use App\Domain\BusinessPermits\PermitPricingCalculator;
 use App\Domain\BusinessPermits\PilotActivation;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -78,7 +79,79 @@ class PermitCommissioningController
         $skus = $commissioning->skus();
         $defaults = $request->boolean('resume') ? $request->session()->get('permit-fee-form', []) : [];
 
-        return view('business-permits.fee-rules', compact('municipalities', 'skus', 'defaults'));
+        $draft = config('permit-rule-preview');
+        $draft['default']['authority'] = 'Synthetic calculator example';
+        $draft['categories']['manufacturing']['components'] = [
+            'occupation' => ['office' => 'treasury', 'outcome' => 'per_employee', 'unit_minor' => 2500],
+            'floor-area' => ['office' => 'engineering', 'outcome' => 'area_band', 'bands' => [
+                ['min' => '0.00', 'max' => '100.00', 'minor' => 15000],
+                ['min' => '100.01', 'max' => null, 'minor' => 25000],
+            ]],
+        ];
+
+        $calculatorDraft = json_encode($draft, JSON_PRETTY_PRINT | JSON_THROW_ON_ERROR);
+
+        return view('business-permits.fee-rules', compact('municipalities', 'skus', 'defaults', 'calculatorDraft'));
+    }
+
+    public function calculateFees(Request $request, PermitCommissioning $commissioning, PermitPricingCalculator $calculator): View
+    {
+        $skus = $commissioning->skus();
+        $input = $request->validate([
+            'sku' => ['required', Rule::in($skus)],
+            'calculator_rules' => 'required|string|json|max:64000',
+            'employees' => 'nullable|integer|min:0|max:1000000',
+            'floor_area' => 'nullable|string|max:12|regex:/\A[0-9]{1,9}(?:\.[0-9]{1,2})?\z/',
+            'altered' => 'nullable|in:yes,no',
+        ]);
+        $draft = json_decode($input['calculator_rules'], true);
+        $rules = [
+            'draft' => 'required|array:default,categories,skus',
+            'draft.default' => 'present|array:authority,fees,exceptions,components',
+            'draft.categories' => 'present|array|max:100',
+            'draft.skus' => 'present|array|max:1000',
+            'draft.skus.*.category' => 'required|string|max:64',
+        ];
+        foreach (['draft.default', 'draft.categories.*', 'draft.skus.*'] as $layer) {
+            $rules += [
+                $layer => $layer === 'draft.skus.*'
+                    ? 'array:category,authority,fees,exceptions,components'
+                    : 'array:authority,fees,exceptions,components',
+                "$layer.authority" => 'sometimes|required|string|max:120',
+                "$layer.fees" => 'sometimes|array|max:25',
+                "$layer.fees.*" => 'required|array:outcome,minor',
+                "$layer.fees.*.outcome" => 'required|in:fixed,no_charge,manual',
+                "$layer.exceptions" => 'sometimes|array|max:25',
+                "$layer.exceptions.*" => 'required|array:when,office,action',
+                "$layer.exceptions.*.office" => 'required|string|max:64',
+                "$layer.exceptions.*.when" => 'required|in:premises_altered',
+                "$layer.exceptions.*.action" => 'required|in:Site visit,Request documents,Manual determination',
+                "$layer.components" => 'sometimes|array|max:25',
+                "$layer.components.*" => 'required|array:label,office,outcome,minor,unit_minor,bands',
+                "$layer.components.*.label" => 'sometimes|required|string|max:120',
+                "$layer.components.*.office" => 'required|string|max:64',
+                "$layer.components.*.outcome" => 'required|in:fixed,no_charge,manual,per_employee,area_band',
+                "$layer.components.*.bands" => 'sometimes|array|max:50',
+                "$layer.components.*.bands.*" => 'required|array:min,max,minor',
+            ];
+        }
+        validator(['draft' => $draft], $rules)->validate();
+
+        $employees = isset($input['employees']) ? (int) $input['employees'] : null;
+        $area = $input['floor_area'] ?? null;
+        $altered = isset($input['altered']) ? $input['altered'] === 'yes' : null;
+        $coverage = [];
+        foreach ($skus as $sku) {
+            $coverage[$sku] = $calculator->calculate($draft, $sku, $employees, $area, $altered);
+        }
+        $result = $coverage[$input['sku']];
+
+        return $this->editFees($request, $commissioning)->with([
+            'calculatorDraft' => $input['calculator_rules'],
+            'calculatorInput' => $input,
+            'calculatorResult' => $result,
+            'calculatorCoverage' => $coverage,
+        ]);
     }
 
     public function reviewFees(Request $request, CommissioningFeeForm $form, CommissioningRulePublication $publication): View

@@ -20,6 +20,15 @@ class CommissioningRulePublication
             throw ValidationException::withMessages(['rules' => 'Enter a valid JSON rule document.']);
         }
 
+        // The production assessment still consumes the legacy office-keyed fee shape.
+        if (is_array($rules)) {
+            foreach ([$rules['default'] ?? null, ...(array) ($rules['categories'] ?? []), ...(array) ($rules['skus'] ?? [])] as $entry) {
+                if (is_array($entry) && array_key_exists('components', $entry)) {
+                    throw ValidationException::withMessages(['rules' => 'Calculator fee components are available for preview only.']);
+                }
+            }
+        }
+
         $layer = 'array:authority,fees,exceptions';
         $constraints = [
             'document' => 'required|array:default,categories,skus',

@@ -17,6 +17,7 @@
                 @foreach ($errors->all() as $error)<li>{{ $error }}</li>@endforeach
             </ul>
         @endif
+        @include('business-permits.fee-calculator')
         <form method="POST" action="{{ route('admin.permit-commissioning.fees.review') }}" class="permit-admin__stack">
             @csrf
             <section class="permit-admin__card permit-admin__stack">

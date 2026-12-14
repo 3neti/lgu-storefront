@@ -6,7 +6,7 @@ use Illuminate\Validation\ValidationException;
 
 class CommissioningRulePreview
 {
-    public function resolve(array $draft, string $sku, ?bool $altered): array
+    public function resolve(array $draft, string $sku, ?bool $altered, bool $allowEmptyFees = false): array
     {
         if (! isset($draft['skus'][$sku])) {
             throw ValidationException::withMessages(['sku' => 'Choose a SKU in the commissioning draft.']);
@@ -42,7 +42,7 @@ class CommissioningRulePreview
         if (blank($authority)) {
             $errors[] = 'Provide a municipal authority reference.';
         }
-        if ($fees === []) {
+        if ($fees === [] && ! $allowEmptyFees) {
             $errors[] = 'Set at least one explicit fee outcome.';
         }
         foreach ($fees as $office => $fee) {

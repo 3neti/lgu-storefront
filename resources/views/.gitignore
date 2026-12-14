@@ -28,6 +28,10 @@ business-permits/assessments/*
 !business-permits/admin-nav.blade.php
 !business-permits/workflow-definitions.blade.php
 !business-permits/fee-rules.blade.php
+!business-permits/fee-calculator.blade.php
+!components/
+components/*
+!components/permit-fee-breakdown.blade.php
 !business-permits/workflow-definition-create.blade.php
 !business-permits/workflow-definition-show.blade.php
 
