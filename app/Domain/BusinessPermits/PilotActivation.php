@@ -2,6 +2,7 @@
 
 namespace App\Domain\BusinessPermits;
 
+use DateTimeInterface;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 use RuntimeException;
@@ -10,7 +11,13 @@ class PilotActivation
 {
     public function current(): ?object
     {
-        return DB::table('permit_pilot_activations')->latest('id')->first();
+        $latest = DB::table('permit_pilot_activations')->latest('id')->first();
+
+        if (! $latest || $latest->deactivated_at || ($latest->expires_at && now()->gte($latest->expires_at))) {
+            return null;
+        }
+
+        return $latest;
     }
 
     public function policy(int $activationId, string $sku): array
@@ -98,9 +105,9 @@ class PilotActivation
         return compact('revision', 'results', 'policies', 'needsOffice') + ['errors' => array_values(array_unique($errors))];
     }
 
-    public function activate(int $revisionId, ?int $definitionId, string $authority, int $actor): int
+    public function activate(int $revisionId, ?int $definitionId, string $authority, int $actor, ?DateTimeInterface $expires = null): int
     {
-        return DB::transaction(function () use ($revisionId, $definitionId, $authority, $actor) {
+        return DB::transaction(function () use ($revisionId, $definitionId, $authority, $actor, $expires) {
             $review = $this->review($revisionId, $definitionId);
             if ($review['errors']) {
                 throw ValidationException::withMessages(['pilot' => $review['errors']]);
@@ -111,9 +118,15 @@ class PilotActivation
             return DB::table('permit_pilot_activations')->insertGetId([
                 'revision_id' => $revisionId, 'office_definition_id' => $review['needsOffice'] ? $definitionId : null,
                 'instant_policies' => $policies, 'policy_hash' => hash('sha256', $policies),
-                'authority_reference' => $authority, 'activated_by' => $actor, 'activated_at' => now(),
+                'authority_reference' => $authority, 'activated_by' => $actor, 'activated_at' => now(), 'expires_at' => $expires,
             ]);
         });
+    }
+
+    public function deactivate(int $activationId, int $actor): void
+    {
+        DB::table('permit_pilot_activations')->where('id', $activationId)->whereNull('deactivated_at')
+            ->update(['deactivated_at' => now(), 'deactivated_by' => $actor]);
     }
 
     private function definition(?int $id, string $municipality, string $workflow): ?object

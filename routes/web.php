@@ -47,6 +47,7 @@ Route::prefix(config('app.admin_url'))->middleware(['admin', NoCacheMiddleware::
     Route::post('/permit-workflow/starters/preview', [PermitStarterImportController::class, 'preview'])->name('admin.permit-starters.preview');
     Route::post('/permit-workflow/starters/import', [PermitStarterImportController::class, 'import'])->name('admin.permit-starters.import');
     Route::get('/permit-workflow', [PermitCommissioningController::class, 'show'])->name('admin.permit-commissioning.show');
+    Route::post('/permit-workflow/pilot/{activation}/deactivate', [PermitCommissioningController::class, 'deactivatePilot'])->whereNumber('activation')->name('admin.permit-commissioning.pilot.deactivate');
     Route::post('/permit-workflow/pilot/activate', [PermitCommissioningController::class, 'activatePilot'])->name('admin.permit-commissioning.pilot.activate');
     Route::get('/permit-workflow/definitions', [WorkflowDefinitionController::class, 'index'])->name('admin.permit-commissioning.definitions.index');
     Route::get('/permit-workflow/definitions/create', [WorkflowDefinitionController::class, 'create'])->name('admin.permit-commissioning.definitions.create');

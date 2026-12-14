@@ -64,6 +64,14 @@ class PermitCommissioningController
         return redirect()->route('admin.permit-commissioning.show')->with('status', "Pilot activation #{$id} is active for new submissions.");
     }
 
+    public function deactivatePilot(int $activation, PilotActivation $pilot): RedirectResponse
+    {
+        abort_unless((int) $pilot->current()?->id === $activation, 404);
+        $pilot->deactivate($activation, auth()->guard('admin')->id());
+
+        return redirect()->route('admin.permit-commissioning.show')->with('status', 'Pilot deactivated for new submissions.');
+    }
+
     public function editFees(Request $request, PermitCommissioning $commissioning): View
     {
         $municipalities = DB::table('permit_offices')->where('active', true)->distinct()->orderBy('municipality_key')->pluck('municipality_key');

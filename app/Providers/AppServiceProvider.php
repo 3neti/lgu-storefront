@@ -68,6 +68,7 @@ class AppServiceProvider extends ServiceProvider
                 'admin.permit-commissioning.rules.review',
                 'admin.permit-commissioning.rules.publish',
                 'admin.permit-commissioning.pilot.activate',
+                'admin.permit-commissioning.pilot.deactivate',
                 'admin.permit-commissioning.definitions.index',
                 'admin.permit-commissioning.definitions.create',
                 'admin.permit-commissioning.definitions.store',

@@ -27,6 +27,10 @@
                     </div>
                     @if ($activePilot)
                         <p class="permit-admin__notice permit-admin__notice--success">Active rule revision #{{ $activePilot->revision_id }} · Activation #{{ $activePilot->id }} · {{ $activePilot->authority_reference }}</p>
+                        <form method="POST" action="{{ route('admin.permit-commissioning.pilot.deactivate', $activePilot->id) }}">
+                            @csrf
+                            <button class="secondary-button">Deactivate pilot for new submissions</button>
+                        </form>
                     @else
                         <p class="permit-admin__muted">Select a published rule revision and check readiness before opening checkout for new submissions.</p>
                     @endif
