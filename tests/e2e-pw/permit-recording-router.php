@@ -76,7 +76,7 @@ if (in_array($profile, ['instant', 'commissioned', 'development'], true)) {
     }
     $policy = [
         'definition_id' => $definitionId,
-        'amount' => $development ? '5.00' : '12.34',
+        'amount' => $development || $commissioned ? '5.00' : '12.34',
         'authority' => $development ? 'DEV-ONLY-LOCAL-MICRO-001' : 'TEST ONLY',
         'municipality' => 'Test Municipality', 'signatory_name' => 'Test Mayor', 'signatory_title' => 'Mayor',
         'heading' => 'TEST Permit', 'statement' => 'Simulated browser acceptance fixture', 'receipt_heading' => 'TEST Receipt',
@@ -85,7 +85,6 @@ if (in_array($profile, ['instant', 'commissioned', 'development'], true)) {
     config(['permit-workflow.instant' => ['MAYOR-MANUFACTURER-1' => $policy]]);
     if ($commissioned) {
         $revision = $db::table('permit_rule_revisions')->where('municipality_key', 'browser-test')->value('id');
-        $officeDefinition = $db::table('permit_workflow_definitions')->where('workflow', 'office_permit')->value('id');
         if (! $revision) {
             foreach (['treasury', 'engineering'] as $code) {
                 $officeId = $db::table('permit_offices')->insertGetId(['municipality_key' => 'browser-test', 'code' => $code, 'name' => ucfirst($code)]);
@@ -95,25 +94,23 @@ if (in_array($profile, ['instant', 'commissioned', 'development'], true)) {
             }
             $rules = config('permit-rule-preview');
             $rules['default']['authority'] = $policy['authority'];
-            $rules['skus']['MAYOR-MANUFACTURER-2']['fees']['treasury'] = ['outcome' => 'fixed', 'minor' => 2345];
+            $rules['default']['fees']['treasury']['minor'] = 500;
+            $rules['skus']['MAYOR-MANUFACTURER-2']['fees']['treasury'] = ['outcome' => 'fixed', 'minor' => 750];
             $revision = $app->make(CommissioningRulePublication::class)
                 ->publish('browser-test', json_encode($rules, JSON_THROW_ON_ERROR), 1);
-            $repository = $app->make(WorkflowDefinitionRepository::class);
-            $officeDefinition = $repository->storeDraft('browser-test', file_get_contents(app_path('Domain/BusinessPermits/Definitions/office-permit.v1.yaml')), 1);
-            $repository->publish($officeDefinition, 1);
         }
         config(['permit-workflow.rule_revision_id' => null, 'permit-workflow.rule_office_definition_id' => null]);
-        config(['permit-workflow.instant.MAYOR-MANUFACTURER-2' => array_replace($policy, ['amount' => '23.45'])]);
+        config(['permit-workflow.instant.MAYOR-MANUFACTURER-2' => array_replace($policy, ['amount' => '7.50'])]);
         if ($path === '/__commissioned_fixture' && $_SERVER['REQUEST_METHOD'] === 'GET') {
             $replacement = $db::table('permit_rule_revisions')->where('municipality_key', 'browser-test')->where('id', '<>', $revision)->value('id');
             if (! $replacement) {
                 $rules = json_decode($db::table('permit_rule_revisions')->find($revision)->rules, true, flags: JSON_THROW_ON_ERROR);
-                $rules['skus']['MAYOR-MANUFACTURER-1']['fees']['treasury'] = ['outcome' => 'fixed', 'minor' => 1234];
+                $rules['skus']['MAYOR-MANUFACTURER-1']['fees']['treasury'] = ['outcome' => 'fixed', 'minor' => 500];
                 $replacement = $app->make(CommissioningRulePublication::class)
                     ->publish('browser-test', json_encode($rules, JSON_THROW_ON_ERROR), 1);
             }
             header('Content-Type: application/json');
-            echo json_encode(compact('revision', 'replacement', 'officeDefinition'), JSON_THROW_ON_ERROR);
+            echo json_encode(compact('revision', 'replacement'), JSON_THROW_ON_ERROR);
 
             return true;
         }
@@ -121,6 +118,8 @@ if (in_array($profile, ['instant', 'commissioned', 'development'], true)) {
             header('Content-Type: application/json');
             echo json_encode($db::table('permit_application_rule_pins as pins')
                 ->join('business_permit_applications as applications', 'applications.id', '=', 'pins.application_id')
+                ->join('permit_workflow_runs as runs', 'runs.application_id', '=', 'applications.id')
+                ->join('permit_workflow_definitions as definition', 'definition.id', '=', 'runs.definition_id')
                 ->leftJoin('permit_office_routings as routing', 'routing.application_id', '=', 'applications.id')
                 ->leftJoin('permit_office_work as work', 'work.routing_id', '=', 'routing.id')
                 ->leftJoin('permit_office_assignment_events as assignment', fn ($join) => $join->on('assignment.work_id', '=', 'work.id')
@@ -129,7 +128,15 @@ if (in_array($profile, ['instant', 'commissioned', 'development'], true)) {
                     ->whereRaw('correction.id = (select max(history.id) from permit_classification_corrections as history where history.application_id = applications.id)'))
                 ->leftJoin('business_permit_assessments as assessment', 'assessment.application_id', '=', 'applications.id')
                 ->leftJoin('business_permit_payment_requests as payments', 'payments.assessment_id', '=', 'assessment.id')
-                ->orderBy('applications.id')->get(['applications.fee_sku', 'pins.revision_id', 'pins.pilot_activation_id', 'pins.premises_altered', 'correction.corrected_sku', 'correction.reason as correction_reason', 'assessment.submitted_total', 'assessment.status as assessment_status', 'work.office_name', 'work.ordered_at', 'assignment.kind as assignment', 'assignment.assignee_id', 'assignment.reason', 'payments.status as payment_status']), JSON_THROW_ON_ERROR);
+                ->orderBy('applications.id')->get([
+                    'applications.fee_sku', 'pins.revision_id', 'pins.pilot_activation_id', 'pins.premises_altered',
+                    'correction.corrected_sku', 'correction.reason as correction_reason',
+                    'assessment.submitted_total', 'assessment.status as assessment_status',
+                    'work.office_name', 'work.ordered_at', 'work.certified_at', 'assignment.kind as assignment',
+                    'assignment.assignee_id', 'assignment.reason', 'payments.status as payment_status',
+                    'payments.provider_collected_minor', 'runs.definition_id', 'runs.definition_hash',
+                    'runs.completed_at', 'definition.definition as published_yaml',
+                ]), JSON_THROW_ON_ERROR);
 
             return true;
         }

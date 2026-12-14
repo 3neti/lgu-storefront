@@ -87,6 +87,14 @@ The command creates a fresh database and seeds the one-SKU Micro industry rule. 
 
 Set `PERMIT_RECORDING_DIR` to an output directory to keep the applicant video, the reviewed YAML and screenshot, and both test PDFs. Set `PERMIT_PLAYWRIGHT_MODULE` to the installed Playwright module path if Node cannot resolve it from this checkout.
 
+### ₱5.00 office-coordination rehearsal
+
+```sh
+PERMIT_RECORDING_PROFILE=commissioned tests/e2e-pw/record-permit-scenario.sh
+```
+
+The browser creates, reviews, and publishes an office-coordination YAML version before activating the two-SKU fixture. It verifies that the altered-premises application stays pinned to that exact definition and hash through Engineering review, payment, receipt, certification, and permit release. The revised assessment is ₱5.00, and QR Ph is simulated. Set `PERMIT_RECORDING_DIR` to retain the YAML review, published YAML, applicant walkthrough, and test PDFs.
+
 ## Go-live checklist for the first SKU
 
 Record the approvals and the supervised transaction results in the [Treasury and permitting office sign-off packet](INSTANT-CHECKOUT-PILOT-SIGN-OFF.md).

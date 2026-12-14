@@ -6,7 +6,7 @@ const crypto = require('node:crypto');
 const base = process.env.PERMIT_RECORDING_URL || 'http://127.0.0.1:8765';
 const password = 'RecordingOnly2026!';
 const profile = process.env.PERMIT_RECORDING_PROFILE;
-const recordingDir = profile === 'development' ? process.env.PERMIT_RECORDING_DIR : undefined;
+const recordingDir = ['development', 'commissioned'].includes(profile) ? process.env.PERMIT_RECORDING_DIR : undefined;
 
 async function customer(browser, email, start) {
     const video = start && recordingDir ? { viewport: { width: 1280, height: 800 }, recordVideo: { dir: recordingDir } } : {};
@@ -85,6 +85,42 @@ async function activatePilot(admin, revision, definition, checkBlocked = false) 
     return Number((await activated.innerText()).match(/Activation #(\d+)/)[1]);
 }
 
+async function publishWorkflow(admin, templateName, workflow, templateVersion) {
+    await admin.goto(base + '/admin/permit-workflow/definitions');
+    await admin.getByRole('link', { name: 'Create YAML draft', exact: true }).click();
+    await admin.getByRole('link', { name: templateName, exact: true }).click();
+    await admin.getByLabel('Municipality key').fill('browser-test');
+    const editor = admin.getByLabel('Workflow YAML');
+    const template = await editor.inputValue();
+    const versionLine = new RegExp('^version: ' + templateVersion + '$', 'm');
+    assert.match(template, new RegExp('^workflow: ' + workflow + '$', 'm'));
+    assert.match(template, versionLine);
+    const version = templateVersion + 1;
+    const yaml = template.replace(versionLine, 'version: ' + version).trim();
+    await editor.fill(yaml);
+    await click(admin, /^Save and review draft$/);
+    await admin.getByRole('heading', { name: 'Steps and transitions' }).waitFor();
+    await admin.getByText(/Validation passed/).waitFor();
+    const definition = Number(new URL(admin.url()).pathname.split('/').at(-1));
+    assert.ok(Number.isInteger(definition) && definition > 0);
+    if (recordingDir) await admin.screenshot({ path: recordingDir + '/' + workflow + ' YAML review.png' });
+
+    await click(admin, /^Publish workflow definition$/);
+    await admin.getByRole('status').getByText(/Workflow published/).waitFor();
+    await admin.getByRole('link', { name: 'Open Permit Workflow', exact: true }).click();
+    const published = admin.locator('select[name="default[definition_id]"]').locator('option[value="' + definition + '"]');
+    await published.waitFor({ state: 'attached' });
+    assert.match(await published.textContent(), new RegExp(workflow + ' v' + version));
+    console.log('PASS: Created, reviewed and published ' + workflow + ' v' + version + ' in Admin (definition #' + definition + ').');
+    return { definition, yaml };
+}
+
+function verifyOfficeDefinition(row, office) {
+    assert.equal(Number(row.definition_id), office.definition);
+    assert.equal(row.published_yaml.replaceAll('\r\n', '\n'), office.yaml);
+    assert.equal(row.definition_hash, crypto.createHash('sha256').update(row.published_yaml).digest('hex'));
+}
+
 async function commissioned(browser, owner, outsider, pilot) {
     const state = async () => {
         const response = await owner.context.request.get(base + '/__commissioned_state');
@@ -131,6 +167,8 @@ async function commissioned(browser, owner, outsider, pilot) {
     await click(preparer, /Complete review/);
 
     const [, pending] = await state();
+    verifyOfficeDefinition(pending, pilot.office);
+    assert.equal(pending.completed_at, null);
     assert.equal(pending.fee_sku, 'MAYOR-MANUFACTURER-2');
     assert.equal(pending.revision_id, ordinary.revision_id);
     assert.equal(pending.pilot_activation_id, ordinary.pilot_activation_id);
@@ -184,7 +222,7 @@ async function commissioned(browser, owner, outsider, pilot) {
     await click(preparer, /Submit and lock/);
     await preparer.getByText('Submitted for verification', { exact: false }).first().waitFor();
     const [, submitted] = await state();
-    assert.equal(Number(submitted.submitted_total), 12.34);
+    assert.equal(Number(submitted.submitted_total), 5);
     assert.equal(submitted.assessment_status, 'submitted');
     assert.equal(submitted.payment_status, null);
     assert.equal(await preparer.getByRole('button', { name: /Prepare payment request/ }).count(), 0);
@@ -205,7 +243,7 @@ async function commissioned(browser, owner, outsider, pilot) {
     await page.goto(application);
     await page.getByRole('link', { name: /Review assessment and payment/ }).click();
     await page.getByRole('region', { name: 'Review your approved assessment' }).getByText(revisedClassification, { exact: true }).waitFor();
-    assert.equal(await page.locator('.civic-fee-card__amount').innerText(), '₱12.34');
+    assert.equal(await page.locator('.civic-fee-card__amount').innerText(), '₱5.00');
     await click(page, /Generate QR Ph/);
     await page.getByRole('img', { name: 'QR Ph payment instructions' }).waitFor();
     await click(page, /Check payment status/);
@@ -214,9 +252,11 @@ async function commissioned(browser, owner, outsider, pilot) {
     assert.equal(rows.length, 2);
     assert.ok(rows[1].ordered_at);
     assert.equal(rows[1].assessment_status, 'approved');
-    assert.equal(Number(rows[1].submitted_total), 12.34);
+    assert.equal(Number(rows[1].submitted_total), 5);
     console.log('PASS: Engineering corrected the classification, preserved the declaration, and QR Ph used the approved revised amount.');
     assert.equal(rows[1].payment_status, 'provider_confirmed');
+    assert.equal(Number(rows[1].provider_collected_minor), 500);
+    verifyOfficeDefinition(rows[1], pilot.office);
     const receiptUrl = base + '/business-permits/' + id + '/receipt';
     const permitUrl = base + '/business-permits/' + id + '/document';
     const expectUnavailable = async (customer, url) => {
@@ -236,8 +276,12 @@ async function commissioned(browser, owner, outsider, pilot) {
 
     await page.goto(application);
     await page.getByText('Waiting for post-payment certification from Engineering.', { exact: true }).waitFor();
-    const officeReceipt = await download(page, 'Download official receipt');
+    const officeReceipt = await download(page, 'Download official receipt', 'Office coordination receipt.pdf');
     assert.equal(officeReceipt.href, receiptUrl);
+    const [, receipted] = await state();
+    verifyOfficeDefinition(receipted, pilot.office);
+    assert.equal(receipted.certified_at, null);
+    assert.equal(receipted.completed_at, null);
     assert.equal(await page.getByRole('link', { name: 'Download permit PDF' }).count(), 0);
     await expectUnavailable(owner, permitUrl);
     await expectUnavailable(outsider, receiptUrl);
@@ -276,12 +320,18 @@ async function commissioned(browser, owner, outsider, pilot) {
     await click(preparer, /Record release/);
     await preparer.getByText('Permit release recorded.').waitFor();
     await page.reload();
-    const officePermit = await download(page, 'Download permit PDF');
+    const officePermit = await download(page, 'Download permit PDF', 'Office coordination permit.pdf');
     assert.equal(officePermit.href, permitUrl);
     assert.notEqual(officePermit.hash, officeReceipt.hash);
     await download(page, 'Download official receipt');
     await expectUnavailable(outsider, receiptUrl);
     await expectUnavailable(outsider, permitUrl);
+    const [, released] = await state();
+    verifyOfficeDefinition(released, pilot.office);
+    assert.ok(released.certified_at);
+    assert.ok(released.completed_at);
+    if (recordingDir) await fs.writeFile(recordingDir + '/Office coordination v2.yaml', released.published_yaml);
+    console.log('PASS: The paid and released office run used the Admin-published YAML ID and hash, including at Engineering routing and after receipt recording.');
     console.log('PASS: Applicant downloaded the receipt during certification and the permit after release; another customer was denied both.');
 
     const options = base + '/admin/permit-workflow/offices?municipality=browser-test';
@@ -379,43 +429,19 @@ async function commissioned(browser, owner, outsider, pilot) {
             assert.equal(response.status(), 200);
             const { revision } = await response.json();
 
-            await admin.goto(base + '/admin/permit-workflow');
-            await admin.getByRole('link', { name: 'Manage workflow definitions', exact: true }).click();
-            await admin.getByRole('link', { name: 'Create YAML draft', exact: true }).click();
-            await admin.getByRole('link', { name: 'Self-service with municipal system actor', exact: true }).click();
-            await admin.getByLabel('Municipality key').fill('browser-test');
-            const editor = admin.getByLabel('Workflow YAML');
-            const template = await editor.inputValue();
-            assert.match(template, /^workflow: instant_permit$/m);
-            assert.match(template, /^version: 2$/m);
-            const yaml = template.replace(/^version: 2$/m, 'version: 3').trim();
-            await editor.fill(yaml);
-            await click(admin, /^Save and review draft$/);
-            await admin.getByRole('heading', { name: 'Instant Permit v3' }).waitFor();
-            await admin.getByRole('heading', { name: 'Steps and transitions' }).waitFor();
-            await admin.getByText(/Validation passed/).waitFor();
-            const definition = Number(new URL(admin.url()).pathname.split('/').at(-1));
-            assert.ok(Number.isInteger(definition) && definition > 0);
-            if (recordingDir) {
-                await admin.screenshot({ path: recordingDir + '/Self-service YAML review.png' });
-            }
-            await click(admin, /^Publish workflow definition$/);
-            await admin.getByRole('status').getByText(/Workflow published/).waitFor();
-            await admin.getByRole('link', { name: 'Open Permit Workflow', exact: true }).click();
-            const published = admin.locator('select[name="default[definition_id]"]').locator('option[value="' + definition + '"]');
-            await published.waitFor({ state: 'attached' });
-            assert.match(await published.textContent(), /instant_permit v3/);
+            const { definition, yaml } = await publishWorkflow(admin, 'Self-service with municipal system actor', 'instant_permit', 2);
             const activation = await activatePilot(admin, revision);
             development = { revision, activation, definition, yaml };
-            console.log('PASS: Created, reviewed and published self-service v3 in Admin (definition #' + definition + ').');
         }
         if (profile === 'commissioned') {
             const admin = await staff(browser, 'preparer');
             const response = await admin.context().request.get(base + '/__commissioned_fixture');
             assert.equal(response.status(), 200);
             const fixture = await response.json();
-            await activatePilot(admin, fixture.revision, fixture.officeDefinition, true);
-            pilot = { admin, fixture };
+            const office = await publishWorkflow(admin, 'Office coordination', 'office_permit', 1);
+            fixture.officeDefinition = office.definition;
+            await activatePilot(admin, fixture.revision, office.definition, true);
+            pilot = { admin, fixture, office };
         }
         const owner = await customer(browser, 'instant-owner@recording.test', true);
         const { page, fill, button } = owner;
@@ -427,7 +453,7 @@ async function commissioned(browser, owner, outsider, pilot) {
         await button(/Save draft/).click();
         await button(/Submit for review/).click();
         await page.waitForURL('**/permit-payments/*');
-        const amount = development ? '₱5.00' : '₱12.34';
+        const amount = development || pilot ? '₱5.00' : '₱12.34';
         await page.locator('.civic-fee-card__amount').getByText(amount, { exact: true }).waitFor();
         await page.getByRole('region', { name: 'Review your approved assessment' }).getByText(amount, { exact: true }).waitFor();
         await button(/Generate QR Ph/).click();
