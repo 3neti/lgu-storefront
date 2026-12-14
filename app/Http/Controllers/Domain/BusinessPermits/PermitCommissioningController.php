@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers\Domain\BusinessPermits;
 
+use App\Domain\BusinessPermits\CommissioningRulePreview;
 use App\Domain\BusinessPermits\PermitCommissioning;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -23,6 +24,16 @@ class PermitCommissioningController
         $modes = PermitCommissioning::MODES;
 
         return view('business-permits.commissioning', compact('row', 'published', 'draft', 'readiness', 'skus', 'definitions', 'modes'));
+    }
+
+    public function previewRules(Request $request, CommissioningRulePreview $preview): View
+    {
+        $draft = config('permit-rule-preview');
+        $data = $request->validate(['sku' => ['nullable', Rule::in(array_keys($draft['skus']))], 'altered' => ['nullable', Rule::in(['yes', 'no'])]]);
+        $answer = $data['altered'] ?? null;
+        $result = filled($data['sku'] ?? null) ? $preview->resolve($draft, $data['sku'], filled($answer) ? $answer === 'yes' : null) : null;
+
+        return view('business-permits.rule-preview', ['skus' => array_keys($draft['skus']), 'result' => $result, 'answer' => $answer]);
     }
 
     public function review(Request $request, PermitCommissioning $commissioning): RedirectResponse

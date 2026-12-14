@@ -112,6 +112,10 @@ class PermitCommissioning
                 return 'Configure an authorized fixed-fee checkout policy for this SKU and definition.';
             }
 
+            if (isset($policy['system_actor']) !== ((int) $definition->version >= 2)) {
+                return 'The configured actor requires a matching instant definition version.';
+            }
+
             return $this->instantReadiness($policy);
         }
 
@@ -136,7 +140,7 @@ class PermitCommissioning
         } catch (ValidationException $exception) {
             return $exception->validator->errors()->first();
         }
-        if (DB::table('admins')->where('status', true)->whereIn('id', [$policy['preparer'], $policy['verifier'], $policy['approver']])->count() !== 3) {
+        if (! isset($policy['system_actor']) && DB::table('admins')->where('status', true)->whereIn('id', [$policy['preparer'], $policy['verifier'], $policy['approver']])->count() !== 3) {
             return 'Configure three distinct active automation accounts for the current instant profile.';
         }
         if (! app(XChangePartnerClient::class)->enabled()) {

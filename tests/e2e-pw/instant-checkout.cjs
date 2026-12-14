@@ -61,7 +61,8 @@ async function download(page, name) {
         await button(/Save draft/).click();
         await button(/Submit for review/).click();
         await page.waitForURL('**/permit-payments/*');
-        await page.getByText('₱12.34', { exact: true }).waitFor();
+        await page.locator('.civic-fee-card__amount').getByText('₱12.34', { exact: true }).waitFor();
+        await page.getByRole('region', { name: 'Review your approved assessment' }).getByText('₱12.34', { exact: true }).waitFor();
         await button(/Generate QR Ph/).click();
         await page.getByRole('img', { name: 'QR Ph payment instructions' }).waitFor();
         const tick = async () => {

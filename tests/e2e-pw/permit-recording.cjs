@@ -55,7 +55,7 @@ const password = 'RecordingOnly2026!';
         await adminLogout(); await adminLogin('approver@recording.test'); await page.goto(assessmentUrl); await click('Approve assessment'); await show('Assessment approved by a third account');
         await adminLogout(); await adminLogin('preparer@recording.test'); await page.goto(assessmentUrl); await click('Prepare payment request');
         await adminLogout(); await page.goto(`${base}/customer/login`); await fill('email', 'applicant@recording.test'); await fill('password', password); await click('Sign In');
-        await page.goto(applicationUrl); await link('View payment request'); await click('Generate QR Ph'); await show('SIMULATED payment QR - not payable');
+        await page.goto(applicationUrl); await link('Review assessment and payment'); await click('Generate QR Ph'); await show('SIMULATED payment QR - not payable');
         await click('Check payment status'); await page.getByText('Payment confirmed by the provider', { exact: false }).waitFor(); await show('Simulated provider confirmation');
         await adminLogin('preparer@recording.test'); await page.goto(`${base}/admin/permit-treasury`); await link('View'); await click('Record collection');
         await fill('receipt_number', 'TEST-OR-001'); await fill('receipt_date', new Date().toISOString().slice(0, 10)); await click('Record receipt details'); await show('Test receipt recorded');

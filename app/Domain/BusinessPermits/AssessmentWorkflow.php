@@ -94,7 +94,11 @@ class AssessmentWorkflow
     {
         DB::transaction(function () use ($assessmentId, $actorId, $actorName) {
             $assessment = $this->lockForDecision($assessmentId, 'submitted');
-            $this->requireIndependentActor($assessment, $actorId);
+            if ($actorId === PermitSystemActor::ID) {
+                app(PermitSystemActor::class)->requireFixedAssessment($assessment);
+            } else {
+                $this->requireIndependentActor($assessment, $actorId);
+            }
             $this->checkSnapshot($assessment);
             DB::table('business_permit_assessments')->where('id', $assessmentId)->update([
                 'status' => 'verified', 'verified_by' => $actorId, 'verified_at' => now(), 'verified_hash' => $assessment->snapshot_hash, 'updated_at' => now(),
@@ -108,8 +112,15 @@ class AssessmentWorkflow
     {
         DB::transaction(function () use ($assessmentId, $actorId, $actorName) {
             $assessment = $this->lockForDecision($assessmentId, 'verified');
-            $this->requireIndependentActor($assessment, $actorId);
-            if (! $assessment->verified_by || (int) $assessment->verified_by === $actorId || ! $assessment->verified_hash || ! hash_equals($assessment->snapshot_hash ?? '', $assessment->verified_hash)) {
+            if ($actorId === PermitSystemActor::ID) {
+                app(PermitSystemActor::class)->requireFixedAssessment($assessment);
+            } else {
+                $this->requireIndependentActor($assessment, $actorId);
+            }
+            $expectedVerifier = $actorId === PermitSystemActor::ID
+                ? $assessment->verified_by !== null && (int) $assessment->verified_by === PermitSystemActor::ID
+                : $assessment->verified_by && (int) $assessment->verified_by !== $actorId;
+            if (! $expectedVerifier || ! $assessment->verified_hash || ! hash_equals($assessment->snapshot_hash ?? '', $assessment->verified_hash)) {
                 throw ValidationException::withMessages(['assessment' => 'Approval requires a different approver and a valid verification of this snapshot.']);
             }
             $this->checkSnapshot($assessment);
@@ -123,11 +134,18 @@ class AssessmentWorkflow
 
     public function assertApprovedSnapshot(object $assessment): void
     {
-        if ($assessment->status !== 'approved' || ! $assessment->approved_by || ! $assessment->approved_hash
-            || ! $assessment->verified_by || ! $assessment->verified_hash
+        $system = $assessment->approved_by !== null && (int) $assessment->approved_by === PermitSystemActor::ID;
+        $validActors = $system
+            ? $assessment->verified_by !== null && (int) $assessment->verified_by === PermitSystemActor::ID
+            : $assessment->approved_by && $assessment->verified_by && (int) $assessment->approved_by !== (int) $assessment->verified_by;
+        if ($assessment->status !== 'approved' || ! $validActors || ! $assessment->approved_hash
+            || ! $assessment->verified_hash
             || ! hash_equals($assessment->approved_hash, $assessment->snapshot_hash ?? '')
             || ! hash_equals($assessment->verified_hash, $assessment->snapshot_hash ?? '')) {
             throw ValidationException::withMessages(['payment' => 'Payment requires an approved, verified assessment.']);
+        }
+        if ($system) {
+            app(PermitSystemActor::class)->requireFixedAssessment($assessment);
         }
         $this->checkSnapshot($assessment);
     }

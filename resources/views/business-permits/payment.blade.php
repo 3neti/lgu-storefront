@@ -5,6 +5,15 @@
         <div class="civic-detail"><div class="civic-container civic-application"><a class="civic-detail__back" href="{{ route('business-permits.edit', $payment->application_id) }}">← Back to application</a><span class="civic-label">BUSINESS PERMIT</span><h1>Payment request</h1>
             @if (session('status'))<div class="civic-application__success" role="status">{{ session('status') }}</div>@endif
             @if ($errors->any())<div class="civic-application__error" role="alert">@foreach ($errors->all() as $error)<p>{{ $error }}</p>@endforeach</div>@endif
+            <section class="civic-application__form" aria-labelledby="assessment-summary">
+                <h2 id="assessment-summary">Review your approved assessment</h2>
+                <p>{{ $assessmentDetails['fee_name'] }}</p>
+                <dl>
+                    @foreach ($assessmentDetails['lines'] as $charge)
+                        <div class="civic-fee-card__info"><dt>{{ $charge['description'] }}</dt><dd>₱{{ $charge['amount'] }}</dd></div>
+                    @endforeach
+                </dl>
+            </section>
             <div class="civic-fee-card"><span class="civic-label">APPROVED ASSESSMENT</span><p>Amount</p><strong class="civic-fee-card__amount">₱{{ intdiv($payment->amount_minor, 100) }}.{{ str_pad((string) ($payment->amount_minor % 100), 2, '0', STR_PAD_LEFT) }}</strong>
                 @if ($payment->status === 'ready')<p class="civic-fee-card__note">{{ $enabled ? 'Generate QR Ph payment instructions when ready.' : 'Online payment is not configured yet.' }}</p>@if ($enabled)<form method="POST" action="{{ route('business-permits.payment.initiate', $payment->id) }}">@csrf<button class="civic-button" type="submit">Generate QR Ph →</button></form>@endif
                 @elseif ($payment->status === 'awaiting_payment')<p class="civic-fee-card__note">Awaiting payment. Do not pay more than once. If you already paid, check the status.</p>@if ($qr)<img alt="QR Ph payment instructions" src="data:image/png;base64,{{ $qr }}" style="width:240px;max-width:100%;margin:20px auto"><p>Expires: {{ $payment->qr_expires_at }} UTC</p>@else<p>These instructions have expired. Contact the issuing office before attempting another payment.</p>@endif<form method="POST" action="{{ route('business-permits.payment.check', $payment->id) }}">@csrf<button class="civic-button" type="submit">Check payment status →</button></form>

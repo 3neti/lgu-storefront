@@ -57,7 +57,9 @@ class BusinessPermitApplicationController extends Controller
 
         $permit = DB::table('business_permit_authorizations')->where('application_id', $businessPermit->id)->first();
 
-        return view('business-permits.form', ['application' => $businessPermit, 'product' => null, 'correction' => $correction, 'paymentId' => $paymentId, 'permit' => $permit]);
+        $receiptAvailable = DB::table('permit_instant_checkouts')->where('application_id', $businessPermit->id)->whereNotNull('receipt_pdf')->whereNotNull('fulfilled_at')->exists();
+
+        return view('business-permits.form', ['application' => $businessPermit, 'product' => null, 'correction' => $correction, 'paymentId' => $paymentId, 'permit' => $permit, 'receiptAvailable' => $receiptAvailable]);
     }
 
     public function update(SaveBusinessPermitApplicationRequest $request, BusinessPermitApplication $businessPermit, ApplicationWorkflow $workflow): RedirectResponse

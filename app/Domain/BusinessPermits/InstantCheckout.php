@@ -51,9 +51,10 @@ class InstantCheckout
             'pool' => 'required|alpha_dash:ascii|max:64',
             'permit_prefix' => 'required|regex:/\A[A-Z0-9-]{1,30}\z/',
             'valid_days' => 'required|integer|min:1|max:366',
-            'preparer' => 'required|integer|min:1|different:verifier,approver',
-            'verifier' => 'required|integer|min:1|different:approver',
-            'approver' => 'required|integer|min:1',
+            'system_actor' => 'sometimes|required|in:municipal-permit-system',
+            'preparer' => 'required_without:system_actor|prohibited_if:system_actor,municipal-permit-system|integer|min:1|different:verifier,approver',
+            'verifier' => 'required_without:system_actor|prohibited_if:system_actor,municipal-permit-system|integer|min:1|different:approver',
+            'approver' => 'required_without:system_actor|prohibited_if:system_actor,municipal-permit-system|integer|min:1',
         ])->validate();
     }
 
@@ -69,20 +70,30 @@ class InstantCheckout
             $policy = self::validatePolicy(self::policy($application->fee_sku) ?? []);
             $definition = DB::table('permit_workflow_definitions')->find($policy['definition_id']);
             $this->require($definition && $definition->published_at && $definition->workflow === 'instant_permit', 'An authorized instant definition is required.');
+            $system = isset($policy['system_actor']);
+            $this->require($system === ((int) $definition->version >= 2), 'Select the instant definition that matches the configured actor.');
+            $actors = [];
             foreach (['preparer', 'verifier', 'approver'] as $role) {
-                $this->require(DB::table('admins')->where('id', $policy[$role])->where('status', true)->exists(), 'An automation account is unavailable.');
-                $policy[$role] = (int) $policy[$role];
+                if (! $system) {
+                    $this->require(DB::table('admins')->where('id', $policy[$role])->where('status', true)->exists(), 'An automation account is unavailable.');
+                    $policy[$role] = (int) $policy[$role];
+                }
+                $actors[$role] = $system ? PermitSystemActor::ID : $policy[$role];
             }
+            $name = $system ? PermitSystemActor::NAME : 'Instant checkout automation';
             $this->require($this->availableStock($policy['pool'])->exists(), 'Official receipt stock is unavailable.');
             $this->applications->submit($applicationId, $customerId, $customerName);
-            $this->applications->review($applicationId, ApplicationStatus::UnderReview, $policy['preparer'], 'Instant checkout automation', null);
-            $this->applications->review($applicationId, ApplicationStatus::Reviewed, $policy['preparer'], 'Instant checkout automation', $policy['authority']);
-            $assessment = $this->assessments->start($applicationId, $policy['preparer'], 'Instant checkout automation');
-            $this->assessments->addLine($assessment, ['description' => $application->fee_name, 'amount' => $policy['amount'], 'source_reference' => $policy['authority']], $policy['preparer'], 'Instant checkout automation');
-            $this->assessments->submit($assessment, $policy['preparer'], 'Instant checkout automation');
-            $this->assessments->verify($assessment, $policy['verifier'], 'Instant checkout automation');
-            $this->assessments->approve($assessment, $policy['approver'], 'Instant checkout automation');
-            $payment = $this->payments->prepare($assessment, $policy['preparer']);
+            if ($system) {
+                app(PermitSystemActor::class)->authorize($applicationId, $policy);
+            }
+            $this->applications->review($applicationId, ApplicationStatus::UnderReview, $actors['preparer'], $name, null);
+            $this->applications->review($applicationId, ApplicationStatus::Reviewed, $actors['preparer'], $name, $policy['authority']);
+            $assessment = $this->assessments->start($applicationId, $actors['preparer'], $name);
+            $this->assessments->addLine($assessment, ['description' => $application->fee_name, 'amount' => $policy['amount'], 'source_reference' => $policy['authority']], $actors['preparer'], $name);
+            $this->assessments->submit($assessment, $actors['preparer'], $name);
+            $this->assessments->verify($assessment, $actors['verifier'], $name);
+            $this->assessments->approve($assessment, $actors['approver'], $name);
+            $payment = $this->payments->prepare($assessment, $actors['preparer']);
             $snapshot = json_encode($policy, JSON_THROW_ON_ERROR);
             DB::table('permit_instant_checkouts')->insert([
                 'application_id' => $applicationId, 'payment_id' => $payment, 'policy' => $snapshot, 'policy_hash' => hash('sha256', $snapshot),
@@ -100,9 +111,14 @@ class InstantCheckout
         }
         $this->require(hash_equals($checkout->policy_hash, hash('sha256', $checkout->policy)), 'The checkout policy has changed.');
         $policy = json_decode($checkout->policy, true, flags: JSON_THROW_ON_ERROR);
+        $system = ($policy['system_actor'] ?? null) === PermitSystemActor::KEY;
+        $actor = $system ? PermitSystemActor::ID : (int) $policy['approver'];
+        if ($system) {
+            app(PermitSystemActor::class)->requireAuthorization($applicationId, $checkout->policy_hash);
+        }
         $payment = DB::table('business_permit_payment_requests')->find($checkout->payment_id);
         if ($payment->status === 'awaiting_payment') {
-            $this->payments->reconcileForStaff($payment->id, $policy['approver']);
+            $this->payments->reconcileForStaff($payment->id, $actor);
             $payment = DB::table('business_permit_payment_requests')->find($payment->id);
         }
         $this->require($payment->status !== 'review_required', 'Payment requires review.');
@@ -110,7 +126,7 @@ class InstantCheckout
             return;
         }
 
-        DB::transaction(function () use ($applicationId, $policy, $payment) {
+        DB::transaction(function () use ($applicationId, $policy, $payment, $actor, $system) {
             $application = BusinessPermitApplication::query()->lockForUpdate()->findOrFail($applicationId);
             $checkout = DB::table('permit_instant_checkouts')->where('application_id', $applicationId)->lockForUpdate()->first();
             if ($checkout->fulfilled_at) {
@@ -118,9 +134,10 @@ class InstantCheckout
             }
             $stock = $this->availableStock($policy['pool'])->orderBy('id')->lockForUpdate()->first();
             $this->require($stock !== null, 'Official receipt stock is exhausted.');
-            $actor = $policy['approver'];
-            $this->require(DB::table('admins')->where('id', $actor)->where('status', true)->exists(), 'The automation approver is unavailable.');
-            $name = 'Instant checkout automation';
+            if (! $system) {
+                $this->require(DB::table('admins')->where('id', $actor)->where('status', true)->exists(), 'The automation approver is unavailable.');
+            }
+            $name = $system ? PermitSystemActor::NAME : 'Instant checkout automation';
             $today = now()->toDateString();
             $this->treasury->recordCollection($payment->id, $actor, $name);
             $receiptId = $this->treasury->recordReceipt($payment->id, $stock->number, $today, $actor, $name, $stock->id);

@@ -29,3 +29,5 @@ business-permits/assessments/*
 
 !business-permits/office-maintenance.blade.php
 !business-permits/staff-assignments.blade.php
+
+!business-permits/rule-preview.blade.php

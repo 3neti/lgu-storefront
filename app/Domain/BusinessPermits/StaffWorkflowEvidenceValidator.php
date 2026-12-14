@@ -53,6 +53,9 @@ class StaffWorkflowEvidenceValidator
                     $contract[0] |= 4096;
                 }
             }
+            if ($contract && $definition['workflow'] === 'instant_permit' && $definition['version'] >= 2 && $step['action'] !== 'amend_application') {
+                $contract[1] = 'system';
+            }
             if ($contract === null || $step['assigned_to'] !== $contract[1] || $evidence !== $contract[0]) {
                 throw new RuntimeException('Workflow action is unavailable, incorrectly assigned, or missing required evidence.');
             }

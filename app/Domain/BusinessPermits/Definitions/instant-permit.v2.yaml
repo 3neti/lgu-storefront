@@ -1,0 +1,16 @@
+workflow: instant_permit
+version: 2
+start: review
+steps:
+  review: {action: review_application, assigned_to: system, transitions: {approved: assess, changes_requested: amend}}
+  amend: {action: amend_application, assigned_to: applicant, transitions: {resubmitted: review}}
+  assess: {action: prepare_assessment, assigned_to: system, transitions: {submitted: verify}}
+  verify: {action: verify_assessment, assigned_to: system, transitions: {verified: approve}}
+  approve: {action: approve_assessment, assigned_to: system, transitions: {approved: payment}}
+  payment: {action: collect_payment, assigned_to: system, transitions: {confirmed: collection}}
+  collection: {action: record_collection, assigned_to: system, transitions: {recorded: receipt}}
+  receipt: {action: record_official_receipt, assigned_to: system, transitions: {recorded: authorization}}
+  authorization: {action: authorize_permit, assigned_to: system, transitions: {authorized: issue}}
+  issue: {action: issue_permit, assigned_to: system, transitions: {issued: release}}
+  release: {action: release_permit, assigned_to: system, transitions: {released: done}}
+  done: {action: complete, assigned_to: system, transitions: {}}

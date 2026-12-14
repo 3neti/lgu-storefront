@@ -4,6 +4,7 @@
     <div class="flex max-w-5xl flex-col gap-5 p-6">
         <div>
             <h1 class="text-2xl font-bold">Permit Workflow</h1>
+            <a class="text-blue-700 underline" href="{{ route('admin.permit-commissioning.rule-preview') }}">Preview inherited rules</a>
             @if (bouncer()->hasPermission('permit-maintenance'))
                 <a class="text-blue-700 underline" href="{{ route('admin.permit-maintenance.offices') }}">Offices and staff assignments</a>
             @endif

@@ -13,6 +13,7 @@ use App\Domain\BusinessPermits\PaymentWorkflow;
 use App\Domain\BusinessPermits\PermitDocument;
 use App\Domain\BusinessPermits\PermitIssuanceWorkflow;
 use App\Domain\BusinessPermits\PermitReleaseWorkflow;
+use App\Domain\BusinessPermits\PermitSystemActor;
 use App\Domain\BusinessPermits\PublicPermitVerification;
 use App\Domain\BusinessPermits\TreasuryWorkflow;
 use App\Domain\BusinessPermits\WorkflowDefinitionRepository;
@@ -26,7 +27,7 @@ use Symfony\Component\HttpKernel\Exception\HttpException;
 
 class PermitLifecycleScenario extends Command
 {
-    protected $signature = 'permits:scenario {--office} {--instant}';
+    protected $signature = 'permits:scenario {--office} {--instant} {--self-service}';
 
     protected $description = 'Run a synthetic permit lifecycle through release and roll back all records';
 
@@ -45,10 +46,12 @@ class PermitLifecycleScenario extends Command
             $definitions->load(ApplicationWorkflowDefinition::CURRENT_VERSION);
             $token = Str::uuid()->toString();
             $customerId = DB::table('customers')->insertGetId(['first_name' => 'Scenario', 'last_name' => 'Applicant', 'email' => 'scenario-'.$token.'@example.test', 'status' => 1, 'is_verified' => 1, 'created_at' => now(), 'updated_at' => now()]);
+            $system = (bool) $this->option('self-service');
+            $adminCount = DB::table('admins')->count();
             $roleId = DB::table('roles')->insertGetId(['name' => 'Scenario '.$token, 'permission_type' => 'custom', 'permissions' => '[]', 'created_at' => now(), 'updated_at' => now()]);
             $staffId = DB::table('admins')->insertGetId(['name' => 'Scenario Reviewer', 'email' => 'scenario-staff-'.$token.'@example.test', 'role_id' => $roleId, 'status' => 1, 'created_at' => now(), 'updated_at' => now()]);
-            $verifierId = DB::table('admins')->insertGetId(['name' => 'Scenario Verifier', 'email' => 'scenario-verifier-'.$token.'@example.test', 'role_id' => $roleId, 'status' => 1, 'created_at' => now(), 'updated_at' => now()]);
-            $approverId = DB::table('admins')->insertGetId(['name' => 'Scenario Approver', 'email' => 'scenario-approver-'.$token.'@example.test', 'role_id' => $roleId, 'status' => 1, 'created_at' => now(), 'updated_at' => now()]);
+            $verifierId = $system ? PermitSystemActor::ID : DB::table('admins')->insertGetId(['name' => 'Scenario Verifier', 'email' => 'scenario-verifier-'.$token.'@example.test', 'role_id' => $roleId, 'status' => 1, 'created_at' => now(), 'updated_at' => now()]);
+            $approverId = $system ? PermitSystemActor::ID : DB::table('admins')->insertGetId(['name' => 'Scenario Approver', 'email' => 'scenario-approver-'.$token.'@example.test', 'role_id' => $roleId, 'status' => 1, 'created_at' => now(), 'updated_at' => now()]);
             $applicationId = DB::table('business_permit_applications')->insertGetId([
                 'customer_id' => $customerId, 'fee_sku' => 'SCENARIO', 'fee_name' => 'Synthetic classification', 'business_name' => 'Scenario Business',
                 'owner_name' => 'Scenario Applicant', 'business_address' => 'Synthetic address', 'nature_of_business' => 'Example', 'contact_number' => '0000',
@@ -57,10 +60,25 @@ class PermitLifecycleScenario extends Command
             ]);
             $repository = app(WorkflowDefinitionRepository::class);
             $municipalityKey = 'scenario-'.$token;
-            if ($this->option('instant')) {
-                $definitionId = $repository->storeDraft($municipalityKey, file_get_contents(app_path('Domain/BusinessPermits/Definitions/instant-permit.v1.yaml')), $staffId);
+            if ($this->option('instant') || $system) {
+                $definitionId = $repository->storeDraft($municipalityKey, file_get_contents(app_path('Domain/BusinessPermits/Definitions/'.($system ? 'instant-permit.v2.yaml' : 'instant-permit.v1.yaml'))), $staffId);
                 $repository->publish($definitionId, $staffId);
-                $this->instant($applicationId, $customerId, $definitionId, $staffId, $verifierId, $approverId, $token);
+                if ($system) {
+                    DB::table('admins')->where('id', $staffId)->delete();
+                    DB::table('roles')->where('id', $roleId)->delete();
+                }
+                $actors = $system ? ['system_actor' => PermitSystemActor::KEY] : ['preparer' => $staffId, 'verifier' => $verifierId, 'approver' => $approverId];
+                $this->instant($applicationId, $customerId, $definitionId, $actors, $token);
+                if ($system) {
+                    $grant = DB::table('permit_system_authorizations')->where('application_id', $applicationId)->first();
+                    $assessment = DB::table('business_permit_assessments')->where('application_id', $applicationId)->first();
+                    if (! $grant || $grant->actor !== PermitSystemActor::KEY || (int) $assessment->approved_by !== PermitSystemActor::ID
+                        || DB::table('admins')->count() !== $adminCount
+                        || ! DB::table('business_permit_application_events')->where('application_id', $applicationId)->where('actor_type', 'system')->exists()) {
+                        throw new RuntimeException('Self-service did not preserve system authority without staff accounts.');
+                    }
+                    $this->info('PASS: The authorized system actor assessed, reconciled, and issued without any staff account assigned to the transaction.');
+                }
 
                 return self::SUCCESS;
             }
@@ -261,15 +279,14 @@ class PermitLifecycleScenario extends Command
         }
     }
 
-    private function instant(int $applicationId, int $customerId, int $definitionId, int $staffId, int $verifierId, int $approverId, string $token): void
+    private function instant(int $applicationId, int $customerId, int $definitionId, array $actors, string $token): void
     {
         config(['permit-workflow.instant' => ['SCENARIO' => [
             'definition_id' => $definitionId, 'amount' => '300.30', 'authority' => 'TEST AUTHORITY',
             'municipality' => 'Test Municipality', 'signatory_name' => 'Test Mayor', 'signatory_title' => 'Mayor',
             'heading' => 'TEST Permit', 'statement' => 'Synthetic scenario document', 'receipt_heading' => 'TEST Receipt',
             'pool' => $token, 'permit_prefix' => 'TEST-INSTANT', 'valid_days' => 30,
-            'preparer' => $staffId, 'verifier' => $verifierId, 'approver' => $approverId,
-        ]]]);
+        ] + $actors]]);
         $stock = ['pool' => $token, 'number' => strtoupper('TEST-'.$token)];
         DB::table('permit_receipt_stock')->insert($stock);
         $fake = new class extends XChangePartnerClient
@@ -305,6 +322,20 @@ class PermitLifecycleScenario extends Command
             throw new RuntimeException('An unpaid checkout consumed receipt stock.');
         }
         $fake->paid = true;
+        if (isset($actors['system_actor'])) {
+            $grant = DB::table('permit_system_authorizations')->where('application_id', $applicationId);
+            $hash = $grant->value('policy_hash');
+            $grant->update(['policy_hash' => str_repeat('0', 64)]);
+            try {
+                $checkout->process($applicationId);
+                throw new RuntimeException('A changed system authorization allowed fulfillment.');
+            } catch (ValidationException $exception) {
+                if (! isset($exception->errors()['system_actor'])) {
+                    throw $exception;
+                }
+            }
+            $grant->update(['policy_hash' => $hash]);
+        }
         DB::table('permit_receipt_stock')->where('pool', $token)->delete();
         try {
             $checkout->process($applicationId);
@@ -323,6 +354,12 @@ class PermitLifecycleScenario extends Command
             || DB::table('permit_receipt_stock')->where('pool', $token)->whereNotNull('receipt_id')->count() !== 1) {
             throw new RuntimeException('Instant fulfillment did not release both documents with one stock allocation.');
         }
-        $this->info('PASS: Instant checkout, pending payment, stock exhaustion and recovery, idempotent fulfillment, and both PDFs.');
+        $reference = DB::table('business_permit_issuances as issuances')
+            ->join('business_permit_authorizations as authorizations', 'authorizations.id', '=', 'issuances.authorization_id')
+            ->where('authorizations.application_id', $applicationId)->value('issuances.verification_reference');
+        if (! $reference || ! app(PublicPermitVerification::class)->find($reference)) {
+            throw new RuntimeException('The instant permit did not pass public verification.');
+        }
+        $this->info('PASS: Instant checkout, pending payment, stock exhaustion and recovery, idempotent fulfillment, both PDFs, and public verification.');
     }
 }

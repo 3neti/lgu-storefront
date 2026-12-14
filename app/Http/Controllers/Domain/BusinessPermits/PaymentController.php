@@ -38,6 +38,8 @@ class PaymentController extends Controller
     {
         $record = $workflow->ownedPayment($payment, auth()->guard('customer')->id());
         $workflow->validateCurrent($record);
+        $assessment = DB::table('business_permit_assessments')->find($record->assessment_id);
+        $assessmentDetails = json_decode($assessment->snapshot_data, true, flags: JSON_THROW_ON_ERROR);
         $qr = $record->status === 'awaiting_payment' && $record->qr_image && $record->qr_expires_at && now()->lt(Carbon::parse($record->qr_expires_at, 'UTC'))
             ? Crypt::decryptString($record->qr_image) : null;
 
@@ -46,7 +48,7 @@ class PaymentController extends Controller
 
         $instantFulfilled = DB::table('permit_instant_checkouts')->where('payment_id', $payment)->whereNotNull('fulfilled_at')->exists();
 
-        return view('business-permits.payment', ['payment' => $record, 'qr' => $qr, 'enabled' => $client->enabled(), 'collection' => $collection, 'receipt' => $receipt, 'instantFulfilled' => $instantFulfilled]);
+        return view('business-permits.payment', ['payment' => $record, 'qr' => $qr, 'enabled' => $client->enabled(), 'collection' => $collection, 'receipt' => $receipt, 'instantFulfilled' => $instantFulfilled, 'assessmentDetails' => $assessmentDetails]);
     }
 
     public function initiate(int $payment, PaymentWorkflow $workflow): RedirectResponse

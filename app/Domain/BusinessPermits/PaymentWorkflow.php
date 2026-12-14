@@ -39,7 +39,7 @@ class PaymentWorkflow
                 'external_reference' => 'lgu-'.Str::lower((string) Str::ulid()), 'issue_key' => (string) Str::uuid(), 'attempt_key' => (string) Str::uuid(),
                 'binding_secret' => Crypt::encryptString((string) random_int(100000, 999999)), 'prepared_by' => $staffId, 'created_at' => now(), 'updated_at' => now(),
             ]);
-            $this->record($id, 'prepared', 'admin', $staffId);
+            $this->record($id, 'prepared', $staffId === PermitSystemActor::ID ? 'system' : 'admin', $staffId);
 
             return $id;
         });
@@ -85,7 +85,7 @@ class PaymentWorkflow
 
     public function reconcileForStaff(int $paymentId, int $staffId): void
     {
-        $this->reconcile($paymentId, 'admin', $staffId);
+        $this->reconcile($paymentId, $staffId === PermitSystemActor::ID ? 'system' : 'admin', $staffId);
     }
 
     private function reconcile(int $paymentId, string $actorType, int $actorId): void

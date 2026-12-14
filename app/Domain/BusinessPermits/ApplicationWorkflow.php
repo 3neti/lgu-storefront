@@ -58,7 +58,12 @@ class ApplicationWorkflow
             if ($target === ApplicationStatus::ChangesRequested && blank($note)) {
                 throw ValidationException::withMessages(['note' => 'Explain what the applicant needs to change.']);
             }
-            $eventId = $this->record($application, $target, 'admin', $staffId, $actorName, $note);
+            $actorType = 'admin';
+            if ($staffId === PermitSystemActor::ID) {
+                app(PermitSystemActor::class)->requireAuthorization($applicationId);
+                $actorType = 'system';
+            }
+            $eventId = $this->record($application, $target, $actorType, $staffId, $actorName, $note);
             if ($target !== ApplicationStatus::UnderReview) {
                 app(StaffWorkflowExecution::class)->record($applicationId, 'review_application',
                     $target === ApplicationStatus::Reviewed ? 'approved' : 'changes_requested', $eventId);
