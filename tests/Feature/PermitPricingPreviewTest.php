@@ -32,7 +32,7 @@ test('commissioning staff can price a draft and inspect the whole catalogue with
 
     $counts = collect(['permit_rule_revisions', 'business_permit_assessments', 'business_permit_payment_requests'])
         ->mapWithKeys(fn ($table) => [$table => DB::table($table)->count()]);
-    $this->actingAs($admin, 'admin')->get(route('admin.permit-commissioning.fees.edit'))->assertOk()->assertSee('Permit pricing calculator');
+    $this->actingAs($admin, 'admin')->get(route('admin.permit-commissioning.fees.edit'))->assertOk()->assertSee('Permit pricing calculator')->assertSee('Cottage industry · Manufacturers, importers and producers');
     $response = $this->post($url, $input)->assertOk()->assertSee('Known subtotal')->assertSee('₱312.34')
         ->assertSee('100.01 and above')->assertSee('Site visit')->assertSee('No charge')->assertSee('Catalogue coverage');
     $coverage = $response->viewData('calculatorCoverage');
@@ -46,7 +46,18 @@ test('commissioning staff can price a draft and inspect the whole catalogue with
         ->assertSee('This classification has no commissioning rules.');
     $this->post($url, array_replace($input, ['altered' => 'no']))->assertOk()
         ->assertSee('Estimated total')->assertSee('₱312.34');
-    $this->post($url, array_replace($input, ['floor_area' => '100.001']))->assertSessionHasErrors('floor_area');
+    $this->post($url, array_replace($input, ['floor_area' => '100.001', 'employees' => '-1', 'altered' => 'unknown']))
+        ->assertSessionHasErrors(['floor_area', 'employees', 'altered']);
+    $this->post($url, array_replace($input, ['floor_area' => '0.00']))
+        ->assertSessionHasErrors('floor_area');
+
+    $defaults = $this->post($url, array_fill_keys(array_keys($input), ''))
+        ->assertOk()->assertSee('Estimated total')->assertSee('₱187.34');
+    expect($defaults->viewData('calculatorInput'))->toMatchArray([
+        'sku' => 'MAYOR-MANUFACTURER-1', 'employees' => 1, 'floor_area' => '25.00', 'altered' => 'no',
+    ]);
+    $zero = $this->post($url, ['employees' => '0'])->assertOk()->assertSee('₱162.34');
+    expect($zero->viewData('calculatorResult')['total_minor'])->toBe(16_234);
 
     $municipality = 'preview-'.Str::lower((string) Str::ulid());
     $this->post(route('admin.permit-commissioning.rules.review'), [

@@ -92,7 +92,7 @@ final class PermitPricingCalculator
             return $this->unresolved('missing_input', 'The employee fee exceeds the supported amount.');
         }
 
-        return $this->priced($employees * $rate) + ['input' => $employees.' employees', 'unit_minor' => $rate];
+        return $this->priced($employees * $rate) + ['input' => $employees.($employees === 1 ? ' employee' : ' employees'), 'unit_minor' => $rate];
     }
 
     private function areaFee(array $bands, ?string $area): array

@@ -1,9 +1,9 @@
-@props(['result'])
+@props(['result', 'classificationName' => null])
 
 @php($money = fn (int $minor) => '₱'.number_format(intdiv($minor, 100)).'.'.str_pad((string) ($minor % 100), 2, '0', STR_PAD_LEFT))
 
 <section class="permit-admin__stack" aria-label="Fee breakdown">
-    <h3>{{ $result['sku'] }} · {{ ucfirst(str_replace('_', ' ', $result['status'])) }}</h3>
+    <h3>{{ $classificationName ?? $result['sku'] }} · {{ ucfirst(str_replace('_', ' ', $result['status'])) }}</h3>
     @foreach ($result['issues'] as $issue)
         <p>{{ $issue }}</p>
     @endforeach
@@ -14,7 +14,7 @@
                 <tbody>
                     @foreach ($result['lines'] as $fee)
                         <tr>
-                            <td class="p-2">{{ $fee['label'] }} · {{ $fee['office'] }}</td>
+                            <td class="p-2">{{ $fee['label'] }}@if (strcasecmp($fee['label'], $fee['office']) !== 0) · {{ ucfirst($fee['office']) }}@endif</td>
                             <td class="p-2">
                                 {{ $fee['source'] }}
                                 @isset($fee['input']) · {{ $fee['input'] }} @endisset

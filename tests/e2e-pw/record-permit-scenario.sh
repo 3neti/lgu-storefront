@@ -38,6 +38,7 @@ if [[ "$ready" != 1 ]]; then
     exit 1
 fi
 case "${PERMIT_RECORDING_PROFILE:-}" in
+    pricing) node tests/e2e-pw/pricing-calculator.cjs ;;
     instant|commissioned|development) node tests/e2e-pw/instant-checkout.cjs ;;
     *) node tests/e2e-pw/permit-recording.cjs ;;
 esac

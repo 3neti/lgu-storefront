@@ -79,31 +79,63 @@ class PermitCommissioningController
         $skus = $commissioning->skus();
         $defaults = $request->boolean('resume') ? $request->session()->get('permit-fee-form', []) : [];
 
+        $classificationNames = $commissioning->classificationNames();
+        $classificationGroups = [];
+        foreach ($classificationNames as $sku => $name) {
+            [$group, $option] = str_contains($name, ':') ? explode(':', $name, 2) : ['Other classifications', $name];
+            $classificationGroups[trim($group)][$sku] = trim($option);
+        }
+        ksort($classificationGroups, SORT_NATURAL | SORT_FLAG_CASE);
+        foreach ($classificationGroups as &$options) {
+            asort($options, SORT_NATURAL | SORT_FLAG_CASE);
+        }
+        unset($options);
+
+        return view('business-permits.fee-rules', compact('municipalities', 'skus', 'defaults', 'classificationNames', 'classificationGroups') + [
+            'calculatorDefaults' => $this->calculatorDefaults($skus),
+        ]);
+    }
+
+    private function calculatorDefaults(array $skus): array
+    {
         $draft = config('permit-rule-preview');
         $draft['default']['authority'] = 'Synthetic calculator example';
         $draft['categories']['manufacturing']['components'] = [
-            'occupation' => ['office' => 'treasury', 'outcome' => 'per_employee', 'unit_minor' => 2500],
-            'floor-area' => ['office' => 'engineering', 'outcome' => 'area_band', 'bands' => [
+            'occupation' => ['label' => 'Occupation fee', 'office' => 'treasury', 'outcome' => 'per_employee', 'unit_minor' => 2500],
+            'floor-area' => ['label' => 'Floor-area fee', 'office' => 'engineering', 'outcome' => 'area_band', 'bands' => [
                 ['min' => '0.00', 'max' => '100.00', 'minor' => 15000],
                 ['min' => '100.01', 'max' => null, 'minor' => 25000],
             ]],
         ];
 
-        $calculatorDraft = json_encode($draft, JSON_PRETTY_PRINT | JSON_THROW_ON_ERROR);
-
-        return view('business-permits.fee-rules', compact('municipalities', 'skus', 'defaults', 'calculatorDraft'));
+        return [
+            'sku' => array_values(array_intersect(array_keys($draft['skus']), $skus))[0] ?? $skus[0] ?? '',
+            'employees' => 1,
+            'floor_area' => '25.00',
+            'altered' => 'no',
+            'calculator_rules' => json_encode($draft, JSON_PRETTY_PRINT | JSON_THROW_ON_ERROR),
+        ];
     }
 
     public function calculateFees(Request $request, PermitCommissioning $commissioning, PermitPricingCalculator $calculator): View
     {
         $skus = $commissioning->skus();
+        abort_if($skus === [], 422, 'Add a permit classification before calculating an estimate.');
         $input = $request->validate([
-            'sku' => ['required', Rule::in($skus)],
-            'calculator_rules' => 'required|string|json|max:64000',
+            'sku' => ['nullable', Rule::in($skus)],
+            'calculator_rules' => 'nullable|string|json|max:64000',
             'employees' => 'nullable|integer|min:0|max:1000000',
-            'floor_area' => 'nullable|string|max:12|regex:/\A[0-9]{1,9}(?:\.[0-9]{1,2})?\z/',
+            'floor_area' => 'nullable|string|numeric|gt:0|regex:/\A[0-9]{1,9}(?:\.[0-9]{1,2})?\z/',
             'altered' => 'nullable|in:yes,no',
+        ], [
+            'floor_area.gt' => 'Business floor area must be greater than zero.',
+            'floor_area.regex' => 'Enter a floor area with up to two decimal places.',
+        ], [
+            'sku' => 'permit classification', 'employees' => 'employee count',
+            'floor_area' => 'business floor area', 'altered' => 'premises alteration answer',
+            'calculator_rules' => 'draft fee rules',
         ]);
+        $input = array_filter($input, fn ($value) => filled($value)) + $this->calculatorDefaults($skus);
         $draft = json_decode($input['calculator_rules'], true);
         $rules = [
             'draft' => 'required|array:default,categories,skus',
@@ -137,9 +169,9 @@ class PermitCommissioningController
         }
         validator(['draft' => $draft], $rules)->validate();
 
-        $employees = isset($input['employees']) ? (int) $input['employees'] : null;
-        $area = $input['floor_area'] ?? null;
-        $altered = isset($input['altered']) ? $input['altered'] === 'yes' : null;
+        $employees = (int) $input['employees'];
+        $area = $input['floor_area'];
+        $altered = $input['altered'] === 'yes';
         $coverage = [];
         foreach ($skus as $sku) {
             $coverage[$sku] = $calculator->calculate($draft, $sku, $employees, $area, $altered);
@@ -147,7 +179,6 @@ class PermitCommissioningController
         $result = $coverage[$input['sku']];
 
         return $this->editFees($request, $commissioning)->with([
-            'calculatorDraft' => $input['calculator_rules'],
             'calculatorInput' => $input,
             'calculatorResult' => $result,
             'calculatorCoverage' => $coverage,

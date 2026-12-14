@@ -2,6 +2,7 @@
 
 namespace App\Domain\BusinessPermits;
 
+use Illuminate\Database\Query\Builder;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 use Webkul\User\Models\Admin;
@@ -33,8 +34,21 @@ class PermitCommissioning
 
     public function skus(): array
     {
+        return $this->catalogue()->distinct()->orderBy('sku')->pluck('sku')->all();
+    }
+
+    public function classificationNames(): array
+    {
+        return $this->catalogue()->orderBy('id')->get(['sku', 'name'])
+            ->unique('sku')->mapWithKeys(fn ($row) => [$row->sku => filled($row->name)
+                ? preg_replace("/\AMayor[’']s Permit Fee\s*—\s*/u", '', $row->name)
+                : $row->sku])->all();
+    }
+
+    private function catalogue(): Builder
+    {
         return DB::table('product_flat')->where('sku', 'like', 'MAYOR-%')
-            ->where('status', 1)->where('visible_individually', 1)->distinct()->orderBy('sku')->pluck('sku')->all();
+            ->where('status', 1)->where('visible_individually', 1);
     }
 
     public function review(array $draft, int $actor): void
