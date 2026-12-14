@@ -33,6 +33,20 @@ class LocalPermitSimulation extends XChangePartnerClient
         ];
     }
 
+    public static function staffDefinition(int $customerId, string $sku): ?int
+    {
+        if (! self::enabledForLocalStorefront() || $customerId < 1
+            || $customerId !== (int) config('permit-workflow.simulation.staff_customer_id')
+            || $sku !== 'MAYOR-MANUFACTURER-1') {
+            return null;
+        }
+
+        $definition = DB::table('permit_workflow_definitions')->where('workflow', 'staff_permit')->whereNotNull('published_at')
+            ->where('id', config('permit-workflow.simulation.staff_definition_id'))->value('id');
+
+        return $definition ? (int) $definition : null;
+    }
+
     public function enabled(): bool
     {
         return self::enabledForLocalStorefront();
@@ -76,15 +90,24 @@ class LocalPermitSimulation extends XChangePartnerClient
     private function reference(object $payment): string
     {
         $application = DB::table('business_permit_assessments as assessment')
-            ->join('permit_application_rule_pins as pin', 'pin.application_id', '=', 'assessment.application_id')
             ->join('business_permit_applications as application', 'application.id', '=', 'assessment.application_id')
-            ->where('assessment.id', $payment->assessment_id)->whereNotNull('pin.pilot_activation_id')
-            ->first(['pin.revision_id', 'application.fee_sku']);
-        if (! $application || ! self::checkoutPolicy((int) $application->revision_id, $application->fee_sku)
-            || $payment->currency !== 'PHP' || ! in_array((int) $payment->amount_minor, [500, 750], true)) {
-            throw new RuntimeException('This payment is outside the local permit simulation.');
+            ->leftJoin('permit_application_rule_pins as pin', 'pin.application_id', '=', 'assessment.application_id')
+            ->leftJoin('permit_workflow_runs as run', 'run.application_id', '=', 'assessment.application_id')
+            ->where('assessment.id', $payment->assessment_id)
+            ->first(['pin.revision_id', 'pin.pilot_activation_id', 'application.fee_sku', 'application.customer_id', 'run.definition_id']);
+        if ($application && $payment->currency === 'PHP') {
+            if ($application->pilot_activation_id && self::checkoutPolicy((int) $application->revision_id, $application->fee_sku)
+                && in_array((int) $payment->amount_minor, [500, 750], true)) {
+                return 'SIM-R16-'.$payment->id;
+            }
+
+            $staffDefinition = self::staffDefinition((int) $application->customer_id, $application->fee_sku);
+            if ($application->revision_id === null && $staffDefinition !== null
+                && $staffDefinition === (int) $application->definition_id && (int) $payment->amount_minor === 500) {
+                return 'SIM-STAFF-'.$payment->id;
+            }
         }
 
-        return 'SIM-R16-'.$payment->id;
+        throw new RuntimeException('This payment is outside the local permit simulation.');
     }
 }
