@@ -4,16 +4,25 @@ An application for browsing municipal services and processing business permit ap
 
 The current catalogue focuses on Mayor’s Permit fees organized by business classification. The included fee schedules and reference documents are development inputs; each municipality must review and configure its own fees, legal references, and procedures before use.
 
-## Business permit workflow
+## Business permit workflows
 
-1. An applicant selects a business classification and submits an application.
-2. Municipal staff review the application and request corrections when needed.
-3. An assessor prepares the assessment. Separate staff members verify and approve it.
-4. The applicant pays the approved assessment using the available QR Ph payment flow. Staff reconcile the provider-confirmed payment and record the treasury collection.
-5. The municipality enters the official receipt number from its printed receipt. Staff then authorize the permit, issue the document, and record its release.
-6. Anyone with the permit’s verification link or QR code can check the released permit online.
+Applicants select a business classification, sign in, and submit business details. The application page shows the next required step and makes the approved assessment, receipt, and released permit available as the workflow progresses.
 
-The QR code printed on the permit is for public verification. QR Ph payment happens earlier in the application process. Receipt numbers are supplied by the municipality; the application does not generate them.
+| Workflow | How it runs |
+|---|---|
+| Self-service | An authorized fixed-fee classification uses the municipal system actor for assessment and approval. Confirmed QR Ph payment triggers receipt allocation and permit fulfillment. |
+| Office coordination | A published rule can route altered premises to Engineering before assessment. Engineering may correct the charge classification while preserving the applicant’s declaration. Treasury can record the receipt before post-payment certification and permit release. |
+| Standard staff review | Staff review the application. Three separate accounts prepare, verify, and approve the assessment. Treasury records collection and receipt, then authorized staff issue and release the permit. |
+
+The QR code on the released permit opens public verification. The payment QR Ph code appears on the approved assessment’s payment page. Treasury controls receipt numbering through manually recorded numbers or preassigned stock for authorized self-service.
+
+## Commissioning in Admin
+
+Open **Permit Workflow** in Admin to import starter offices and role templates, assign staff, and create, review, and publish versioned YAML workflows. The **Fee rules editor** previews fixed fees, no-charge outcomes, and the Engineering site-visit exception for up to two pilot classifications in one commissioning category.
+
+Publishing makes a version available for selection. **Check pilot readiness** checks the selected rule revision, workflows, payment setup, staffing, and receipt stock. Activation applies to new submissions. Existing applications retain their pinned revisions. Admin can deactivate new pilot submissions while retaining the recorded activation and applications.
+
+See the [pilot runbook](INSTANT-CHECKOUT-PILOT.md) and [municipal sign-off packet](INSTANT-CHECKOUT-PILOT-SIGN-OFF.md) for setup and rollout.
 
 ## Local development
 
@@ -46,24 +55,37 @@ php artisan permits:scenario --no-interaction
 
 This exercises the permit lifecycle with synthetic data and simulated payment, then rolls back its database changes. It does not make a real payment.
 
-## Recording the browser walkthrough
+## Browser rehearsals
 
-The browser scenario records the application, staff review, assessment, simulated payment, receipt, issuance, and public verification. It uses a temporary MySQL database and test accounts, and removes the temporary database when the script exits normally. It copies catalogue and selected reference tables from the configured local database.
-
-Install the JavaScript dependencies and Chromium for Playwright, then run:
+Install the JavaScript dependencies and Chromium for Playwright:
 
 ```sh
 npm install
 npx playwright install chromium
-tests/e2e-pw/record-permit-scenario.sh
 ```
 
-The script requires a local MySQL account with permission to create and drop databases, and port `127.0.0.1:8765` must be available. It uses simulated payment and test documents; no live payment is requested. The video path is printed as `VIDEO=...` and defaults to `/private/tmp/lgu-permit-recording`. Set `PERMIT_RECORDING_DIR` to choose another output directory.
+The disposable browser runner verifies Admin publication and workflow pinning with simulated QR Ph. It copies catalogue and selected reference tables into a temporary MySQL database. It needs database creation and removal permissions and an available port at `127.0.0.1:8765`.
+
+```sh
+PERMIT_RECORDING_PROFILE=development tests/e2e-pw/record-permit-scenario.sh
+PERMIT_RECORDING_PROFILE=commissioned tests/e2e-pw/record-permit-scenario.sh
+PERMIT_RECORDING_PROFILE=staff tests/e2e-pw/record-permit-scenario.sh
+```
+
+The profiles exercise self-service, office coordination, and standard staff review respectively. Set `PERMIT_RECORDING_DIR` to retain available recordings and PDFs at a chosen location.
+
+For the regular local `lgu.test` storefront, configure the local simulator and test staff as described in the [pilot runbook](INSTANT-CHECKOUT-PILOT.md), apply all migrations, then run:
+
+```sh
+node tests/e2e-pw/local-rehearsal.cjs all
+```
+
+Choose `self-service`, `office`, or `staff` instead of `all` to run one workflow. Every run uses ₱5.00 in simulated payment and verifies both PDF downloads. The command requires an inactive pilot and scopes temporary checkout settings to the test applicant. Cleanup runs on success, failure, or interruption, with a ten-minute expiry as a fallback. Synthetic application and document records remain in the local database. The command prints the path to the recordings, PDFs, and workflow references.
 
 ## Code locations
 
-- `app/Domain/BusinessPermits/` contains the permit workflows and the versioned application definition in `Definitions/application.v1.yaml`.
+- `app/Domain/BusinessPermits/` contains the permit workflows and the versioned YAML definitions under `Definitions/`.
 - `app/Http/Controllers/Domain/BusinessPermits/` and `resources/views/business-permits/` contain the application interfaces.
 - `app/Console/Commands/PermitLifecycleScenario.php` contains the rollback-only lifecycle scenario.
-- `tests/e2e-pw/` contains the browser recording scenario.
+- `tests/e2e-pw/` contains the disposable browser scenarios and the local storefront rehearsal.
 - `tests/Feature/` contains feature tests for the permit workflows.

@@ -32,28 +32,46 @@ The project began with Bagisto 2.5.2; consult `composer.lock` and the installed 
 
 The municipal implementation lives in [`app/Domain/BusinessPermits/`](app/Domain/BusinessPermits/), with controllers in [`app/Http/Controllers/Domain/BusinessPermits/`](app/Http/Controllers/Domain/BusinessPermits/) and views in [`resources/views/business-permits/`](resources/views/business-permits/). This boundary is intended to make future package extraction possible, though the domain currently runs inside this application and uses its database, authentication, and views.
 
-See [the workflow comparison and office coordination design](WORKFLOW-COMPARISON.md) for the current process, the `bpls-runtime` reference, and the proposed routing, payment-order, and certification stages.
+[Workflow comparison](WORKFLOW-COMPARISON.md) records the earlier comparison with the legacy permitting project. The workflows below describe the implemented application.
 
-The workflow design was informed by the Stash project at `/Users/rli/PhpstormProjects/stash`. Stash uses Laravel Workflow for durable document processing; the permit workflow here is a separate, application-specific state machine, not an installation of Stash's workflow engine. The application review states and allowed transitions are defined in [`application.v1.yaml`](app/Domain/BusinessPermits/Definitions/application.v1.yaml). Each application records its definition version and hash, and transition events record the actor and change. The definition is validated and transitions run under database transactions and row locks.
+The Stash project informed the workflow design. The permit application uses its own state machine and evidence checks. [`application.v1.yaml`](app/Domain/BusinessPermits/Definitions/application.v1.yaml) defines the applicant and staff review transitions. The [published lifecycle definitions](app/Domain/BusinessPermits/Definitions/) describe the larger staff, office, and instant paths. The engine checks supported actions, assignments, transitions, reachability, completion, and required evidence. PHP services enforce the financial and authorization conditions under database transactions.
 
-The YAML definition currently covers application submission and staff review. Assessment, payment, treasury, issuance, and release have their own PHP workflow classes and checks; changing the YAML alone does not redefine those later stages.
+A submitted application with a published lifecycle pins the definition ID and hash. Commissioned applications also pin the effective fee rules and revision, and their activation when applicable. Task outcomes retain evidence references. In-flight and completed applications retain their pins when a replacement is activated.
 
-```text
-Draft → Submitted → Under review → Reviewed
-                         ↓              ↓
-                 Changes requested   Assessment → Verification → Approval
-                         ↓              → Payment → Collection and receipt
-                    Submitted           → Authorization → Issuance → Release
-                                        → Public verification
+```mermaid
+flowchart TD
+    A[Submit business details] --> B{Selected workflow}
+    B -->|Self-service| S[System actor assesses and approves fixed fee]
+    B -->|Staff review| R[Review application]
+    B -->|Office coordination| O[Review and route required office work]
+    R --> T[Prepare, verify and approve assessment]
+    O --> E[Engineering site visit and outcome]
+    E --> T
+    S --> P[QR Ph payment and exact reconciliation]
+    T --> P
+    P --> C[Record Treasury collection and receipt]
+    C --> D[Receipt available to applicant]
+    D -->|Office certification required| F[Engineering certification]
+    F --> I[Authorize, issue and release permit]
+    D -->|Other paths| I
+    I --> V[Applicant permit download and public verification]
 ```
 
-An assessor prepares an assessment with source references. Submission captures a hashed snapshot; verification and approval require different staff accounts from the preparer and from each other. Payment depends on the approved snapshot. Collection, the municipality-entered official receipt number, authorization, issuance, and release are distinct actions.
+Under staff review, preparation, verification, and approval require three distinct accounts. Self-service uses the authorized municipal system actor with a fixed fee and pinned authority. Engineering can correct the charge classification within the supported pinned rules while its task is open. The correction records the actor and reason, retains the citizen’s declaration, and feeds the revised amount into the assessment snapshot.
+
+### Commissioning and office assignment
+
+Bagisto Admin maintains office master data, staff memberships, delegation, and role assignments. Starter imports preview offices and Bagisto role templates before import. Office tasks go to eligible members, an authorized delegate when the office is unstaffed, or a hold when neither is available. Reassignments are explicit and recorded.
+
+The commissioning editor resolves fee rules from municipality defaults, an explicit commissioning category, and SKU overrides. The current guided editor supports one category, up to two SKUs, fixed fees, explicit no-charge outcomes, and the altered-premises Engineering exception. Publishing rules and YAML is separate from selecting a staffing profile or activating a pilot. Staffing selection is explicit. The supported paths are self-service and independent staff review, including office coordination.
+
+Pilot readiness evaluates the selected revision, workflow definitions, office assignment, independent assessment staffing, and automatic checkout configuration. A pilot can expire or be deactivated for new submissions while preserving its record and the evidence already pinned to existing applications.
 
 ## Settlement and QR Ph: x-change
 
 x-change is the settlement operating system used through its partner API. It runs separately from this application; this repository contains an HTTP client, not an embedded x-change installation. The local source project is `/Users/rli/PhpstormProjects/packages/x-change`.
 
-[`XChangePartnerClient`](app/Domain/BusinessPermits/XChangePartnerClient.php) authenticates with OAuth client credentials, issues a payable Pay Code, requests a payment attempt and QR Ph image, and inquires about collection status. It checks the returned reference, currency, amount, QR payload, and other response fields. [`PaymentWorkflow`](app/Domain/BusinessPermits/PaymentWorkflow.php) connects those operations to the approved assessment and reconciliation process. Provider confirmation precedes treasury collection; the municipality records the number from its printed official receipt separately.
+[`XChangePartnerClient`](app/Domain/BusinessPermits/XChangePartnerClient.php) authenticates with OAuth client credentials, issues a payable Pay Code, requests a payment attempt and QR Ph image, and inquires about collection status. It checks the returned reference, currency, amount, QR payload, and other response fields. [`PaymentWorkflow`](app/Domain/BusinessPermits/PaymentWorkflow.php) connects those operations to the approved assessment and reconciliation process. Provider confirmation must match the amount in the approved assessment before Treasury records collection. Staff enter the municipality’s receipt number manually. The applicant can download a PDF copy of the recorded receipt while permit certification or issuance is pending. In self-service, fulfillment allocates a number atomically from preassigned municipal stock and renders both documents. `permits:reconcile-instant` processes eligible instant checkouts and supports retries. Missing stock or fulfillment errors leave the case pending for follow-up.
 
 Configuration uses the `XCHANGE_QR_*` environment variables, with integration disabled by default in `.env.example`. Credentials belong in environment configuration and must not be committed. The permit's printed QR is a public verification link, not a payment QR.
 
@@ -65,8 +83,14 @@ EMS (`/Users/rli/PhpstormProjects/ems`) is a reference project for document gene
 
 [`PublicPermitVerification`](app/Domain/BusinessPermits/PublicPermitVerification.php) checks the recorded evidence and serves limited permit information only after release. The verification URL is embedded at issuance using the configured application URL, so that URL needs to be reachable by the intended audience. Date status describes the validity period; it is not a complete revocation system.
 
-## Verification and reference material
+## Testing and local simulation
 
-The rollback-only command `php artisan permits:scenario --no-interaction` exercises the lifecycle using synthetic records and simulated payment. The browser recording scenario in [`tests/e2e-pw/`](tests/e2e-pw/) uses a temporary database and simulated payment. Feature tests under [`tests/Feature/`](tests/Feature/) cover individual workflow boundaries. See the [README](README.md) for local usage.
+| Entry point | Data boundary | Coverage |
+|---|---|---|
+| `php artisan permits:scenario --no-interaction` | Rolls back synthetic database changes | Lifecycle and workflow evidence. Options include `--office`, `--instant`, `--self-service`, and `--commissioned`. |
+| `tests/e2e-pw/record-permit-scenario.sh` | Disposable MySQL database | Admin publication and exact definition pinning, simulated payment, and document access. |
+| `node tests/e2e-pw/local-rehearsal.cjs all` | Regular local `lgu.test` database and a synthetic applicant per run | Self-service, office, and staff paths at ₱5.00 with both PDF downloads. Test records are retained. |
 
-The workbooks and source documents under [`resources/catalog/`](resources/catalog/) and [`resources/reference/`](resources/reference/) support catalogue preparation and development. Municipalities must validate their own applicable ordinances, fees, procedures, and authority before operational use.
+[`LocalPermitSimulation`](app/Domain/BusinessPermits/LocalPermitSimulation.php) is opt-in and limited to the local `lgu.test` storefront. It supports the configured development revision and a scoped staff test applicant. The local runner requires an inactive pilot, restricts temporary activation or staff scope to its test applicant, and cleans up on success, failure, or interruption. The scopes expire after ten minutes. Payment is simulated without contacting x-change.
+
+See the [README](README.md) for commands and the [pilot runbook](INSTANT-CHECKOUT-PILOT.md) for configuration. Reference materials and workbooks support development and require municipal validation before use.
