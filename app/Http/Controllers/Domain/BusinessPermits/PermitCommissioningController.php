@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Domain\BusinessPermits;
 
 use App\Domain\BusinessPermits\CommissioningRulePreview;
+use App\Domain\BusinessPermits\CommissioningRulePublication;
 use App\Domain\BusinessPermits\PermitCommissioning;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -34,6 +35,33 @@ class PermitCommissioningController
         $result = filled($data['sku'] ?? null) ? $preview->resolve($draft, $data['sku'], filled($answer) ? $answer === 'yes' : null) : null;
 
         return view('business-permits.rule-preview', ['skus' => array_keys($draft['skus']), 'result' => $result, 'answer' => $answer]);
+    }
+
+    public function reviewRules(Request $request, CommissioningRulePublication $publication): View
+    {
+        $data = $request->validate([
+            'municipality' => ['required', 'regex:/\A[a-z][a-z0-9_-]{0,63}\z/'],
+            'rules' => 'required|string|max:32000',
+        ]);
+        $results = $publication->review($data['municipality'], $data['rules']);
+        $token = bin2hex(random_bytes(32));
+        $request->session()->put('permit-rule-review', $data + [
+            'token' => $token, 'actor' => auth()->guard('admin')->id(), 'expires' => now()->addMinutes(15)->timestamp,
+        ]);
+
+        return view('business-permits.rule-review', compact('results', 'token', 'data'));
+    }
+
+    public function publishRules(Request $request, CommissioningRulePublication $publication): RedirectResponse
+    {
+        $data = $request->validate(['token' => 'required|string|size:64']);
+        $review = $request->session()->pull('permit-rule-review');
+        if (! $review || $review['actor'] !== auth()->guard('admin')->id() || $review['expires'] < now()->timestamp || ! hash_equals($review['token'], $data['token'])) {
+            return redirect()->route('admin.permit-commissioning.rule-preview')->withErrors(['rules' => 'Review the current rule document first.']);
+        }
+        $id = $publication->publish($review['municipality'], $review['rules'], $review['actor']);
+
+        return redirect()->route('admin.permit-commissioning.rule-preview')->with('status', "Published rule revision #{$id} for commissioning review.");
     }
 
     public function review(Request $request, PermitCommissioning $commissioning): RedirectResponse

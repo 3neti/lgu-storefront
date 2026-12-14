@@ -53,5 +53,17 @@
                 @endif
             </section>
         @endif
+        @if (session('status'))
+            <p role="status">{{ session('status') }}</p>
+        @endif
+        <form method="POST" action="{{ route('admin.permit-commissioning.rules.review') }}" class="flex flex-col gap-3 rounded border p-4">
+            @csrf
+            <h2 class="font-semibold">Review a municipality rule document</h2>
+            <label class="grid gap-1">Municipality key <input name="municipality" value="{{ old('municipality') }}" required maxlength="64" class="rounded border p-2 dark:bg-gray-900"></label>
+            <label class="grid gap-1">Rule document (JSON)
+                <textarea name="rules" required rows="15" maxlength="32000" class="rounded border p-2 font-mono dark:bg-gray-900">{{ old('rules', json_encode(config('permit-rule-preview'), JSON_PRETTY_PRINT)) }}</textarea>
+            </label>
+            <div><button class="primary-button">Review for publication</button></div>
+        </form>
     </div>
 </x-admin::layouts>

@@ -46,6 +46,8 @@ Route::prefix(config('app.admin_url'))->middleware(['admin', NoCacheMiddleware::
     Route::post('/permit-workflow/starters/import', [PermitStarterImportController::class, 'import'])->name('admin.permit-starters.import');
     Route::get('/permit-workflow', [PermitCommissioningController::class, 'show'])->name('admin.permit-commissioning.show');
     Route::get('/permit-workflow/rule-preview', [PermitCommissioningController::class, 'previewRules'])->name('admin.permit-commissioning.rule-preview');
+    Route::post('/permit-workflow/rules/review', [PermitCommissioningController::class, 'reviewRules'])->name('admin.permit-commissioning.rules.review');
+    Route::post('/permit-workflow/rules/publish', [PermitCommissioningController::class, 'publishRules'])->name('admin.permit-commissioning.rules.publish');
     Route::post('/permit-workflow/review', [PermitCommissioningController::class, 'review'])->name('admin.permit-commissioning.review');
     Route::post('/permit-workflow/publish', [PermitCommissioningController::class, 'publish'])->name('admin.permit-commissioning.publish');
     Route::get('/business-permits', [StaffReviewController::class, 'index'])->name('admin.business-permits.index');
