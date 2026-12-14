@@ -13,6 +13,7 @@ use App\Http\Controllers\Domain\BusinessPermits\PublicPermitVerificationControll
 use App\Http\Controllers\Domain\BusinessPermits\StaffReviewController;
 use App\Http\Controllers\Domain\BusinessPermits\SubmitApplicationController;
 use App\Http\Controllers\Domain\BusinessPermits\TreasuryController;
+use App\Http\Controllers\Domain\BusinessPermits\WorkflowDefinitionController;
 use App\Http\Middleware\RememberPermitApplicationDestination;
 use Illuminate\Support\Facades\Route;
 use Webkul\Core\Http\Middleware\NoCacheMiddleware;
@@ -47,6 +48,11 @@ Route::prefix(config('app.admin_url'))->middleware(['admin', NoCacheMiddleware::
     Route::post('/permit-workflow/starters/import', [PermitStarterImportController::class, 'import'])->name('admin.permit-starters.import');
     Route::get('/permit-workflow', [PermitCommissioningController::class, 'show'])->name('admin.permit-commissioning.show');
     Route::post('/permit-workflow/pilot/activate', [PermitCommissioningController::class, 'activatePilot'])->name('admin.permit-commissioning.pilot.activate');
+    Route::get('/permit-workflow/definitions', [WorkflowDefinitionController::class, 'index'])->name('admin.permit-commissioning.definitions.index');
+    Route::get('/permit-workflow/definitions/create', [WorkflowDefinitionController::class, 'create'])->name('admin.permit-commissioning.definitions.create');
+    Route::post('/permit-workflow/definitions', [WorkflowDefinitionController::class, 'store'])->name('admin.permit-commissioning.definitions.store');
+    Route::get('/permit-workflow/definitions/{definition}', [WorkflowDefinitionController::class, 'show'])->whereNumber('definition')->name('admin.permit-commissioning.definitions.show');
+    Route::post('/permit-workflow/definitions/{definition}/publish', [WorkflowDefinitionController::class, 'publish'])->whereNumber('definition')->name('admin.permit-commissioning.definitions.publish');
     Route::get('/permit-workflow/rule-preview', [PermitCommissioningController::class, 'previewRules'])->name('admin.permit-commissioning.rule-preview');
     Route::post('/permit-workflow/rules/review', [PermitCommissioningController::class, 'reviewRules'])->name('admin.permit-commissioning.rules.review');
     Route::post('/permit-workflow/rules/publish', [PermitCommissioningController::class, 'publishRules'])->name('admin.permit-commissioning.rules.publish');

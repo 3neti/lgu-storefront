@@ -1,8 +1,10 @@
 <x-admin::layouts>
     <x-slot:title>Review commissioning rules</x-slot:title>
-    <div class="flex max-w-5xl flex-col gap-4 p-6">
-        <a class="text-blue-700 underline" href="{{ route('admin.permit-commissioning.rule-preview') }}">← Rule preview</a>
-        <h1 class="text-2xl font-bold">Review rules for {{ $data['municipality'] }}</h1>
+    <div class="permit-admin">
+        @include('business-permits.admin-nav')
+
+        <a class="permit-admin__back" href="{{ route('admin.permit-commissioning.rule-preview') }}">← Rule preview</a>
+        <h1 class="permit-admin__title">Review rules for {{ $data['municipality'] }}</h1>
         <p>Publishing saves a revision for commissioning. Checkout continues using its current policy.</p>
         @foreach ($results as $sku => $scenarios)
             <section class="rounded border p-4">

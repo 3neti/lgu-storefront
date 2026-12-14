@@ -1,14 +1,16 @@
 <x-admin::layouts>
     <x-slot:title>Commissioning rule preview</x-slot:title>
 
-    <div class="flex max-w-5xl flex-col gap-4 p-6">
-        <a class="text-blue-700 underline" href="{{ route('admin.permit-commissioning.show') }}">← Permit Workflow</a>
-        <h1 class="text-2xl font-bold">Preview inherited rules</h1>
+    <div class="permit-admin">
+        @include('business-permits.admin-nav')
+
+        <a class="permit-admin__back" href="{{ route('admin.permit-commissioning.show') }}">← Permit Workflow</a>
+        <h1 class="permit-admin__title">Preview inherited rules</h1>
         <p>Sample commissioning rules for testing. Preview amounts do not affect checkout.</p>
         @foreach ($errors->all() as $error)
-            <p role="alert">{{ $error }}</p>
+            <p role="alert" class="permit-admin__notice permit-admin__notice--error">{{ $error }}</p>
         @endforeach
-        <form class="flex flex-wrap items-end gap-3 rounded border p-4">
+        <form class="permit-admin__card permit-admin__fields">
             <label class="grid gap-1">Catalogue SKU
                 <select name="sku" required class="rounded border p-2 dark:bg-gray-900">
                     @foreach ($skus as $sku)
@@ -23,7 +25,12 @@
                     <option value="no" @selected($answer === 'no')>No</option>
                 </select>
             </label>
-            <button class="primary-button">Preview rules</button>
+            <div>
+                <button class="primary-button">Preview rules</button>
+                @if (bouncer()->hasPermission('catalog.products'))
+                    <a class="permit-admin__master" href="{{ route('admin.catalog.products.index') }}">View catalogue products</a>
+                @endif
+            </div>
         </form>
         @if ($result)
             <section class="rounded border p-4">
@@ -54,9 +61,9 @@
             </section>
         @endif
         @if (session('status'))
-            <p role="status">{{ session('status') }}</p>
+            <p role="status" class="permit-admin__notice permit-admin__notice--success">{{ session('status') }}</p>
         @endif
-        <form method="POST" action="{{ route('admin.permit-commissioning.rules.review') }}" class="flex flex-col gap-3 rounded border p-4">
+        <form method="POST" action="{{ route('admin.permit-commissioning.rules.review') }}" class="permit-admin__card permit-admin__stack">
             @csrf
             <h2 class="font-semibold" id="publish-rule-revision">Review a municipality rule document</h2>
             <label class="grid gap-1">Municipality key <input name="municipality" value="{{ old('municipality') }}" required maxlength="64" class="rounded border p-2 dark:bg-gray-900"></label>

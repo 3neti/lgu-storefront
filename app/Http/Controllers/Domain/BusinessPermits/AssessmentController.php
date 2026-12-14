@@ -19,6 +19,10 @@ class AssessmentController extends Controller
             ->leftJoin('business_permit_assessments as assessments', 'assessments.application_id', '=', 'applications.id')
             ->where('applications.status', ApplicationStatus::Reviewed->value)
             ->select('applications.id', 'applications.business_name', 'applications.fee_name', 'assessments.id as assessment_id', 'assessments.status as assessment_status')
+            ->selectSub(DB::table('permit_office_work as work')
+                ->join('permit_office_routings as routing', 'routing.id', '=', 'work.routing_id')
+                ->whereColumn('routing.application_id', 'applications.id')->whereNull('work.ordered_at')
+                ->orderBy('work.office_name')->limit(1)->select('work.office_name'), 'waiting_for_office')
             ->orderBy('applications.id')->paginate(20);
 
         return view('business-permits.assessments.index', compact('applications'));

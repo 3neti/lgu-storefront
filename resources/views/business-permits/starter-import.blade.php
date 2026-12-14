@@ -1,18 +1,20 @@
 <x-admin::layouts>
     <x-slot:title>Commissioning starter import</x-slot:title>
 
-    <div class="flex max-w-5xl flex-col gap-5 p-6">
-        <a class="text-blue-700 underline" href="{{ route('admin.permit-commissioning.show') }}">← Permit Workflow</a>
-        <h1 class="text-2xl font-bold">Import starter offices and roles</h1>
+    <div class="permit-admin">
+        @include('business-permits.admin-nav')
 
-        @if (session('status')) <p role="status">{{ session('status') }}</p> @endif
+        <a class="permit-admin__back" href="{{ route('admin.permit-commissioning.show') }}">← Permit Workflow</a>
+        <h1 class="permit-admin__title">Import starter offices and roles</h1>
+
+        @if (session('status')) <p role="status" class="permit-admin__notice permit-admin__notice--success">{{ session('status') }}</p> @endif
         @if ($errors->any())
-            <ul role="alert" class="rounded-lg bg-red-50 p-4 text-red-800">
+            <ul role="alert" class="permit-admin__notice permit-admin__notice--error">
                 @foreach ($errors->all() as $error)<li>{{ $error }}</li>@endforeach
             </ul>
         @endif
 
-        <form class="flex flex-col gap-3 rounded-xl border p-4" action="{{ route('admin.permit-starters.preview') }}" method="POST">
+        <form class="permit-admin__card permit-admin__stack" action="{{ route('admin.permit-starters.preview') }}" method="POST">
             @csrf
             <label for="municipality">Municipality key used by the published workflow</label>
             <input class="rounded border p-2 dark:bg-gray-900" name="municipality" id="municipality" value="{{ old('municipality', $plan['municipality'] ?? '') }}" required maxlength="64">
@@ -20,7 +22,7 @@
         </form>
 
         @isset($plan)
-            <section class="rounded-xl border p-4">
+            <section class="permit-admin__card">
                 <h2 class="font-semibold">Preview for {{ $plan['municipality'] }} · Template v{{ $plan['version'] }}</h2>
                 <p>Existing records are skipped. Staff assignments are managed separately.</p>
                 <h3 class="mt-4 font-medium">Offices</h3>

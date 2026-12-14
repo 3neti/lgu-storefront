@@ -72,7 +72,7 @@ class OfficeCoordinationController
         $correctionOptions = $action === 'collect_office_orders' && $work->contains(fn ($item) => $item->may_act && $item->assignment && ! $item->ordered_at)
             ? $pins->correctionOptions($application) : [];
 
-        return view('business-permits.staff.offices', compact('correctionOptions', 'correction', 'application', 'offices', 'canRoute', 'work', 'action', 'canReassign', 'history'));
+        return view('business-permits.staff.offices', compact('correctionOptions', 'correction', 'application', 'municipality', 'offices', 'canRoute', 'work', 'action', 'canReassign', 'history'));
     }
 
     public function update(Request $request, int $application, OfficeCoordination $coordination): RedirectResponse

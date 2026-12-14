@@ -47,17 +47,33 @@ class AppServiceProvider extends ServiceProvider
         ]]));
         config()->set('menu.admin', array_merge(config('menu.admin', []), [[
             'key' => 'permit-maintenance', 'name' => 'Permit Offices', 'route' => 'admin.permit-maintenance.offices',
-            'sort' => 8, 'icon' => 'icon-setting',
+            'sort' => 25, 'icon' => 'icon-settings',
         ]]));
 
         config()->set('acl', array_merge(config('acl', []), [[
             'key' => 'permit-commissioning', 'name' => 'Permit workflow commissioning',
-            'route' => ['admin.permit-commissioning.show', 'admin.permit-commissioning.review', 'admin.permit-commissioning.publish', 'admin.permit-commissioning.rule-preview', 'admin.permit-commissioning.rules.review', 'admin.permit-commissioning.rules.publish', 'admin.permit-commissioning.pilot.activate', 'admin.permit-starters.show', 'admin.permit-starters.preview', 'admin.permit-starters.import'],
+            'route' => [
+                'admin.permit-commissioning.show',
+                'admin.permit-commissioning.review',
+                'admin.permit-commissioning.publish',
+                'admin.permit-commissioning.rule-preview',
+                'admin.permit-commissioning.rules.review',
+                'admin.permit-commissioning.rules.publish',
+                'admin.permit-commissioning.pilot.activate',
+                'admin.permit-commissioning.definitions.index',
+                'admin.permit-commissioning.definitions.create',
+                'admin.permit-commissioning.definitions.store',
+                'admin.permit-commissioning.definitions.show',
+                'admin.permit-commissioning.definitions.publish',
+                'admin.permit-starters.show',
+                'admin.permit-starters.preview',
+                'admin.permit-starters.import',
+            ],
             'sort' => 7,
         ]]));
         config()->set('menu.admin', array_merge(config('menu.admin', []), [[
             'key' => 'permit-commissioning', 'name' => 'Permit Workflow', 'route' => 'admin.permit-commissioning.show',
-            'sort' => 7, 'icon' => 'icon-setting',
+            'sort' => 24, 'icon' => 'icon-settings',
         ]]));
 
         config()->set('acl', array_merge(config('acl', []), [[
@@ -95,22 +111,22 @@ class AppServiceProvider extends ServiceProvider
         ]));
 
         config()->set('menu.admin', array_merge(config('menu.admin', []), [[
-            'key' => 'permit-release', 'name' => 'Permit release', 'route' => 'admin.permit-release.index', 'sort' => 5, 'icon' => 'icon-sales',
+            'key' => 'permit-release', 'name' => 'Permit release', 'route' => 'admin.permit-release.index', 'sort' => 23, 'icon' => 'icon-sales',
         ]]));
 
         config()->set('menu.admin', array_merge(config('menu.admin', []), [[
-            'key' => 'permit-treasury', 'name' => 'Permit treasury', 'route' => 'admin.permit-treasury.index', 'sort' => 4, 'icon' => 'icon-sales',
+            'key' => 'permit-treasury', 'name' => 'Permit treasury', 'route' => 'admin.permit-treasury.index', 'sort' => 22, 'icon' => 'icon-sales',
         ]]));
 
         config()->set('menu.admin', array_merge(config('menu.admin', []), [[
-            'key' => 'permit-assessments', 'name' => 'Permit assessments', 'route' => 'admin.permit-assessments.index', 'sort' => 3, 'icon' => 'icon-sales',
+            'key' => 'permit-assessments', 'name' => 'Permit assessments', 'route' => 'admin.permit-assessments.index', 'sort' => 21, 'icon' => 'icon-sales',
         ]]));
 
         config()->set('menu.admin', array_merge(config('menu.admin', []), [[
             'key' => 'business-permits',
             'name' => 'Business permits',
             'route' => 'admin.business-permits.index',
-            'sort' => 2,
+            'sort' => 20,
             'icon' => 'icon-sales',
         ]]));
 

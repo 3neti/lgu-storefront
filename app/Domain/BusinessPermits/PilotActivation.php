@@ -41,6 +41,11 @@ class PilotActivation
             foreach ($answers as $answer => $result) {
                 if (! $result['tasks']) {
                     $policy = config('permit-workflow.instant', [])[$sku] ?? [];
+                    if (empty($policy['definition_id'])) {
+                        $errors[] = "{$sku}: Configure a fixed-fee checkout policy with a published instant workflow.";
+
+                        continue;
+                    }
                     $error = $commissioning->instantReadiness($policy);
                     if ($error) {
                         $errors[] = "{$sku} ({$answer}): {$error}";

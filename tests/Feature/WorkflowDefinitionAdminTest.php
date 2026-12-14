@@ -1,0 +1,51 @@
+<?php
+
+use Illuminate\Support\Facades\DB;
+use Tests\TestCase;
+use Webkul\User\Models\Admin;
+use Webkul\User\Models\Role;
+
+uses(TestCase::class);
+
+test('commissioning staff can review and publish a YAML version without selecting it for checkout', function () {
+    $role = Role::factory()->create(['permission_type' => 'custom', 'permissions' => ['permit-commissioning']]);
+    $admin = Admin::factory()->create(['role_id' => $role->id, 'status' => true]);
+    $yaml = file_get_contents(app_path('Domain/BusinessPermits/Definitions/office-permit.v1.yaml'));
+    $route = 'admin.permit-commissioning.definitions.';
+    $activations = DB::table('permit_pilot_activations')->count();
+
+    $this->actingAs($admin, 'admin')->get(route($route.'create', ['template' => 'office']))
+        ->assertOk()->assertSee('Save and review draft')->assertSee('workflow: office_permit');
+    $this->post(route($route.'store'), ['municipality' => 'workflow-admin-test', 'yaml' => 'steps: ['])
+        ->assertSessionHasErrors('yaml');
+    $wrongProfile = str_replace('workflow: office_permit', 'workflow: staff_permit', $yaml);
+    $this->post(route($route.'store'), ['municipality' => 'workflow-admin-test', 'yaml' => $wrongProfile])
+        ->assertSessionHasErrors('yaml');
+
+    $response = $this->post(route($route.'store'), ['municipality' => 'workflow-admin-test', 'yaml' => $yaml]);
+    $record = DB::table('permit_workflow_definitions')->where('municipality_key', 'workflow-admin-test')->first();
+    $response->assertRedirect(route($route.'show', $record->id));
+    expect($record->published_at)->toBeNull();
+
+    $this->post(route($route.'publish', $record->id), ['token' => str_repeat('a', 64)])
+        ->assertSessionHasErrors('publish');
+
+    $this->get(route($route.'show', $record->id))->assertOk()
+        ->assertSee('Steps and transitions')->assertSee('Validation passed')->assertSee('Publish workflow definition');
+    $token = session('permit-definition-review.token');
+    $this->post(route($route.'publish', $record->id), compact('token'))
+        ->assertRedirect(route($route.'show', $record->id));
+    expect(DB::table('permit_workflow_definitions')->find($record->id)->published_at)->not->toBeNull()
+        ->and(DB::table('permit_pilot_activations')->count())->toBe($activations);
+
+    $this->get(route($route.'create', ['from' => $record->id]))->assertOk()->assertSee('version: 2');
+    $this->post(route($route.'store'), ['municipality' => 'workflow-admin-test', 'yaml' => $yaml])
+        ->assertSessionHasErrors('yaml');
+});
+
+test('permit reviewers without commissioning access cannot create workflow definitions', function () {
+    $role = Role::factory()->create(['permission_type' => 'custom', 'permissions' => ['business-permits']]);
+    $admin = Admin::factory()->create(['role_id' => $role->id, 'status' => true]);
+
+    $this->actingAs($admin, 'admin')->post(route('admin.permit-commissioning.definitions.store'), [])->assertStatus(401);
+});

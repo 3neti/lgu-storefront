@@ -1,10 +1,12 @@
 <x-admin::layouts>
     <x-slot:title>Office coordination</x-slot:title>
-    <div class="flex flex-col gap-4 p-6">
+    <div class="permit-admin">
+        @include('business-permits.admin-nav')
+
         <a href="{{ route('admin.business-permits.show', $application) }}">← Application #{{ $application }}</a>
         <h1 class="text-xl font-semibold">Office coordination</h1>
-        @if(session('status')) <p role="status">{{ session('status') }}</p> @endif
-        @foreach($errors->all() as $error) <p role="alert">{{ $error }}</p> @endforeach
+        @if(session('status')) <p role="status" class="permit-admin__notice permit-admin__notice--success">{{ session('status') }}</p> @endif
+        @foreach($errors->all() as $error) <p role="alert" class="permit-admin__notice permit-admin__notice--error">{{ $error }}</p> @endforeach
         @if ($correction)
             <p>Current charge classification: {{ $correction->corrected_name }} ({{ $correction->corrected_sku }}). {{ $correction->reason }}</p>
         @endif
@@ -14,6 +16,9 @@
                 <input type="hidden" name="action" value="route">
                 <label>Routing context <input name="context" required maxlength="255"></label>
                 <p>Enter instructions for each office you want to assign.</p>
+                @if (bouncer()->hasPermission('permit-maintenance'))
+                    <a class="permit-admin__master" href="{{ route('admin.permit-maintenance.offices', ['municipality' => $municipality]) }}">Manage permit offices</a>
+                @endif
                 @foreach($offices as $office)
                     <label>{{ $office->name }} <input name="instructions[{{ $office->id }}]" maxlength="255"></label>
                 @endforeach
@@ -21,7 +26,7 @@
             </form>
         @endif
         @forelse($work as $item)
-            <section class="rounded-lg border p-4">
+            <section class="permit-admin__card permit-admin__stack">
                 <h2 class="font-semibold">{{ $item->office_name }}</h2>
                 <p>{{ $item->instructions }}</p>
                 @if($item->ordered_at)
@@ -32,7 +37,7 @@
                 @endif
                 @if($action === 'collect_office_orders' && !$item->ordered_at && $item->may_act)
                     @if ($correctionOptions && $item->assignment)
-                        <form method="POST" class="mb-4 flex flex-col gap-3">
+                        <form method="POST" class="permit-admin__disclosure permit-admin__stack">
                             @csrf
                             <input type="hidden" name="action" value="correct-classification">
                             <input type="hidden" name="office" value="{{ $item->office_id }}">
@@ -43,6 +48,10 @@
                                     @endforeach
                                 </select>
                             </label>
+                            @if (bouncer()->hasPermission('catalog.products'))
+                                <a class="permit-admin__master" href="{{ route('admin.catalog.products.index') }}">View catalogue classifications</a>
+                            @endif
+                            <p class="permit-admin__muted">Options follow the rule revision pinned to this application.</p>
                             <label>Reason for correction <input name="reason" required maxlength="255"></label>
                             <button class="secondary-button">Record classification correction</button>
                         </form>
@@ -65,7 +74,7 @@
                     </form>
                 @endif
                 @if ($item->assignment)
-                    <p>Routing: {{ match ($item->assignment->kind) {
+                    <p class="permit-admin__pill">Routing: {{ match ($item->assignment->kind) {
                         'office' => 'Office inbox', 'officer' => 'Assigned officer', 'delegate' => 'Authorized delegate',
                         default => 'Waiting for an authorized assignment',
                     } }}</p>
@@ -80,6 +89,7 @@
                                     @foreach ($item->eligible_staff as $id => $name)<option value="{{ $id }}">{{ $name }}</option>@endforeach
                                 </select>
                             </label>
+                            <a class="permit-admin__master" href="{{ route('admin.permit-maintenance.assignments', ['municipality' => $municipality]) }}">Manage office memberships</a>
                             <label>Reason for reassignment <input name="reason" required maxlength="255"></label>
                             <button class="secondary-button">Reassign task</button>
                         </form>
@@ -87,10 +97,10 @@
                 @endif
             </section>
         @empty
-            <p>No office assignments for your account on this application.</p>
+            <p class="permit-admin__card permit-admin__empty">No office assignments for your account on this application.</p>
         @endforelse
         @if ($history->isNotEmpty())
-            <section class="rounded border p-4">
+            <section class="permit-admin__card permit-admin__stack">
                 <h2 class="font-semibold">Assignment history</h2>
                 @foreach ($history as $event)
                     <p>{{ $event->created_at }} · {{ $event->actor_name ?? ($event->actor_id ? 'Staff #'.$event->actor_id : 'Municipal permit system') }} · {{ $event->kind }} {{ $event->assignee_name }} · {{ $event->reason }}</p>

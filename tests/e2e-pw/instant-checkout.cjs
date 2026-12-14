@@ -147,8 +147,9 @@ async function commissioned(browser, owner, outsider, pilot) {
     await page.reload();
     assert.equal(await page.getByRole('link', { name: /Review assessment and payment/ }).count(), 0);
     await preparer.goto(base + '/admin/permit-assessments');
-    await click(preparer, /Start assessment/);
-    await preparer.getByText('Complete the previous workflow tasks before starting assessment.', { exact: true }).waitFor();
+    const blockedAssessment = preparer.getByRole('row', { name: /TEST ONLY Altered Premises/ });
+    await blockedAssessment.getByText('Waiting for Engineering', { exact: true }).waitFor();
+    assert.equal(await blockedAssessment.getByRole('button', { name: 'Start assessment' }).count(), 0);
 
     const engineer = await staff(browser, 'approver');
     await engineer.goto(base + '/admin/permit-office-inbox');
