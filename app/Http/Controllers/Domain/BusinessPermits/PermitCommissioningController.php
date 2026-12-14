@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers\Domain\BusinessPermits;
 
+use App\Domain\BusinessPermits\CommissioningFeeForm;
 use App\Domain\BusinessPermits\CommissioningRulePreview;
 use App\Domain\BusinessPermits\CommissioningRulePublication;
 use App\Domain\BusinessPermits\PermitCommissioning;
@@ -63,6 +64,25 @@ class PermitCommissioningController
         return redirect()->route('admin.permit-commissioning.show')->with('status', "Pilot activation #{$id} is active for new submissions.");
     }
 
+    public function editFees(Request $request, PermitCommissioning $commissioning): View
+    {
+        $municipalities = DB::table('permit_offices')->where('active', true)->distinct()->orderBy('municipality_key')->pluck('municipality_key');
+        $skus = $commissioning->skus();
+        $defaults = $request->boolean('resume') ? $request->session()->get('permit-fee-form', []) : [];
+
+        return view('business-permits.fee-rules', compact('municipalities', 'skus', 'defaults'));
+    }
+
+    public function reviewFees(Request $request, CommissioningFeeForm $form, CommissioningRulePublication $publication): View
+    {
+        $input = $request->only(['municipality', 'authority', 'category', 'treasury_outcome', 'treasury_fee', 'engineering_outcome', 'engineering_fee', 'classifications']);
+        $data = $form->rules($input);
+        $review = $this->ruleReview($request, $publication, $data, true);
+        $request->session()->put('permit-fee-form', $input);
+
+        return $review;
+    }
+
     public function previewRules(Request $request, CommissioningRulePreview $preview): View
     {
         $draft = config('permit-rule-preview');
@@ -79,13 +99,19 @@ class PermitCommissioningController
             'municipality' => ['required', 'regex:/\A[a-z][a-z0-9_-]{0,63}\z/'],
             'rules' => 'required|string|max:32000',
         ]);
+
+        return $this->ruleReview($request, $publication, $data);
+    }
+
+    private function ruleReview(Request $request, CommissioningRulePublication $publication, array $data, bool $feeForm = false): View
+    {
         $results = $publication->review($data['municipality'], $data['rules']);
         $token = bin2hex(random_bytes(32));
         $request->session()->put('permit-rule-review', $data + [
-            'token' => $token, 'actor' => auth()->guard('admin')->id(), 'expires' => now()->addMinutes(15)->timestamp,
+            'token' => $token, 'actor' => auth()->guard('admin')->id(), 'expires' => now()->addMinutes(15)->timestamp, 'fee_form' => $feeForm,
         ]);
 
-        return view('business-permits.rule-review', compact('results', 'token', 'data'));
+        return view('business-permits.rule-review', compact('results', 'token', 'data', 'feeForm'));
     }
 
     public function publishRules(Request $request, CommissioningRulePublication $publication): RedirectResponse
@@ -97,7 +123,11 @@ class PermitCommissioningController
         }
         $id = $publication->publish($review['municipality'], $review['rules'], $review['actor']);
 
-        return redirect()->route('admin.permit-commissioning.rule-preview')->with('status', "Published rule revision #{$id} for commissioning review.");
+        $destination = ($review['fee_form'] ?? false)
+            ? redirect()->route('admin.permit-commissioning.fees.edit', ['resume' => 1])
+            : redirect()->route('admin.permit-commissioning.rule-preview');
+
+        return $destination->with('status', "Published rule revision #{$id} for commissioning review.");
     }
 
     public function review(Request $request, PermitCommissioning $commissioning): RedirectResponse

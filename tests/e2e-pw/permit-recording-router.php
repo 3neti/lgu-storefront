@@ -84,35 +84,12 @@ if (in_array($profile, ['instant', 'commissioned', 'development'], true)) {
     ] + ($development ? ['system_actor' => 'municipal-permit-system'] : ['preparer' => 1, 'verifier' => 2, 'approver' => 3]);
     config(['permit-workflow.instant' => ['MAYOR-MANUFACTURER-1' => $policy]]);
     if ($commissioned) {
-        $revision = $db::table('permit_rule_revisions')->where('municipality_key', 'browser-test')->value('id');
-        if (! $revision) {
-            foreach (['treasury', 'engineering'] as $code) {
-                $officeId = $db::table('permit_offices')->insertGetId(['municipality_key' => 'browser-test', 'code' => $code, 'name' => ucfirst($code)]);
-                if ($code === 'engineering') {
-                    $db::table('permit_office_memberships')->insert(['office_id' => $officeId, 'admin_id' => 3]);
-                }
-            }
-            $rules = config('permit-rule-preview');
-            $rules['default']['authority'] = $policy['authority'];
-            $rules['default']['fees']['treasury']['minor'] = 500;
-            $rules['skus']['MAYOR-MANUFACTURER-2']['fees']['treasury'] = ['outcome' => 'fixed', 'minor' => 750];
-            $revision = $app->make(CommissioningRulePublication::class)
-                ->publish('browser-test', json_encode($rules, JSON_THROW_ON_ERROR), 1);
-        }
         config(['permit-workflow.rule_revision_id' => null, 'permit-workflow.rule_office_definition_id' => null]);
         config(['permit-workflow.instant.MAYOR-MANUFACTURER-2' => array_replace($policy, ['amount' => '7.50'])]);
-        if ($path === '/__commissioned_fixture' && $_SERVER['REQUEST_METHOD'] === 'GET') {
-            $replacement = $db::table('permit_rule_revisions')->where('municipality_key', 'browser-test')->where('id', '<>', $revision)->value('id');
-            if (! $replacement) {
-                $rules = json_decode($db::table('permit_rule_revisions')->find($revision)->rules, true, flags: JSON_THROW_ON_ERROR);
-                $rules['skus']['MAYOR-MANUFACTURER-1']['fees']['treasury'] = ['outcome' => 'fixed', 'minor' => 500];
-                $replacement = $app->make(CommissioningRulePublication::class)
-                    ->publish('browser-test', json_encode($rules, JSON_THROW_ON_ERROR), 1);
-            }
-            header('Content-Type: application/json');
-            echo json_encode(compact('revision', 'replacement'), JSON_THROW_ON_ERROR);
-
-            return true;
+        if (! $db::table('permit_offices')->where('municipality_key', 'browser-test')->exists()) {
+            $db::table('permit_offices')->insert(['municipality_key' => 'browser-test', 'code' => 'treasury', 'name' => 'Treasury']);
+            $engineering = $db::table('permit_offices')->insertGetId(['municipality_key' => 'browser-test', 'code' => 'engineering', 'name' => 'Engineering']);
+            $db::table('permit_office_memberships')->insert(['office_id' => $engineering, 'admin_id' => 3]);
         }
         if ($path === '/__commissioned_state' && $_SERVER['REQUEST_METHOD'] === 'GET') {
             header('Content-Type: application/json');

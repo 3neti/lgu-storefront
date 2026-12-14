@@ -31,3 +31,43 @@ test('municipal fee rule revisions require review and are published exactly once
     expect($rows->count())->toBe(1)
         ->and($rows->value('fingerprint'))->toBe(hash('sha256', $rules));
 });
+
+test('the fee editor previews fixed and no-charge outcomes and publishes the reviewed Engineering exception', function () {
+    $municipality = 'fee-form-'.Str::lower((string) Str::ulid());
+    $role = Role::factory()->create(['permission_type' => 'custom', 'permissions' => ['permit-commissioning']]);
+    $admin = Admin::factory()->create(['role_id' => $role->id, 'status' => true]);
+    $this->actingAs($admin, 'admin');
+    foreach (['treasury', 'engineering'] as $office) {
+        DB::table('permit_offices')->insert(['municipality_key' => $municipality, 'code' => $office, 'name' => ucfirst($office)]);
+    }
+    $form = [
+        'municipality' => $municipality, 'authority' => 'TEST ONLY', 'category' => 'manufacturing',
+        'treasury_outcome' => 'fixed', 'treasury_fee' => '5.05', 'engineering_outcome' => 'no_charge',
+        'classifications' => [
+            ['sku' => 'MAYOR-MANUFACTURER-1', 'outcome' => 'inherit'],
+            ['sku' => 'MAYOR-MANUFACTURER-2', 'outcome' => 'fixed', 'fee' => '7.5', 'site_visit' => '1'],
+        ],
+    ];
+    $url = route('admin.permit-commissioning.fees.review');
+    $this->get(route('admin.permit-commissioning.fees.edit'))->assertOk()->assertSee('Fee rules editor');
+    $this->post($url, array_replace($form, ['treasury_fee' => '0']))->assertSessionHasErrors('treasury_fee');
+    $missingOverride = $form;
+    unset($missingOverride['classifications'][1]['fee']);
+    $this->post($url, $missingOverride)->assertSessionHasErrors('classifications.1.fee');
+    $duplicateSku = $form;
+    $duplicateSku['classifications'][1]['sku'] = $duplicateSku['classifications'][0]['sku'];
+    $this->post($url, $duplicateSku)->assertSessionHasErrors();
+
+    $review = $this->post($url, $form)
+        ->assertOk()->assertSee('₱5.05')->assertSee('₱7.50')->assertSee('Engineering · No charge')->assertSee('Engineering · Site visit');
+    $revisions = DB::table('permit_rule_revisions')->where('municipality_key', $municipality);
+    expect($revisions->count())->toBe(0);
+    $this->post(route('admin.permit-commissioning.rules.publish'), ['token' => $review->viewData('token')])
+        ->assertRedirect(route('admin.permit-commissioning.fees.edit', ['resume' => 1]));
+
+    $rules = json_decode($revisions->sole()->rules, true, flags: JSON_THROW_ON_ERROR);
+    expect($rules['default']['fees']['treasury']['minor'])->toBe(505)
+        ->and($rules['categories']['manufacturing']['fees']['engineering']['outcome'])->toBe('no_charge')
+        ->and($rules['skus']['MAYOR-MANUFACTURER-2']['fees']['treasury']['minor'])->toBe(750)
+        ->and($rules['skus']['MAYOR-MANUFACTURER-2']['exceptions']['altered-premises']['action'])->toBe('Site visit');
+});

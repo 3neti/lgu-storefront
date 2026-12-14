@@ -7,6 +7,9 @@
         <a class="permit-admin__back" href="{{ route('admin.permit-commissioning.show') }}">← Permit Workflow</a>
         <h1 class="permit-admin__title">Preview inherited rules</h1>
         <p>Sample commissioning rules for testing. Preview amounts do not affect checkout.</p>
+        @if (session('status'))
+            <p class="permit-admin__notice permit-admin__notice--success" role="status">{{ session('status') }}</p>
+        @endif
         @foreach ($errors->all() as $error)
             <p role="alert" class="permit-admin__notice permit-admin__notice--error">{{ $error }}</p>
         @endforeach

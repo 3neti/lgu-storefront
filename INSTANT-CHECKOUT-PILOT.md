@@ -93,7 +93,7 @@ Set `PERMIT_RECORDING_DIR` to an output directory to keep the applicant video, t
 PERMIT_RECORDING_PROFILE=commissioned tests/e2e-pw/record-permit-scenario.sh
 ```
 
-The browser creates, reviews, and publishes an office-coordination YAML version before activating the two-SKU fixture. It verifies that the altered-premises application stays pinned to that exact definition and hash through Engineering review, payment, receipt, certification, and permit release. The revised assessment is ₱5.00, and QR Ph is simulated. Set `PERMIT_RECORDING_DIR` to retain the YAML review, published YAML, applicant walkthrough, and test PDFs.
+The browser publishes an office-coordination YAML version, then previews and publishes both fee revisions through the Admin fee rules editor. It verifies that existing applications stay pinned when a replacement revision is activated. It verifies that the altered-premises application stays pinned to that exact definition and hash through Engineering review, payment, receipt, certification, and permit release. The revised assessment is ₱5.00, and QR Ph is simulated. Set `PERMIT_RECORDING_DIR` to retain the YAML review, published YAML, applicant walkthrough, and test PDFs.
 
 ### ₱5.00 standard staff-reviewed rehearsal
 

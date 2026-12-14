@@ -92,6 +92,41 @@ function verifyOfficeDefinition(row, office) {
     assert.equal(row.definition_hash, crypto.createHash('sha256').update(row.published_yaml).digest('hex'));
 }
 
+async function publishFeeRules(admin, replacement = false) {
+    await admin.goto(base + '/admin/permit-workflow/fees');
+    await admin.getByLabel('Municipality key').fill('browser-test');
+    await admin.getByLabel('Fee authority reference').fill('TEST ONLY');
+    await admin.getByLabel('Category key').fill('manufacturing');
+    await admin.getByLabel('Treasury fixed fee (PHP)').fill('5.00');
+    await admin.getByLabel('Engineering fee outcome').selectOption('no_charge');
+    await admin.locator('select[name="classifications[0][sku]"]').selectOption('MAYOR-MANUFACTURER-1');
+    await admin.locator('select[name="classifications[1][sku]"]').selectOption('MAYOR-MANUFACTURER-2');
+    await admin.locator('select[name="classifications[1][outcome]"]').selectOption('fixed');
+    await admin.locator('input[name="classifications[1][fee]"]').fill('7.50');
+    await admin.getByRole('checkbox', { name: /Require an Engineering site visit/ }).nth(1).check();
+    if (replacement) {
+        await admin.locator('select[name="classifications[0][outcome]"]').selectOption('fixed');
+        await admin.locator('input[name="classifications[0][fee]"]').fill('5.00');
+    }
+
+    await click(admin, /^Preview fee rules$/);
+    const ordinary = admin.locator('section').filter({ has: admin.getByRole('heading', { name: 'MAYOR-MANUFACTURER-1', exact: true }) });
+    const exception = admin.locator('section').filter({ has: admin.getByRole('heading', { name: 'MAYOR-MANUFACTURER-2', exact: true }) });
+    await ordinary.getByText('Configured fees: ₱5.00', { exact: true }).first().waitFor();
+    await ordinary.getByText(/Engineering · No charge/).first().waitFor();
+    await exception.getByText('Configured fees: ₱7.50', { exact: true }).waitFor();
+    await exception.getByText('Engineering · Site visit', { exact: true }).waitFor();
+    if (recordingDir) {
+        const filename = replacement ? 'Replacement fee rule review.png' : 'Two-SKU fee rule review.png';
+        await admin.screenshot({ path: recordingDir + '/' + filename, fullPage: true });
+    }
+
+    await click(admin, /^Publish rule revision$/);
+    const published = admin.getByRole('status').getByText(/Published rule revision #/);
+    await published.waitFor();
+    return Number((await published.innerText()).match(/#(\d+)/)[1]);
+}
+
 async function commissioned(browser, owner, outsider, pilot) {
     const state = async () => {
         const response = await owner.context.request.get(base + '/__commissioned_state');
@@ -143,6 +178,8 @@ async function commissioned(browser, owner, outsider, pilot) {
     assert.equal(pending.fee_sku, 'MAYOR-MANUFACTURER-2');
     assert.equal(pending.revision_id, ordinary.revision_id);
     assert.equal(pending.pilot_activation_id, ordinary.pilot_activation_id);
+    pilot.fixture.replacement = await publishFeeRules(preparer, true);
+    assert.notEqual(pilot.fixture.replacement, pilot.fixture.revision);
     await activatePilot(preparer, pilot.fixture.replacement, pilot.fixture.officeDefinition);
     const [stillOrdinary, stillPending] = await state();
     for (const pinned of [stillOrdinary, stillPending]) {
@@ -406,11 +443,8 @@ async function commissioned(browser, owner, outsider, pilot) {
         }
         if (profile === 'commissioned') {
             const admin = await staff(browser, 'preparer');
-            const response = await admin.context().request.get(base + '/__commissioned_fixture');
-            assert.equal(response.status(), 200);
-            const fixture = await response.json();
             const office = await publishWorkflow(admin, base, 'Office coordination', 'office_permit', 1, recordingDir);
-            fixture.officeDefinition = office.definition;
+            const fixture = { revision: await publishFeeRules(admin), officeDefinition: office.definition };
             await activatePilot(admin, fixture.revision, office.definition, true);
             pilot = { admin, fixture, office };
         }

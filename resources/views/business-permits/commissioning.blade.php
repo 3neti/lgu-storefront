@@ -187,7 +187,8 @@
                     <h2>Setup & maintenance</h2>
                     <div class="permit-admin__links">
                         <a href="{{ route('admin.permit-commissioning.definitions.index') }}">Workflow definitions <span aria-hidden="true">→</span></a>
-                        <a href="{{ route('admin.permit-commissioning.rule-preview') }}">Review and publish rules <span aria-hidden="true">→</span></a>
+                        <a href="{{ route('admin.permit-commissioning.fees.edit') }}">Fee rules editor <span aria-hidden="true">→</span></a>
+                        <a href="{{ route('admin.permit-commissioning.rule-preview') }}">Advanced rule entry <span aria-hidden="true">→</span></a>
                         @if (bouncer()->hasPermission('permit-maintenance'))
                             <a href="{{ route('admin.permit-maintenance.offices') }}">Offices and staff assignments <span aria-hidden="true">→</span></a>
                         @endif
