@@ -6,7 +6,7 @@
             <div>
                 <a class="permit-admin__back" href="{{ route('admin.permit-commissioning.show') }}">← Permit Workflow</a>
                 <h1>Fee rules editor</h1>
-                <p>Prepare a fee rule revision for up to two permit classifications.</p>
+                <p>Set the fees applicants should pay for each selected permit classification.</p>
                 <a class="permit-admin__back" href="#fee-calculator">Jump to fee preview ↓</a>
             </div>
         </div>
@@ -97,7 +97,7 @@
                 @foreach ([0, 1] as $index)
                     @if ($index === 1)
                         <details @if (old('classifications.1.sku', $defaults['classifications'][1]['sku'] ?? null) || $errors->has('classifications.1.*')) open @endif>
-                            <summary class="cursor-pointer">Add another classification</summary>
+                            <summary class="cursor-pointer">Add another classification <span class="permit-admin__muted">(up to two per revision)</span></summary>
                     @endif
                     <div class="permit-admin__stack">
                         <div class="permit-admin__fields">
