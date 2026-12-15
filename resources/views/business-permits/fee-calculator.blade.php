@@ -1,6 +1,14 @@
 <section class="permit-admin__card permit-admin__stack" id="fee-calculator" style="scroll-margin-top: 5rem">
     <h2>Preview fee estimates</h2>
-    <p class="permit-admin__muted">Preview the rules below with sample answers. Blank fields use the sample defaults. Estimates are for review only.</p>
+    @if ($guidedFeePreview ?? false)
+        <p class="permit-admin__muted">These estimates use the fee rules you entered. Change the sample answers to check how the same draft handles different cases.</p>
+    @else
+        <p>Complete the fee settings above, then click <strong>Preview fee rules</strong> to see the results for your draft.</p>
+        <details @if (isset($calculatorResult) || $errors->hasAny(['sku', 'employees', 'floor_area', 'altered', 'calculator_rules', 'draft', 'draft.*'])) open @endif>
+            <summary class="cursor-pointer">Try a sample estimate</summary>
+            <div class="permit-admin__stack">
+                <p class="permit-admin__muted">Practice with a sample schedule and example rates. These amounts are separate from the fee settings above.</p>
+    @endif
     @if ($skus === [])
         <p>No active permit classifications are available. Add a permit classification to the catalogue to calculate an estimate.</p>
     @else
@@ -37,13 +45,17 @@
                     </div>
                 </fieldset>
             </div>
-            <details id="permit-calculator-rules" @if ($errors->has('calculator_rules') || $errors->has('draft') || $errors->has('draft.*')) open @endif>
-                <summary class="cursor-pointer">Edit draft rules (advanced)</summary>
-                <label class="mt-3">Draft fee rules (JSON)
-                    <textarea name="calculator_rules" rows="14" maxlength="64000">{{ old('calculator_rules', $calculatorInput['calculator_rules'] ?? $calculatorDefaults['calculator_rules']) }}</textarea>
-                </label>
-                <p class="permit-admin__muted">The sample schedule uses synthetic rates. Use a distinct key for each fee component, enter fees in centavos, and write area limits as decimal strings in square metres. Use null for an open upper limit.</p>
-            </details>
+            @if ($guidedFeePreview ?? false)
+                <input type="hidden" name="calculator_rules" value="{{ $calculatorInput['calculator_rules'] }}">
+            @else
+                <details id="permit-calculator-rules" @if ($errors->has('calculator_rules') || $errors->has('draft') || $errors->has('draft.*')) open @endif>
+                    <summary class="cursor-pointer">Edit draft rules (advanced)</summary>
+                    <label class="mt-3">Draft fee rules (JSON)
+                        <textarea name="calculator_rules" rows="14" maxlength="64000">{{ old('calculator_rules', $calculatorInput['calculator_rules'] ?? $calculatorDefaults['calculator_rules']) }}</textarea>
+                    </label>
+                    <p class="permit-admin__muted">The sample schedule uses synthetic rates. Use a distinct key for each fee component, enter fees in centavos, and write area limits as decimal strings in square metres. Use null for an open upper limit.</p>
+                </details>
+            @endif
             <div class="flex flex-wrap items-center gap-3">
                 <button class="primary-button">Calculate estimate</button>
                 <a href="{{ route('admin.permit-commissioning.fees.edit', ($guidedFeePreview ?? false) ? ['resume' => 1] : []) }}#fee-calculator">Reset sample</a>
@@ -56,7 +68,7 @@
                 @php
                     $money = fn (int $minor) => '₱'.number_format(intdiv($minor, 100)).'.'.str_pad((string) ($minor % 100), 2, '0', STR_PAD_LEFT);
                     $sections = [
-                        'Classifications in this draft' => array_intersect_key($calculatorCoverage, array_flip($configuredSkus)),
+                        ($guidedFeePreview ?? false) ? 'Classifications in this draft' : 'Classifications in this sample' => array_intersect_key($calculatorCoverage, array_flip($configuredSkus)),
                         'All catalogue classifications' => $calculatorCoverage,
                     ];
                 @endphp
@@ -89,7 +101,7 @@
                                                 $source = $coverage['lines']['fee:treasury']['source'] ?? null;
                                                 $feeRule = match (true) {
                                                     ! in_array($sku, $configuredSkus, true) => 'No fee rule in this draft',
-                                                    $source === 'Municipality' => 'Municipality-wide fee',
+                                                    $source === 'Municipality' => 'LGU-wide fee',
                                                     str_starts_with($source ?? '', 'Category: ') => 'Shared fee group',
                                                     str_starts_with($source ?? '', 'SKU: ') => 'Custom fee',
                                                     default => 'No Treasury fee in this draft',
@@ -119,6 +131,10 @@
         </div>
         <p id="permit-calculator-stale" hidden role="status">Inputs changed. Calculate again to update the estimate.</p>
     @endisset
+    @unless ($guidedFeePreview ?? false)
+            </div>
+        </details>
+    @endunless
 </section>
 
 @push('scripts')

@@ -93,7 +93,7 @@ class PermitCommissioningController
         unset($options);
 
         return view('business-permits.fee-rules', compact('municipalities', 'skus', 'defaults', 'classificationNames', 'classificationGroups') + [
-            'calculatorDefaults' => $this->calculatorDefaults($skus, $saved['rules'] ?? null),
+            'calculatorDefaults' => $this->calculatorDefaults($skus),
         ]);
     }
 
@@ -195,6 +195,7 @@ class PermitCommissioningController
             'calculatorCoverage' => $coverage,
             'configuredSkus' => array_keys($draft['skus']),
             'guidedFeePreview' => $request->boolean('resume') && $request->session()->has('permit-fee-form'),
+            'calculatorDefaults' => $this->calculatorDefaults($skus, $request->boolean('resume') ? $request->session()->get('permit-fee-form.rules') : null),
         ]);
     }
 
@@ -212,7 +213,10 @@ class PermitCommissioningController
             $request->session()->put('permit-fee-form', ['input' => $input, 'rules' => $data['rules']]);
 
             return $this->renderFeeCalculation($request, $commissioning, $calculator, $draft, $sample, $skus)
-                ->with(['defaults' => $input, 'guidedFeePreview' => true]);
+                ->with([
+                    'defaults' => $input, 'guidedFeePreview' => true,
+                    'calculatorDefaults' => $this->calculatorDefaults($skus, $data['rules']),
+                ]);
         }
 
         $review = $this->ruleReview($request, $publication, $data, true);

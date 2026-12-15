@@ -6,10 +6,14 @@
             <div>
                 <a class="permit-admin__back" href="{{ route('admin.permit-commissioning.show') }}">← Permit Workflow</a>
                 <h1>Fee rules editor</h1>
-                <p>Set fees for up to two permit classifications, preview the results, then review the revision before publishing.</p>
-                <a class="permit-admin__back" href="#fee-calculator">Jump to calculator ↓</a>
+                <p>Prepare a fee rule revision for up to two permit classifications.</p>
+                <a class="permit-admin__back" href="#fee-calculator">Jump to fee preview ↓</a>
             </div>
         </div>
+        <p class="permit-admin__notice">
+            Start with the approved fee source. Set the charges and exceptions, then preview the results before publishing.
+            Publishing saves a revision for commissioning. The current checkout policy stays in effect.
+        </p>
         @if (session('status'))
             <p class="permit-admin__notice permit-admin__notice--success" role="status">{{ session('status') }}</p>
         @endif
@@ -22,17 +26,25 @@
         <form id="permit-fee-settings" method="POST" action="{{ route('admin.permit-commissioning.fees.review') }}#fee-calculator" class="permit-admin__stack">
             @csrf
             <section class="permit-admin__card permit-admin__stack">
-                <h2>1. Municipality-wide fee rules</h2>
-                <p class="permit-admin__muted">Set the Treasury fee that selected classifications inherit and cite the approved source.</p>
+                <h2>1. LGU-wide fee rules</h2>
+                <p class="permit-admin__muted">Enter the ordinance, section, or schedule that authorizes these fees. Set the Treasury fee that the selected classifications will use by default.</p>
                 <div class="permit-admin__fields">
-                    <label>Municipality
-                        <select name="municipality" required>
-                            <option value="">Select a municipality</option>
-                            @foreach ($municipalities as $key)
-                                <option value="{{ $key }}" @selected(old('municipality', $defaults['municipality'] ?? ($municipalities->count() === 1 ? $municipalities->first() : '')) === $key)>{{ Str::headline($key) }}</option>
-                            @endforeach
-                        </select>
-                    </label>
+                    @if ($municipalities->count() === 1)
+                        <div>
+                            <div class="text-sm font-semibold">Configured LGU</div>
+                            <p>{{ Str::headline($municipalities->first()) }}</p>
+                            <input type="hidden" name="municipality" value="{{ $municipalities->first() }}">
+                        </div>
+                    @elseif ($municipalities->count() > 1)
+                        <label>LGU commissioning setup
+                            <select name="municipality" required>
+                                <option value="">Choose a commissioning setup</option>
+                                @foreach ($municipalities as $key)
+                                    <option value="{{ $key }}" @selected(old('municipality', $defaults['municipality'] ?? '') === $key)>{{ Str::headline($key) }}</option>
+                                @endforeach
+                            </select>
+                        </label>
+                    @endif
                     <label>Approved fee source
                         <input name="authority" required maxlength="120" value="{{ old('authority', $defaults['authority'] ?? '') }}" placeholder="e.g. Revenue Code Ordinance No. 2025-04, Schedule B">
                     </label>
@@ -49,7 +61,7 @@
                     </div>
                 </div>
                 @if ($municipalities->isEmpty())
-                    <p class="permit-admin__notice">Set up at least one active municipal office before creating fee rules.
+                    <p class="permit-admin__notice">Set up an active office for this LGU before creating fee rules.
                         @if (bouncer()->hasPermission('permit-maintenance'))
                             <a href="{{ route('admin.permit-maintenance.offices') }}">Manage offices</a>
                         @endif
@@ -59,7 +71,7 @@
 
             <section class="permit-admin__card permit-admin__stack">
                 <h2>2. Shared fee rules</h2>
-                <p class="permit-admin__muted">Name this fee group and decide how Engineering charges the classifications selected below.</p>
+                <p class="permit-admin__muted">Name the fee group and set a shared Engineering charge. Choose No charge for a zero fee, or No shared Engineering rule to leave Engineering charges out of this draft.</p>
                 <div class="permit-admin__fields">
                     <label>Fee group name
                         <input name="category" value="{{ old('category', $defaults['category'] ?? '') }}" required maxlength="64" placeholder="e.g. Manufacturing">
@@ -81,7 +93,7 @@
 
             <section class="permit-admin__card permit-admin__stack">
                 <h2>3. Classifications and exceptions</h2>
-                <p class="permit-admin__muted">Use a custom Treasury fee where needed. An Engineering site visit can be required even when the shared fee is zero.</p>
+                <p class="permit-admin__muted">Choose the classifications this draft covers. Keep the LGU-wide Treasury fee or set a custom fee. Require a site visit separately when applicable, even when Engineering charges nothing.</p>
                 @foreach ([0, 1] as $index)
                     @if ($index === 1)
                         <details @if (old('classifications.1.sku', $defaults['classifications'][1]['sku'] ?? null) || $errors->has('classifications.1.*')) open @endif>
@@ -103,7 +115,7 @@
                             </label>
                             <label>Treasury fee for this classification
                                 <select name="classifications[{{ $index }}][outcome]" data-amount="classification-amount-{{ $index }}" required>
-                                    @foreach (['inherit' => 'Use municipality-wide fee', 'fixed' => 'Set a different fee', 'no_charge' => 'No charge'] as $value => $label)
+                                    @foreach (['inherit' => 'Use LGU-wide fee', 'fixed' => 'Set a different fee', 'no_charge' => 'No charge'] as $value => $label)
                                         <option value="{{ $value }}" @selected(old("classifications.$index.outcome", $defaults['classifications'][$index]['outcome'] ?? 'inherit') === $value)>{{ $label }}</option>
                                     @endforeach
                                 </select>
@@ -136,9 +148,12 @@
         @include('business-permits.fee-calculator')
 
         @if ($guidedFeePreview ?? false)
-            <div class="flex flex-wrap items-center gap-3">
-                <button class="primary-button" form="permit-fee-settings" name="intent" value="review">Review for publication</button>
-                <a href="#permit-fee-settings">Back to fee settings</a>
+            <div class="permit-admin__stack">
+                <p class="permit-admin__muted">Check the fee lines and any required office work. On the review screen, confirm the approved source and what changes when premises are altered.</p>
+                <div class="flex flex-wrap items-center gap-3">
+                    <button class="primary-button" form="permit-fee-settings" name="intent" value="review">Review for publication</button>
+                    <a href="#permit-fee-settings">Back to fee settings</a>
+                </div>
             </div>
         @endif
     </div>

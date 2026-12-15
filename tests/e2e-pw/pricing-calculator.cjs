@@ -27,6 +27,11 @@ async function run() {
             assert.match(await breakdown.innerText(), new RegExp(amount));
         };
 
+        await page.getByText('Publishing saves a revision for commissioning.', { exact: false }).waitFor();
+        await calculator.getByText('Complete the fee settings above, then click', { exact: false }).waitFor();
+        assert.equal(await submit.isVisible(), false);
+        await calculator.getByText('Try a sample estimate', { exact: true }).click();
+        assert.equal(await submit.isVisible(), true);
         assert.equal(await sku.inputValue(), 'MAYOR-MANUFACTURER-1');
         assert.equal(await employees.inputValue(), '1');
         assert.equal(await area.inputValue(), '25.00');
@@ -78,6 +83,8 @@ async function run() {
         assert.equal(await breakdown.isVisible(), false);
         await calculator.getByRole('link', { name: 'Reset sample' }).click();
         await page.waitForURL('**/admin/permit-workflow/fees#fee-calculator');
+        assert.equal(await submit.isVisible(), false);
+        await calculator.getByText('Try a sample estimate', { exact: true }).click();
         assert.equal(await area.inputValue(), '25.00');
         if (process.env.PERMIT_RECORDING_DIR) {
             await submit.click();
@@ -86,7 +93,9 @@ async function run() {
         }
         await page.goto(base + '/admin/permit-workflow/fees');
         const editor = page.locator('#permit-fee-settings');
-        assert.equal(await editor.locator('[name=municipality]').inputValue(), 'browser-test');
+        assert.equal(await editor.locator('input[type="hidden"][name=municipality]').inputValue(), 'browser-test');
+        await editor.getByText('Configured LGU', { exact: true }).waitFor();
+        assert.equal(await editor.locator('select[name=municipality]').count(), 0);
         await editor.getByLabel('Approved fee source').fill('Test ordinance, Schedule B');
         await editor.getByLabel('Treasury amount (PHP)', { exact: true }).fill('5.05');
         await editor.getByLabel('Fee group name').fill('Manufacturing Services');
@@ -96,6 +105,8 @@ async function run() {
         await editor.locator('[name="classifications[1][sku]"]').selectOption('MAYOR-MANUFACTURER-2');
         await editor.getByLabel('Require an Engineering site visit when premises are altered').last().check();
         await editor.getByRole('button', { name: 'Preview fee rules' }).click();
+        assert.equal(await calculator.getByText('Try a sample estimate', { exact: true }).count(), 0);
+        await calculator.getByText('These estimates use the fee rules you entered.', { exact: false }).waitFor();
         await calculator.getByRole('region', { name: 'Classifications in this draft' }).getByText('₱5.05 estimated').first().waitFor();
         await total('₱5[.]05');
         await sku.selectOption('MAYOR-MANUFACTURER-2');

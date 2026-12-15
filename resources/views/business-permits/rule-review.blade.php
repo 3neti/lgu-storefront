@@ -25,7 +25,7 @@
                         <p>Approved fee source · {{ $result['authority'] }}</p>
                     @endif
                     @foreach ($result['fees'] as $office => $fee)
-                        <p>{{ Str::headline($office) }} · {{ $fee['outcome'] === 'no_charge' ? 'No charge' : Str::headline($fee['outcome']) }} @if($fee['outcome'] === 'fixed') · ₱{{ number_format($fee['minor'] / 100, 2) }} @endif · {{ match (true) { $fee['source'] === 'Municipality' => 'Municipality-wide fee', str_starts_with($fee['source'], 'Category: ') => 'Shared fee group', default => 'Custom fee' } }}</p>
+                        <p>{{ Str::headline($office) }} · {{ $fee['outcome'] === 'no_charge' ? 'No charge' : Str::headline($fee['outcome']) }} @if($fee['outcome'] === 'fixed') · ₱{{ number_format($fee['minor'] / 100, 2) }} @endif · {{ match (true) { $fee['source'] === 'Municipality' => 'LGU-wide fee', str_starts_with($fee['source'], 'Category: ') => 'Shared fee group', default => 'Custom fee' } }}</p>
                     @endforeach
                     @foreach ($result['tasks'] as $task)
                         <p>{{ Str::headline($task['office']) }} · {{ $task['action'] }}</p>
