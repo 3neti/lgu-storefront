@@ -147,6 +147,80 @@
 
         @include('business-permits.fee-calculator')
 
+        <section id="saved-fee-preview" class="permit-admin__card permit-admin__stack">
+            <h2>Preview saved fee rules</h2>
+            <p class="permit-admin__muted">Use saved rules with classifications from the Bagisto catalogue. These drafts are for preview.</p>
+            @isset($savedFeeNotice)
+                <p role="status" class="permit-admin__notice permit-admin__notice--success">{{ $savedFeeNotice }}</p>
+            @endisset
+
+            @if ($savedFeeDrafts->isNotEmpty())
+                <form method="POST" action="{{ route('admin.permit-commissioning.fees.calculate') }}#saved-fee-preview" class="permit-admin__stack">
+                    @csrf
+                    <input type="hidden" name="sample" value="saved-fees">
+                    <div class="permit-admin__fields">
+                        <label>Saved fee draft
+                            <select name="fee_draft" required>
+                                @foreach ($savedFeeDrafts as $record)
+                                    <option value="{{ $record->id }}" @selected((int) old('fee_draft', $savedFeeDraft->id ?? 0) === $record->id)>
+                                        {{ $record->name }} · #{{ $record->id }} · {{ Str::headline($record->municipality_key) }}
+                                    </option>
+                                @endforeach
+                            </select>
+                        </label>
+                        @foreach ([0, 1] as $index)
+                            <label>{{ $index === 0 ? 'Line of business' : 'Second line of business (optional)' }}
+                                <select name="businesses[]" @required($index === 0)>
+                                    <option value="">Choose a classification</option>
+                                    @foreach ($classificationNames as $sku => $name)
+                                        <option value="{{ $sku }}" @selected(old("businesses.$index", $savedFeeInput['businesses'][$index] ?? '') === $sku)>{{ $name }}</option>
+                                    @endforeach
+                                </select>
+                            </label>
+                        @endforeach
+                        <label>Employee count
+                            <input name="employees" type="number" min="0" max="1000000" value="{{ old('employees', $savedFeeInput['employees'] ?? 1) }}">
+                        </label>
+                        <label>Business floor area (m²)
+                            <input name="floor_area" type="number" min="0.01" step="0.01" value="{{ old('floor_area', $savedFeeInput['floor_area'] ?? '25.00') }}">
+                        </label>
+                    </div>
+                    <div><button class="primary-button">Calculate saved draft</button></div>
+                </form>
+            @else
+                <p>Import a YAML draft to start. The product SKUs named in it must already exist in the catalogue.</p>
+            @endif
+
+            @isset($savedFeeResult)
+                <x-permit-fee-breakdown :result="$savedFeeResult" :classification-name="$savedFeeDraft->name.' · Draft #'.$savedFeeDraft->id" :business-names="$classificationNames" />
+            @endisset
+
+            <details @if ($errors->hasAny(['draft_yaml', 'draft_name', 'draft', 'draft.*'])) open @endif>
+                <summary class="cursor-pointer">Import a fee draft</summary>
+                <form method="POST" action="{{ route('admin.permit-commissioning.fees.calculate') }}#saved-fee-preview" class="permit-admin__stack">
+                    @csrf
+                    <input type="hidden" name="sample" value="saved-fees">
+                    <input type="hidden" name="intent" value="import">
+                    <div class="permit-admin__fields">
+                        <label>LGU commissioning setup
+                            <select name="municipality" required>
+                                @foreach ($municipalities as $key)
+                                    <option value="{{ $key }}" @selected(old('municipality') === $key)>{{ Str::headline($key) }}</option>
+                                @endforeach
+                            </select>
+                        </label>
+                        <label>Draft name
+                            <input name="draft_name" maxlength="120" value="{{ old('draft_name') }}" required>
+                        </label>
+                    </div>
+                    <label>Fee draft YAML
+                        <textarea name="draft_yaml" rows="12" maxlength="64000" required>{{ old('draft_yaml') }}</textarea>
+                    </label>
+                    <div><button class="primary-button" @disabled($municipalities->isEmpty())>Save for preview</button></div>
+                </form>
+            </details>
+        </section>
+
         @if ($guidedFeePreview ?? false)
             <div class="permit-admin__stack">
                 <p class="permit-admin__muted">Check the fee lines and any required office work. On the review screen, confirm the approved source and what changes when premises are altered.</p>

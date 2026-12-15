@@ -5,7 +5,9 @@ use App\Domain\BusinessPermits\PermitCommissioning;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
+use Symfony\Component\Yaml\Yaml;
 use Tests\TestCase;
+use Webkul\Product\Models\Product;
 use Webkul\User\Models\Admin;
 use Webkul\User\Models\Role;
 
@@ -114,6 +116,24 @@ test('the assessment estimate itemizes charges and balances proposed receipt gro
     expect($resolved['total_minor'])->toBe(85_000)
         ->and($resolved['receipt_groups'])->toBe(['Treasury fees' => 60_000, 'Tax collections' => 10_000])
         ->and(array_sum($resolved['receipt_groups']) + $resolved['unmapped_subtotal_minor'])->toBe(85_000);
+    foreach ($counts as $table => $count) {
+        expect(DB::table($table)->count())->toBe($count);
+    }
+});
+
+test('the multi-business sample renders scoped estimates without writing financial records', function () {
+    $admin = Admin::factory()->create(['status' => true]);
+    $sample = Yaml::parseFile(config_path('permit-multi-lob-sample.yaml'));
+    foreach (array_keys($sample['businesses']) as $sku) {
+        Product::factory()->virtual()->create(['sku' => $sku]);
+    }
+
+    $counts = collect(['business_permit_assessments', 'orders', 'invoices', 'business_permit_payment_requests', 'business_permit_receipts'])
+        ->mapWithKeys(fn ($table) => [$table => DB::table($table)->count()]);
+    $url = route('admin.permit-commissioning.fees.calculate');
+    $this->actingAs($admin, 'admin')->post($url, [
+        'sample' => 'multi-lob', 'businesses' => array_keys($sample['businesses']), 'health_scenario' => 'fixed',
+    ])->assertOk()->assertSee('₱4,975.00')->assertSee('Fresh Fish Retailer')->assertSee('Egg Dealer');
     foreach ($counts as $table => $count) {
         expect(DB::table($table)->count())->toBe($count);
     }

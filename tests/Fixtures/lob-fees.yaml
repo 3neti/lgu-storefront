@@ -1,0 +1,12 @@
+# Historical LOB labels and fee scopes are reference inputs. Amounts are test fixtures.
+default:
+  authority: Test fixture based on the BPLS assessment scopes
+  components:
+    laminated-id: { label: Laminated ID, office: treasury, outcome: fixed, minor: 2500, scope: per_application }
+categories:
+  food-retail:
+    components:
+      mayors-permit: { label: Mayor’s Permit fee, office: treasury, outcome: fixed, minor: 100000, scope: per_lob }
+skus:
+  MAYOR-FRESH-FISH-RETAILER: { category: food-retail }
+  MAYOR-EGG-DEALER: { category: food-retail }

@@ -38,35 +38,80 @@ final class PermitPricingCalculator
             $lines['component:'.$id] = $component + ['label' => $id];
         }
 
-        $subtotal = 0;
-        $receiptGroups = [];
-        $unmappedSubtotal = 0;
-        $unmappedCount = 0;
         $tasks = $effective['tasks'];
         $issues = $effective['errors'];
         $missing = $effective['question_required'] && $altered === null;
         $invalid = array_diff($issues, ['Answer whether the premises have been altered.']) !== [];
         foreach ($lines as $id => $line) {
             $result = $this->price($line, $employees, $area);
-            $lines[$id] = $result + ['id' => $id, 'charge_type' => $line['charge_type'] ?? 'fee']
-                + array_intersect_key($line, array_flip(['office', 'label', 'source', 'outcome', 'revenue_account', 'receipt_group', 'revision', 'decision']));
-            $amount = $result['amount_minor'] ?? 0;
-            $subtotal += $amount;
-            if ($amount !== 0) {
-                $receiptGroup = trim($line['receipt_group'] ?? '');
-                if ($receiptGroup !== '') {
-                    $receiptGroups[$receiptGroup] = ($receiptGroups[$receiptGroup] ?? 0) + $amount;
-                } else {
-                    $unmappedSubtotal += $amount;
-                    $unmappedCount++;
-                }
-            }
-            if ($result['status'] === 'missing_input') {
-                $missing = true;
-            } elseif ($result['status'] === 'rule_gap') {
-                $invalid = true;
-            } elseif ($result['status'] === 'review_required' && str_starts_with($id, 'component:')) {
+            $lines[$id] = $result + [
+                'id' => $id, 'charge_type' => $line['charge_type'] ?? 'fee',
+                'scope' => $line['scope'] ?? 'per_application', 'authority' => $effective['authority'],
+                'rule' => array_diff_key($line, ['source' => true]),
+            ] + array_intersect_key($line, array_flip(['office', 'label', 'source', 'outcome', 'revenue_account', 'receipt_group', 'revision', 'decision']));
+            $missing = $missing || $result['status'] === 'missing_input';
+            $invalid = $invalid || $result['status'] === 'rule_gap';
+            if ($result['status'] === 'review_required' && str_starts_with($id, 'component:')) {
                 $tasks[] = ['office' => $line['office'], 'action' => 'Determine fee', 'source' => $line['source']];
+            }
+        }
+
+        return $this->summarize($sku, $lines, $tasks, $issues, $effective['authority'], $missing, $invalid);
+    }
+
+    public function calculateForBusinesses(array $draft, array $skus, ?int $employees = null, ?string $area = null, ?bool $altered = null): array
+    {
+        if ($skus === []) {
+            return $this->gap('', 'Select at least one line of business.');
+        }
+
+        $lines = $tasks = $issues = $conflicts = [];
+        $missing = $invalid = false;
+        foreach (array_unique($skus) as $sku) {
+            $result = $this->calculate($draft, $sku, $employees, $area, $altered);
+            $missing = $missing || $result['status'] === 'missing_input';
+            $invalid = $invalid || $result['status'] === 'rule_gap';
+            $issues = [...$issues, ...$result['issues']];
+            foreach ($result['tasks'] as $task) {
+                $tasks[json_encode($task, JSON_THROW_ON_ERROR)] = $task;
+            }
+            foreach ($result['lines'] as $id => $line) {
+                if ($line['scope'] === 'per_lob') {
+                    $key = $id.'@'.$sku;
+                    $lines[$key] = array_replace($line, ['id' => $key, 'business_sku' => $sku]);
+
+                    continue;
+                }
+                if (isset($lines[$id]) && ($lines[$id]['rule'] != $line['rule'] || $lines[$id]['authority'] !== $line['authority'])) {
+                    $conflicts[$id] = 'Conflicting shared rule for '.$line['label'].'. Review the selected activities.';
+                }
+                $lines[$id] ??= $line;
+            }
+        }
+
+        return $this->summarize(
+            implode(', ', array_unique($skus)), array_diff_key($lines, $conflicts), array_values($tasks),
+            array_values(array_unique([...$issues, ...array_values($conflicts)])), null, $missing, $invalid || $conflicts !== [],
+        );
+    }
+
+    private function summarize(string $sku, array $lines, array $tasks, array $issues, ?string $authority, bool $missing, bool $invalid): array
+    {
+        $subtotal = $unmappedSubtotal = $unmappedCount = 0;
+        $receiptGroups = [];
+        foreach ($lines as $line) {
+            $amount = $line['amount_minor'] ?? 0;
+            $subtotal += $amount;
+            if ($amount === 0) {
+                continue;
+            }
+
+            $group = trim($line['receipt_group'] ?? '');
+            if ($group !== '') {
+                $receiptGroups[$group] = ($receiptGroups[$group] ?? 0) + $amount;
+            } else {
+                $unmappedSubtotal += $amount;
+                $unmappedCount++;
             }
         }
 
@@ -84,7 +129,7 @@ final class PermitPricingCalculator
 
         return [
             'sku' => $sku, 'status' => $status, 'lines' => $lines, 'tasks' => $tasks, 'issues' => $issues,
-            'authority' => $effective['authority'],
+            'authority' => $authority,
             'receipt_groups' => $receiptGroups, 'unmapped_subtotal_minor' => $unmappedSubtotal, 'unmapped_count' => $unmappedCount,
             'known_subtotal_minor' => $subtotal, 'total_minor' => $status === 'complete' ? $subtotal : null,
         ];

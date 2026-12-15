@@ -1,4 +1,4 @@
-@props(['result', 'classificationName' => null])
+@props(['result', 'classificationName' => null, 'businessNames' => []])
 
 @php
     $money = static function (int $minor): string {
@@ -24,11 +24,15 @@
                         <tr>
                             <td class="p-2">
                                 <details>
-                                    <summary class="cursor-pointer">{{ $fee['label'] }} · {{ Str::headline($fee['charge_type']) }}</summary>
+                                    <summary class="cursor-pointer">
+                                        {{ $fee['label'] }}
+                                        @isset($fee['business_sku']) · {{ $businessNames[$fee['business_sku']] ?? $fee['business_sku'] }} @endisset
+                                        · {{ Str::headline($fee['charge_type']) }}
+                                    </summary>
                                     <dl class="mt-2">
                                         <dt>Component ID</dt><dd>{{ $fee['id'] }}</dd>
                                         <dt>Rule source</dt><dd>{{ $fee['source'] }}</dd>
-                                        @if ($result['authority']) <dt>Authority</dt><dd>{{ $result['authority'] }}</dd> @endif
+                                        @if ($fee['authority'] ?? $result['authority']) <dt>Authority</dt><dd>{{ $fee['authority'] ?? $result['authority'] }}</dd> @endif
                                         @isset($fee['revision']) <dt>Rule revision</dt><dd>{{ $fee['revision'] }}</dd> @endisset
                                         @isset($fee['input']) <dt>Sample facts</dt><dd>{{ $fee['input'] }}</dd> @endisset
                                         @isset($fee['decision']) <dt>Office decision</dt><dd>{{ $fee['decision'] }}</dd> @endisset

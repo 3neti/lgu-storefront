@@ -6,6 +6,7 @@ use App\Domain\BusinessPermits\CommissioningFeeForm;
 use App\Domain\BusinessPermits\CommissioningRulePreview;
 use App\Domain\BusinessPermits\CommissioningRulePublication;
 use App\Domain\BusinessPermits\PermitCommissioning;
+use App\Domain\BusinessPermits\PermitFeePreviewDraft;
 use App\Domain\BusinessPermits\PermitPricingCalculator;
 use App\Domain\BusinessPermits\PilotActivation;
 use Illuminate\Http\RedirectResponse;
@@ -14,6 +15,8 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
 use Illuminate\View\View;
+use Symfony\Component\Yaml\Exception\ParseException;
+use Symfony\Component\Yaml\Yaml;
 
 class PermitCommissioningController
 {
@@ -95,6 +98,8 @@ class PermitCommissioningController
         return view('business-permits.fee-rules', compact('municipalities', 'skus', 'defaults', 'classificationNames', 'classificationGroups') + [
             'calculatorDefaults' => $this->calculatorDefaults($skus),
             'bplsSample' => $this->bplsSample($calculator),
+            'multiLobSample' => Yaml::parseFile(config_path('permit-multi-lob-sample.yaml')),
+            'savedFeeDrafts' => PermitFeePreviewDraft::whereIn('municipality_key', $municipalities)->latest('id')->get(['id', 'name', 'municipality_key']),
         ]);
     }
 
@@ -140,6 +145,13 @@ class PermitCommissioningController
 
     public function calculateFees(Request $request, PermitCommissioning $commissioning, PermitPricingCalculator $calculator): View
     {
+        if ($request->input('sample') === 'saved-fees') {
+            return $this->savedFeePreview($request, $commissioning, $calculator);
+        }
+        if ($request->input('sample') === 'multi-lob') {
+            return $this->previewMultiLob($request, $commissioning, $calculator);
+        }
+
         $skus = $commissioning->skus();
         abort_if($skus === [], 422, 'Add a permit classification before calculating an estimate.');
         $input = $request->validate([
@@ -159,6 +171,13 @@ class PermitCommissioningController
         $savedRules = $request->boolean('resume') ? $request->session()->get('permit-fee-form.rules') : null;
         $input = array_filter($input, fn ($value) => filled($value)) + $this->calculatorDefaults($skus, $savedRules);
         $draft = json_decode($input['calculator_rules'], true);
+        $this->validatePricingDraft($draft);
+
+        return $this->renderFeeCalculation($request, $commissioning, $calculator, $draft, $input, $skus);
+    }
+
+    private function validatePricingDraft(mixed $draft): void
+    {
         $rules = [
             'draft' => 'required|array:default,categories,skus',
             'draft.default' => 'present|array:authority,fees,exceptions,components',
@@ -181,8 +200,9 @@ class PermitCommissioningController
                 "$layer.exceptions.*.when" => 'required|in:premises_altered',
                 "$layer.exceptions.*.action" => 'required|in:Site visit,Request documents,Manual determination',
                 "$layer.components" => 'sometimes|array|max:25',
-                "$layer.components.*" => 'required|array:label,office,outcome,minor,unit_minor,bands,charge_type,revenue_account,receipt_group,revision,decision',
+                "$layer.components.*" => 'required|array:label,office,outcome,minor,unit_minor,bands,charge_type,revenue_account,receipt_group,revision,decision,scope',
                 "$layer.components.*.label" => 'sometimes|required|string|max:120',
+                "$layer.components.*.scope" => 'sometimes|required|in:per_lob,per_application',
                 "$layer.components.*.office" => 'required|string|max:64',
                 "$layer.components.*.charge_type" => ['sometimes', 'required', Rule::in(PermitPricingCalculator::CHARGE_TYPES)],
                 "$layer.components.*.revenue_account" => 'sometimes|required|string|max:120',
@@ -195,8 +215,84 @@ class PermitCommissioningController
             ];
         }
         validator(['draft' => $draft], $rules)->validate();
+    }
 
-        return $this->renderFeeCalculation($request, $commissioning, $calculator, $draft, $input, $skus);
+    private function savedFeePreview(Request $request, PermitCommissioning $commissioning, PermitPricingCalculator $calculator): View
+    {
+        $view = $this->editFees($request, $commissioning, $calculator);
+        $data = $view->getData();
+        if ($request->input('intent') === 'import') {
+            $input = $request->validate([
+                'municipality' => ['required', Rule::in($data['municipalities']->all())],
+                'draft_name' => 'required|string|max:120',
+                'draft_yaml' => 'required|string|max:64000',
+            ]);
+            try {
+                $draft = Yaml::parse($input['draft_yaml']);
+            } catch (ParseException $exception) {
+                throw ValidationException::withMessages(['draft_yaml' => $exception->getMessage()]);
+            }
+            $this->validatePricingDraft($draft);
+            if ($draft['skus'] === [] || array_diff(array_keys($draft['skus']), $data['skus'])) {
+                throw ValidationException::withMessages(['draft_yaml' => 'Use at least one active Bagisto permit SKU and check that every referenced SKU exists.']);
+            }
+            foreach ($draft['skus'] as $selection) {
+                if (! isset($draft['categories'][$selection['category']])) {
+                    throw ValidationException::withMessages(['draft_yaml' => 'Each SKU must refer to a fee group declared in the draft.']);
+                }
+            }
+            $json = json_encode($draft, JSON_THROW_ON_ERROR);
+            $saved = PermitFeePreviewDraft::firstOrCreate([
+                'municipality_key' => $input['municipality'], 'fingerprint' => hash('sha256', $json),
+            ], ['name' => $input['draft_name'], 'rules' => $json, 'created_by' => auth()->guard('admin')->id()]);
+
+            return $this->editFees($request, $commissioning, $calculator)->with(['savedFeeDraft' => $saved, 'savedFeeNotice' => 'Saved for preview.']);
+        }
+
+        $input = $request->validate([
+            'fee_draft' => ['required', Rule::in($data['savedFeeDrafts']->pluck('id')->all())],
+            'businesses' => 'required|array|min:1|max:2',
+            'businesses.*' => ['nullable', 'distinct', Rule::in($data['skus'])],
+            'employees' => 'nullable|integer|min:0|max:1000000',
+            'floor_area' => 'nullable|string|numeric|gt:0|regex:/\A[0-9]{1,9}(?:\.[0-9]{1,2})?\z/',
+        ]);
+        $input['businesses'] = array_values(array_filter($input['businesses']));
+        if ($input['businesses'] === []) {
+            throw ValidationException::withMessages(['businesses' => 'Choose at least one permit classification.']);
+        }
+        $saved = PermitFeePreviewDraft::findOrFail($input['fee_draft']);
+        $input['employees'] ??= 1;
+        $input['floor_area'] ??= '25.00';
+
+        return $view->with([
+            'savedFeeDraft' => $saved, 'savedFeeInput' => $input,
+            'savedFeeResult' => $calculator->calculateForBusinesses(
+                $saved->document(), $input['businesses'], (int) $input['employees'], $input['floor_area'], false,
+            ),
+        ]);
+    }
+
+    private function previewMultiLob(Request $request, PermitCommissioning $commissioning, PermitPricingCalculator $calculator): View
+    {
+        $view = $this->editFees($request, $commissioning, $calculator);
+        $sample = $view->getData()['multiLobSample'];
+        $input = $request->validate([
+            'businesses' => 'required|array|min:1|max:2',
+            'businesses.*' => ['required', 'distinct', Rule::in(array_keys($sample['businesses']))],
+            'employees' => 'nullable|integer|min:0|max:1000000',
+            'floor_area' => 'nullable|string|numeric|gt:0|regex:/\A[0-9]{1,9}(?:\.[0-9]{1,2})?\z/',
+            'health_scenario' => ['required', Rule::in(array_keys($sample['health_scenarios']))],
+        ]);
+        $draft = $sample['rules'];
+        $health = $sample['health_scenarios'][$input['health_scenario']]['rule'];
+        $draft['default']['components']['health'] = $health + $draft['default']['components']['health'];
+        $input['employees'] ??= 1;
+        $input['floor_area'] ??= '25.00';
+
+        return $view->with([
+            'multiLobInput' => $input,
+            'multiLobResult' => $calculator->calculateForBusinesses($draft, $input['businesses'], (int) $input['employees'], $input['floor_area'], false),
+        ]);
     }
 
     private function renderFeeCalculation(Request $request, PermitCommissioning $commissioning, PermitPricingCalculator $calculator, array $draft, array $input, array $skus): View

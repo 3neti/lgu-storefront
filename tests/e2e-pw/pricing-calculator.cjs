@@ -16,8 +16,8 @@ async function run() {
 
         const calculator = page.locator('#fee-calculator');
         const sku = calculator.getByLabel('Permit classification');
-        const employees = calculator.getByLabel('Employee count');
-        const area = calculator.getByLabel('Business floor area (m²)');
+        const employees = calculator.locator('#permit-calculator-form').getByLabel('Employee count');
+        const area = calculator.locator('#permit-calculator-form').getByLabel('Business floor area (m²)');
         const altered = calculator.getByRole('group', { name: 'Were the premises altered?' });
         const no = altered.getByRole('radio', { name: 'No', exact: true });
         const submit = calculator.getByRole('button', { name: 'Calculate estimate' });
@@ -91,7 +91,7 @@ async function run() {
         await altered.getByRole('radio', { name: 'Yes', exact: true }).evaluate(input => { input.checked = false; });
         await calculator.getByText('Edit draft rules (advanced)', { exact: true }).click();
         await calculator.getByLabel('Draft fee rules (JSON)').fill('');
-        assert.equal(await calculator.locator('form').evaluate(form => form.checkValidity()), true);
+        assert.equal(await calculator.locator('#permit-calculator-form').evaluate(form => form.checkValidity()), true);
         await submit.click();
         await total('₱187[.]34');
         assert.equal(await employees.inputValue(), '1');
@@ -144,6 +144,39 @@ async function run() {
         await page.getByRole('button', { name: 'Publish rule revision' }).click();
         await page.getByRole('status').getByText(/Published rule revision/).waitFor();
         console.log('PASS: Edited, previewed and published the fixed-fee rules in Chromium.');
+
+        await page.goto(base + '/admin/permit-workflow/fees');
+        await calculator.getByText('Try a sample estimate', { exact: true }).click();
+        await picker.selectOption('multi-lob');
+        const multi = calculator.locator('#permit-multi-lob-sample');
+        const fish = multi.getByRole('checkbox', { name: 'Fresh Fish Retailer' });
+        const egg = multi.getByRole('checkbox', { name: 'Egg Dealer' });
+        const calculate = multi.getByRole('button', { name: 'Calculate combined estimate' });
+        const verifyBill = async (amount, rowCount) => {
+            const bill = multi.getByRole('region', { name: 'Fee breakdown' });
+            await bill.getByText('Estimated total ₱' + amount, { exact: true }).waitFor();
+            assert.equal(await bill.locator('tbody tr').count(), rowCount);
+            assert.equal(await bill.getByRole('row').filter({ hasText: 'Laminated ID' }).count(), 1);
+        };
+        await egg.uncheck();
+        await calculate.click();
+        await verifyBill('3,975.00', 7);
+        await fish.uncheck();
+        await egg.check();
+        await calculate.click();
+        await verifyBill('3,975.00', 7);
+        await fish.check();
+        await calculate.click();
+        await verifyBill('4,975.00', 8);
+        await multi.getByLabel('Employee count').fill('2');
+        await calculate.click();
+        await verifyBill('5,000.00', 8);
+        await multi.getByLabel('Health fee scenario').selectOption('pending');
+        await calculate.click();
+        await multi.getByText('Known subtotal ₱4,900.00', { exact: true }).waitFor();
+        assert.equal(await multi.getByText('Estimated total', { exact: false }).count(), 0);
+        console.log('PASS: Fresh Fish Retailer, Egg Dealer, shared charges, employee scaling, and pending Health review.');
+
 
         console.log('PASS: Calculator defaults, blank fields, zero employees, exact area bands, stale estimates, and office review in Chromium.');
     } finally {

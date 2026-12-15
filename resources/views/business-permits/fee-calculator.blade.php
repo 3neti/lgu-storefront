@@ -4,21 +4,63 @@
         <p class="permit-admin__muted">These estimates use the fee rules you entered. Change the sample answers to check how the same draft handles different cases.</p>
     @else
         <p>Complete the fee settings above, then click <strong>Preview fee rules</strong> to see the results for your draft.</p>
-        <details @if (isset($calculatorResult) || $errors->hasAny(['sku', 'employees', 'floor_area', 'altered', 'calculator_rules', 'draft', 'draft.*'])) open @endif>
+        <details @if (isset($calculatorResult) || isset($multiLobResult) || old('sample') === 'multi-lob' || $errors->hasAny(['sku', 'employees', 'floor_area', 'altered', 'calculator_rules', 'draft', 'draft.*'])) open @endif>
             <summary class="cursor-pointer">Try a sample estimate</summary>
             <div class="permit-admin__stack">
                 <p class="permit-admin__muted">Practice with a sample schedule and example rates. These amounts are separate from the fee settings above.</p>
+                @php
+                    $showMultiLob = isset($multiLobResult) || old('sample') === 'multi-lob';
+                @endphp
                 <label for="permit-estimate-sample">Sample assessment
-                    <select id="permit-estimate-sample" aria-controls="permit-micro-sample permit-bpls-sample">
+                    <select id="permit-estimate-sample" aria-controls="permit-micro-sample permit-bpls-sample permit-multi-lob-sample">
                         <option value="micro">Micro industry</option>
                         <option value="bpls">Seven-line BPLS assessment</option>
+                        <option value="multi-lob" @selected($showMultiLob)>Fresh Fish Retailer and Egg Dealer</option>
                     </select>
                 </label>
                 <div id="permit-bpls-sample" hidden>
                     <p class="permit-admin__muted">The fixed amounts are the same ones used in the Bagisto order and invoice test. Revenue accounts and receipt groups are unassigned in this sample.</p>
                     <x-permit-fee-breakdown :result="$bplsSample" classification-name="Seven-line BPLS assessment" />
                 </div>
-                <div id="permit-micro-sample">
+                <div id="permit-multi-lob-sample" @if (! $showMultiLob) hidden @endif>
+                    <p class="permit-admin__muted">Select either activity or both. Shared charges apply once. Rates are synthetic.</p>
+                    <form id="permit-multi-lob-form" method="POST" action="{{ route('admin.permit-commissioning.fees.calculate') }}#fee-calculator" class="permit-admin__stack">
+                        @csrf
+                        <input type="hidden" name="sample" value="multi-lob">
+                        <fieldset>
+                            <legend>Lines of business</legend>
+                            @foreach ($multiLobSample['businesses'] as $sku => $name)
+                                <label class="permit-admin__check">
+                                    <input type="checkbox" name="businesses[]" value="{{ $sku }}" @checked(in_array($sku, (array) old('businesses', $multiLobInput['businesses'] ?? array_keys($multiLobSample['businesses'])), true))>
+                                    {{ $name }}
+                                </label>
+                            @endforeach
+                        </fieldset>
+                        <div class="permit-admin__fields">
+                            <label>Employee count
+                                <input name="employees" type="number" min="0" max="1000000" value="{{ old('employees', $multiLobInput['employees'] ?? 1) }}">
+                            </label>
+                            <label>Business floor area (m²)
+                                <input name="floor_area" type="number" min="0.01" step="0.01" value="{{ old('floor_area', $multiLobInput['floor_area'] ?? '25.00') }}">
+                            </label>
+                            <label>Health fee scenario
+                                <select name="health_scenario">
+                                    @foreach ($multiLobSample['health_scenarios'] as $key => $scenario)
+                                        <option value="{{ $key }}" @selected(old('health_scenario', $multiLobInput['health_scenario'] ?? 'fixed') === $key)>{{ $scenario['label'] }}</option>
+                                    @endforeach
+                                </select>
+                            </label>
+                        </div>
+                        <div><button class="primary-button">Calculate combined estimate</button></div>
+                    </form>
+                    @isset($multiLobResult)
+                        <div id="permit-multi-lob-result">
+                            <x-permit-fee-breakdown :result="$multiLobResult" classification-name="Business permit fee estimate" :business-names="$multiLobSample['businesses']" />
+                        </div>
+                        <p id="permit-multi-lob-stale" hidden role="status">Inputs changed. Calculate again to update the estimate.</p>
+                    @endisset
+                </div>
+                <div id="permit-micro-sample" @if ($showMultiLob) hidden @endif>
     @endif
     @if ($skus === [])
         <p>No active permit classifications are available. Add a permit classification to the catalogue to calculate an estimate.</p>
@@ -155,9 +197,19 @@
             document.addEventListener('change', event => {
                 if (event.target.id !== 'permit-estimate-sample') return;
 
-                const showBpls = event.target.value === 'bpls';
-                document.getElementById('permit-micro-sample').hidden = showBpls;
-                document.getElementById('permit-bpls-sample').hidden = !showBpls;
+                for (const sample of ['micro', 'bpls', 'multi-lob']) {
+                    document.getElementById('permit-' + sample + '-sample').hidden = event.target.value !== sample;
+                }
+            });
+
+            document.addEventListener('input', event => {
+                if (event.target.form?.id !== 'permit-multi-lob-form') return;
+
+                const result = document.getElementById('permit-multi-lob-result');
+                if (result) {
+                    result.hidden = true;
+                    document.getElementById('permit-multi-lob-stale').hidden = false;
+                }
             });
 
             const form = document.getElementById('permit-calculator-form');

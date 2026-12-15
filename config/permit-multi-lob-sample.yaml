@@ -1,0 +1,37 @@
+# Synthetic Admin preview based on the BPLS pro-forma fee scopes.
+businesses:
+  SAMPLE-LOB-FRESH-FISH: Fresh Fish Retailer
+  SAMPLE-LOB-EGG-DEALER: Egg Dealer
+
+rules:
+  default:
+    authority: Synthetic BPLS walkthrough schedule
+    components:
+      engineering: { label: Engineering certificate, office: engineering, outcome: fixed, minor: 15000, scope: per_application }
+      health: { label: Health certificate, office: health, outcome: fixed, minor: 10000, scope: per_application }
+      solid-waste: { label: Solid waste fee, office: menro, outcome: fixed, minor: 250000, scope: per_application }
+      weights: { label: Weights and measures fee, office: assessor, outcome: fixed, minor: 10000, scope: per_application }
+      laminated-id: { label: Laminated ID, office: treasury, outcome: per_employee, unit_minor: 2500, scope: per_application }
+      occupation: { label: Occupation fee, office: treasury, outcome: fixed, minor: 10000, scope: per_application }
+  categories:
+    food-retail:
+      components:
+        mayors-permit: { label: Mayor’s Permit fee, office: treasury, outcome: fixed, minor: 100000, scope: per_lob }
+  skus:
+    SAMPLE-LOB-FRESH-FISH: { category: food-retail }
+    SAMPLE-LOB-EGG-DEALER: { category: food-retail }
+
+health_scenarios:
+  fixed:
+    label: Fixed Health fee
+    rule: { outcome: fixed, minor: 10000 }
+  area:
+    label: Health fee by floor area
+    rule:
+      outcome: area_band
+      bands:
+        - { min: "0.01", max: "100.00", minor: 10000 }
+        - { min: "100.01", max: null, minor: 15000 }
+  pending:
+    label: Health fee needs officer review
+    rule: { outcome: manual }
