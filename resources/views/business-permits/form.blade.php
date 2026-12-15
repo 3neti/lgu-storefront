@@ -57,7 +57,7 @@
                     @if (! empty($rulePin['business_labels']))
                         <p class="civic-fee-card__note">Lines of business · {{ implode(', ', $rulePin['business_labels']) }}</p>
                     @endif
-                    <div class="civic-fee-card__rule"></div><div class="civic-fee-card__info"><span>APPLICATION STATUS</span><strong>{{ $application->exists ? $application->status->label() : 'Draft · Not submitted' }}</strong></div>@if ($application->exists && $application->isEditable())<p class="civic-fee-card__note">Save your latest changes before submitting for review.</p><form method="POST" action="{{ route('business-permits.submit', $application) }}">@csrf
+                    <div class="civic-fee-card__rule"></div><div class="civic-fee-card__info"><span>APPLICATION STATUS</span><strong>{{ $application->exists ? $application->status->label() : 'Draft · Not submitted' }}</strong></div>@if ($application->exists && $application->isEditable())<p class="civic-fee-card__note">Save your latest changes before submitting for review.</p><form method="{{ $application->question_revision_id ? 'GET' : 'POST' }}" action="{{ route($application->question_revision_id ? 'business-permits.review' : 'business-permits.submit', $application) }}">@unless($application->question_revision_id) @csrf @endunless
                     @if ($application->status === \App\Domain\BusinessPermits\ApplicationStatus::Draft)
                         @php
                             $businessOptions = array_diff_key(app(\App\Domain\BusinessPermits\FixedBusinessFees::class)->options($application->fee_sku), [$application->fee_sku => true]);
@@ -73,14 +73,14 @@
                             </label>
                         @endif
                     @endif
-                    @if ($asksAboutAlterations ?? false)
+                    @if (($asksAboutAlterations ?? false) && ! isset($application->question_answers['premises_altered']))
                         <fieldset>
                             <legend>Have the premises been altered?</legend>
                             <label><input type="radio" name="premises_altered" value="yes" required @checked(old('premises_altered') === 'yes')> Yes</label>
                             <label><input type="radio" name="premises_altered" value="no" @checked(old('premises_altered') === 'no')> No</label>
                         </fieldset>
                     @endif
-                    <button class="civic-button" type="submit">Submit for review <span>→</span></button></form>@endif<p class="civic-fee-card__note">Review does not approve a permit or establish an amount due.</p>@if ($paymentId ?? null)<a class="civic-button" href="{{ route('business-permits.payment.show', $paymentId) }}">Review assessment and payment →</a>@endif</aside>
+                    <button class="civic-button" type="submit">{{ $application->question_revision_id ? 'Review and sign' : 'Submit for review' }} <span>→</span></button></form>@endif<p class="civic-fee-card__note">Review does not approve a permit or establish an amount due.</p>@if ($paymentId ?? null)<a class="civic-button" href="{{ route('business-permits.payment.show', $paymentId) }}">Review assessment and payment →</a>@endif</aside>
             </div>
         </div></div>
     </div>

@@ -47,3 +47,5 @@ components/*
 !business-permits/permit-pdf-templates.blade.php
 
 !business-permits/question-import.blade.php
+
+!business-permits/declaration.blade.php

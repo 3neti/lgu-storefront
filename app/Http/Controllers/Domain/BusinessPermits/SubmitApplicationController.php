@@ -7,26 +7,52 @@ use App\Domain\BusinessPermits\ApplicationWorkflow;
 use App\Domain\BusinessPermits\BusinessPermitApplication;
 use App\Domain\BusinessPermits\FixedBusinessFees;
 use App\Domain\BusinessPermits\InstantCheckout;
+use App\Domain\BusinessPermits\PermitDeclaration;
 use App\Domain\BusinessPermits\PermitRulePin;
 use App\Http\Controllers\Controller;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
+use Illuminate\View\View;
 
 class SubmitApplicationController extends Controller
 {
-    public function __invoke(Request $request, BusinessPermitApplication $businessPermit, ApplicationWorkflow $workflow): RedirectResponse
+    public function review(Request $request, BusinessPermitApplication $businessPermit, PermitDeclaration $declarations): View|RedirectResponse
+    {
+        abort_unless((int) $businessPermit->customer_id === (int) auth('customer')->id(), 404);
+        try {
+            $input = $request->validate(['premises_altered' => 'nullable|in:yes,no', 'second_business' => 'nullable|string|max:80']);
+            $declaration = $declarations->prepare($businessPermit, $input);
+        } catch (\Illuminate\Validation\ValidationException $exception) {
+            return redirect()->route('business-permits.edit', $businessPermit)->withErrors($exception->errors())->withInput();
+        }
+
+        return view('business-permits.declaration', [
+            'application' => $businessPermit, 'declaration' => $declaration,
+            'reviewToken' => $declarations->reviewToken($declaration),
+        ]);
+    }
+
+    public function __invoke(Request $request, BusinessPermitApplication $businessPermit, ApplicationWorkflow $workflow, PermitDeclaration $declarations): RedirectResponse
     {
         $customer = auth()->guard('customer')->user();
         $instant = app(InstantCheckout::class);
         $input = $request->validate([
             'premises_altered' => 'sometimes|nullable|in:yes,no',
             'second_business' => 'nullable|string|max:80',
+            'review_token' => 'nullable|string|size:64',
+            'signature' => 'nullable|string|max:220000',
+            'undertaking' => 'sometimes|accepted',
         ]);
-        $answer = $input['premises_altered'] ?? null;
-        $payment = DB::transaction(function () use ($workflow, $instant, $businessPermit, $customer, $answer, $input) {
+        $payment = DB::transaction(function () use ($workflow, $instant, $businessPermit, $customer, $input, $declarations) {
             $draft = BusinessPermitApplication::query()->lockForUpdate()->findOrFail($businessPermit->id);
             abort_unless($draft->customer_id === $customer->id, 404);
+            $answer = $input['premises_altered'] ?? null;
+            if ($draft->question_revision_id) {
+                $declaration = $declarations->prepare($draft, $input);
+                $declarations->record($declaration, $input);
+                $answer = $declaration['premises_altered'];
+            }
             app(FixedBusinessFees::class)->pin($draft, $input['second_business'] ?? null);
             $pin = app(PermitRulePin::class)->pin($draft, filled($answer) ? $answer === 'yes' : null);
             $policy = empty($pin['fixed_business_lines']) && empty($pin['tasks']) && $draft->status === ApplicationStatus::Draft ? $instant->policy($draft->fee_sku, $pin['pilot_activation_id'] ?? null) : null;

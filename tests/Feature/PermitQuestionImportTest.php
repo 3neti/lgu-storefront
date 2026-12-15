@@ -163,4 +163,39 @@ test('commissioning previews workbook question inheritance against both real cat
     expect(\App\Domain\BusinessPermits\BusinessPermitApplication::where('customer_id', $other->id)->sole()->question_answers)
         ->toEqual(['employee_count' => '0', 'floor_area_m2' => null]);
 
+    $this->actingAs($customer, 'customer');
+    $review = route('business-permits.review', $draft);
+    $submit = route('business-permits.submit', $draft);
+    $this->get($review)->assertRedirect(route('business-permits.edit', $draft))->assertSessionHasErrors('business_name');
+    $this->post($submit)->assertSessionHasErrors('business_name');
+    $draft->update([
+        'business_name' => 'Signed Test Shop', 'owner_name' => 'Applicant',
+        'business_address' => 'Market Street', 'nature_of_business' => 'Egg retail', 'contact_number' => '09171234567',
+    ]);
+    $draft->forceFill(['question_answers' => ['floor_area_m2' => '25.50', 'premises_altered' => 'no']])->save();
+    $this->get($review)->assertSessionHasErrors('answers.employee_count');
+    $this->post($submit)->assertSessionHasErrors('answers.employee_count');
+    $draft->forceFill(['question_answers' => $payload['answers']])->save();
+    $page = $this->get($review)->assertOk()->assertSee('Application for Business Permit')
+        ->assertSee('0 employees')->assertSee('25.50')->assertSee('Signature pad');
+    $token = $page->viewData('reviewToken');
+    $signed = ['review_token' => $token, 'undertaking' => '1'];
+    $this->post($submit, $signed)->assertSessionHasErrors('signature');
+    $image = imagecreatetruecolor(600, 200);
+    imagefill($image, 0, 0, imagecolorallocate($image, 255, 255, 255));
+    imageline($image, 10, 20, 200, 50, imagecolorallocate($image, 0, 0, 0));
+    ob_start();
+    imagepng($image);
+    $signed['signature'] = 'data:image/png;base64,'.base64_encode(ob_get_clean());
+    $draft->update(['business_address' => 'Updated Market Street']);
+    $this->post($submit, $signed)->assertSessionHasErrors('signature');
+    $this->assertDatabaseMissing('permit_declarations', ['application_id' => $draft->id]);
+    $signed['review_token'] = $this->get($review)->assertOk()->viewData('reviewToken');
+    $this->post($submit, $signed)->assertSessionHasNoErrors()->assertRedirect();
+    $record = DB::table('permit_declarations')->where('application_id', $draft->id)->sole();
+    $declaration = json_decode($record->declaration, true, flags: JSON_THROW_ON_ERROR);
+    expect($declaration['details']['business_address'])->toBe('Updated Market Street')
+        ->and($declaration['answers']['employee_count'])->toBe('0')
+        ->and($draft->fresh()->status->value)->not->toBe('draft');
+
 });

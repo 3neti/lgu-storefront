@@ -60,5 +60,5 @@ return Application::configure(basePath: dirname(__DIR__))
         $schedule->command('permits:reconcile-instant')->everyMinute()->withoutOverlapping();
     })
     ->withExceptions(function (Exceptions $exceptions) {
-        //
+        $exceptions->dontFlash(['signature']);
     })->create();

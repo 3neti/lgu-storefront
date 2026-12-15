@@ -18,9 +18,14 @@ class PermitQuestionIntake
             throw ValidationException::withMessages(['revision' => 'The application questions have changed. Reload the product page and review them again.']);
         }
         abort_unless($this->product($sku), 404);
-        $rules = ['answers' => ['present', 'array:'.implode(',', array_keys($selection['questions']))]];
+        return ['sku' => $sku, 'revision' => $revision, 'answers' => $this->validateAnswers($selection['questions'], $answers)];
+    }
+
+    public function validateAnswers(array $questions, array $answers): array
+    {
+        $rules = ['answers' => ['present', 'array:'.implode(',', array_keys($questions))]];
         $labels = [];
-        foreach ($selection['questions'] as $key => $question) {
+        foreach ($questions as $key => $question) {
             $path = 'answers.'.$key;
             $labels[$path] = $question['label'];
             $type = match ($question['type']) {
@@ -42,10 +47,7 @@ class PermitQuestionIntake
             }
         }
 
-        return [
-            'sku' => $sku, 'revision' => $revision,
-            'answers' => Validator::make(compact('answers'), $rules, [], $labels)->validate()['answers'],
-        ];
+        return Validator::make(compact('answers'), $rules, [], $labels)->validate()['answers'];
     }
 
     public function claim(array $pending, int $customerId): void
