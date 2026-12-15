@@ -67,6 +67,9 @@ Route::prefix(config('app.admin_url'))->middleware(['admin', NoCacheMiddleware::
     Route::post('/permit-workflow/definitions/{definition}/publish', [WorkflowDefinitionController::class, 'publish'])->whereNumber('definition')->name('admin.permit-commissioning.definitions.publish');
     Route::get('/permit-workflow/questions', [PermitQuestionImportController::class, 'show'])->name('admin.permit-commissioning.questions.show');
     Route::post('/permit-workflow/questions/preview', [PermitQuestionImportController::class, 'preview'])->name('admin.permit-commissioning.questions.preview');
+    Route::get('/permit-workflow/questions/{revision}', [PermitQuestionImportController::class, 'review'])->whereNumber('revision')->name('admin.permit-commissioning.questions.review');
+    Route::post('/permit-workflow/questions/{revision}/publish', [PermitQuestionImportController::class, 'publish'])->whereNumber('revision')->name('admin.permit-commissioning.questions.publish');
+    Route::post('/permit-workflow/questions/{revision}/select', [PermitQuestionImportController::class, 'select'])->whereNumber('revision')->name('admin.permit-commissioning.questions.select');
     Route::get('/permit-workflow/fees', [PermitCommissioningController::class, 'editFees'])->name('admin.permit-commissioning.fees.edit');
     Route::post('/permit-workflow/fees/calculate', [PermitCommissioningController::class, 'calculateFees'])->name('admin.permit-commissioning.fees.calculate');
     Route::get('/permit-workflow/fees/fixed/{draft}/review', [FixedBusinessFeePublicationController::class, 'review'])->whereNumber('draft')->name('admin.permit-commissioning.fixed-fees.review');

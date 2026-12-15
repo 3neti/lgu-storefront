@@ -11,6 +11,10 @@
             </div>
         </div>
 
+        @if (session('status'))
+            <p class="permit-admin__notice permit-admin__notice--success" role="status">{{ session('status') }}</p>
+        @endif
+
         @if ($errors->any())
             <div role="alert" class="permit-admin__notice permit-admin__notice--error">
                 @foreach ($errors->all() as $error)
@@ -25,7 +29,10 @@
                 @csrf
                 <label for="question-workbook">Excel workbook</label>
                 <input id="question-workbook" name="workbook" type="file" accept=".xlsx" required>
-                <button class="primary-button" type="submit">Preview questions</button>
+                <label for="question-revision-name">Revision name</label>
+                <input id="question-revision-name" name="name" value="{{ old('name') }}" maxlength="120">
+                <button class="secondary-button" type="submit" name="intent" value="preview">Preview questions</button>
+                <button class="primary-button" type="submit" name="intent" value="draft">Import as draft</button>
             </form>
             <details class="mt-4">
                 <summary>Workbook format</summary>
@@ -35,6 +42,42 @@
                 <p>Use <code>integer</code>, <code>decimal</code>, <code>boolean</code> or <code>choice</code> for type. Separate choices with a vertical bar. Use <code>application</code> or <code>lob</code> for scope and <code>yes</code> or <code>no</code> for required. Use <code>lgu</code>, <code>category</code> or <code>sku</code> for target. Leave the target key blank for the LGU default and enter a commissioning category on each SKU row.</p>
             </details>
         </section>
+
+        <section class="permit-admin__card">
+            <h2>Question revisions</h2>
+            <p>{{ $active ? 'Revision #'.$active.' is selected for the storefront.' : 'Choose a published revision to display questions on the storefront.' }}</p>
+            <ul>
+                @forelse ($revisions as $item)
+                    <li class="mt-2">
+                        <a class="underline" href="{{ route('admin.permit-commissioning.questions.review', $item->id) }}">{{ $item->name }} #{{ $item->id }}</a>
+                        <span>{{ (int) $active === (int) $item->id ? 'Selected' : ($item->published_at ? 'Published' : 'Draft') }}</span>
+                    </li>
+                @empty
+                    <li>Import a workbook to save the first revision.</li>
+                @endforelse
+            </ul>
+            {{ $revisions->links() }}
+        </section>
+
+        @isset($record)
+            <section class="permit-admin__card">
+                <h2>{{ $record->name }} #{{ $record->id }}</h2>
+                @if (! $record->published_at)
+                    <form method="post" action="{{ route('admin.permit-commissioning.questions.publish', $record->id) }}">
+                        @csrf
+                        <label><input type="checkbox" name="reviewed" value="1" required> I reviewed the effective questions below</label>
+                        <button class="primary-button" type="submit">Publish question revision</button>
+                    </form>
+                @elseif ((int) $active !== (int) $record->id)
+                    <form method="post" action="{{ route('admin.permit-commissioning.questions.select', $record->id) }}">
+                        @csrf
+                        <button class="primary-button" type="submit">Use on storefront</button>
+                    </form>
+                @else
+                    <p>Selected for the storefront.</p>
+                @endif
+            </section>
+        @endisset
 
         @foreach ($results ?? [] as $sku => $result)
             <section class="permit-admin__card">

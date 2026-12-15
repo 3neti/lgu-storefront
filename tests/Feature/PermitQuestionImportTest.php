@@ -71,6 +71,7 @@ test('commissioning previews workbook question inheritance against both real cat
         $product = $products->create(['sku' => $row['sku'], 'type' => $row['type'],
             'attribute_family_id' => DB::table('attribute_families')->where('code', $row['attribute_family_code'])->value('id')]);
         $products->update($row, $product->id, ['name', 'status', 'visible_individually', 'price', 'url_key']);
+        $product->channels()->syncWithoutDetaching([core()->getCurrentChannel()->id]);
         app(Flat::class)->refresh($product->fresh());
     }
     fclose($csv);
@@ -96,4 +97,27 @@ test('commissioning previews workbook question inheritance against both real cat
         ->and($result['MAYOR-EGG-DEALER']['questions']['employee_count']['minimum'])->toBe('0');
 
     $this->post($route, ['workbook' => permitQuestionWorkbook('MAYOR-MISSING')])->assertSessionHasErrors('workbook');
+
+    app('view.finder')->prependNamespace('shop', resource_path('themes/default/views'));
+    $this->withoutVite();
+    config(['responsecache.enabled' => false]);
+    $freshFish = '/mayor-fresh-fish-retailer';
+    $egg = '/mayor-egg-dealer';
+    $this->get($freshFish)->assertOk()->assertDontSee('Application questions');
+    $this->post($route, ['workbook' => $example, 'intent' => 'draft', 'name' => 'Two-SKU questions'])->assertRedirect();
+    $revision = DB::table('permit_question_revisions')->where('name', 'Two-SKU questions')->first();
+    $name = 'admin.permit-commissioning.questions.';
+    $this->post(route($name.'select', $revision->id))->assertSessionHasErrors('revision');
+    $this->post(route($name.'publish', $revision->id), ['reviewed' => 1])->assertSessionHasErrors('revision');
+    $this->get(route($name.'review', $revision->id))->assertOk()->assertSee('Publish question revision');
+    $this->post(route($name.'publish', $revision->id), ['reviewed' => 1])->assertRedirect(route($name.'review', $revision->id));
+
+    $this->get($freshFish)->assertOk()->assertDontSee('Application questions');
+    $this->post(route($name.'select', $revision->id))->assertRedirect(route($name.'review', $revision->id));
+    $this->get($freshFish)->assertOk()->assertSee('Employee count')->assertSee('Business floor area')
+        ->assertSee('Optional')->assertDontSee('Premises altered');
+    $this->get($egg)->assertOk()->assertSee('Employee count')->assertSee('Business floor area')
+        ->assertSee('Premises altered')->assertDontSee('Optional');
+    expect(app(\App\Domain\BusinessPermits\PermitQuestionRevisions::class)->forSku('MAYOR-UNCONFIGURED'))->toBe([]);
+
 });

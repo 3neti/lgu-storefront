@@ -3,6 +3,7 @@
         $parts = explode(': ', str_replace('Mayor’s Permit Fee — ', '', $product->name), 2);
         $classification = $parts[0];
         $feeOption = $parts[1] ?? $classification;
+        $publishedQuestions = app(\App\Domain\BusinessPermits\PermitQuestionRevisions::class)->forSku($product->sku);
     @endphp
 
     @push('styles')
@@ -30,6 +31,24 @@
                             <div class="civic-detail__classification"><span>BUSINESS CLASSIFICATION</span><strong>{{ $classification }}</strong>@if (count($parts) > 1)<p>{{ $feeOption }}</p>@endif</div>
                             <h2>About this fee</h2>
                             <p class="civic-detail__description">{{ strip_tags($product->description) }}</p>
+                            @if ($publishedQuestions)
+                                <section class="civic-detail__classification" aria-labelledby="permit-product-questions">
+                                    <h2 id="permit-product-questions">Application questions</h2>
+                                    <dl>
+                                        @foreach ($publishedQuestions as $question)
+                                            <div class="my-3">
+                                                <dt class="font-semibold">{{ $question['label'] }} @if ($question['units']) ({{ $question['units'] }}) @endif</dt>
+                                                <dd class="text-sm">
+                                                    {{ $question['required'] ? 'Required' : 'Optional' }} · {{ $question['scope'] === 'application' ? 'Once per application' : 'Per line of business' }}
+                                                    @if ($question['type'] === 'boolean') · Yes or No @endif
+                                                    @if ($question['choices']) · {{ implode(', ', $question['choices']) }} @endif
+                                                    @if ($question['help'])<p>{{ $question['help'] }}</p>@endif
+                                                </dd>
+                                            </div>
+                                        @endforeach
+                                    </dl>
+                                </section>
+                            @endif
                             <div class="civic-notice"><span>i</span><p><strong>Confirm with the issuing office</strong> The office will determine the correct classification, current rate and requirements for your application. This amount is not a complete assessment.</p></div>
                         </section>
                         <aside class="civic-fee-card" aria-label="Fee information">
