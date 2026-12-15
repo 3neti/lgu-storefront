@@ -12,8 +12,28 @@
             @else<p class="mt-3 text-sm">Record the provider-confirmed amount in the treasury workflow.</p><form class="mt-4" method="POST" action="{{ route('admin.permit-treasury.collect', $record->id) }}">@csrf<button class="primary-button" type="submit">Record collection</button></form>@endif
         </section>
         <section class="permit-admin__card"><h2 class="text-lg font-semibold">Official receipt</h2>
-            @if ($receipt)<p class="mt-3">Receipt {{ $receipt->receipt_number }} · {{ $receipt->receipt_date }}</p><p class="mt-2 text-sm">Recorded by {{ $receipt->recorded_by_name }} · {{ $receipt->recorded_at }} UTC</p>
-            @elseif ($collection)<p class="mt-3 text-sm">Enter the details of the receipt issued through your municipality’s authorized process. This app does not issue the receipt.</p><form class="mt-4 flex max-w-xl flex-col gap-3" method="POST" action="{{ route('admin.permit-treasury.receipt', $record->id) }}">@csrf<label for="receipt_number">Official receipt number</label><input class="rounded border p-2" id="receipt_number" name="receipt_number" maxlength="100" value="{{ old('receipt_number') }}" required><label for="receipt_date">Receipt date</label><input class="rounded border p-2" id="receipt_date" name="receipt_date" type="date" value="{{ old('receipt_date') }}" required><button class="primary-button self-start" type="submit">Record receipt details</button></form>
+            @if ($collection)
+                <p class="mt-3 text-sm">Record the official receipt number issued through your municipality’s authorized process for each group.</p>
+                @foreach ($allocations as $group => $minor)
+                    @php($suffix = $group === 'general' ? '' : '-'.$group)
+                    <div class="mt-4 border-t pt-3">
+                        <h3 class="font-semibold">{{ \App\Domain\BusinessPermits\ReceiptGroups::label($group) }} · ₱{{ sprintf('%d.%02d', intdiv($minor, 100), $minor % 100) }}</h3>
+                        @if ($entry = $receipts->get($group))
+                            <p>Receipt {{ $entry->receipt_number }} · {{ $entry->receipt_date }}</p>
+                            <p class="text-sm">Recorded by {{ $entry->recorded_by_name }} · {{ $entry->recorded_at }} UTC</p>
+                        @else
+                            <form class="mt-2 flex max-w-xl flex-col gap-2" method="POST" action="{{ route('admin.permit-treasury.receipt', $record->id) }}">
+                                @csrf
+                                <input type="hidden" name="receipt_group" value="{{ $group }}">
+                                <label for="receipt_number{{ $suffix }}">Official receipt number</label>
+                                <input class="rounded border p-2" id="receipt_number{{ $suffix }}" name="receipt_number" maxlength="100" value="{{ old('receipt_group') === $group ? old('receipt_number') : '' }}" required>
+                                <label for="receipt_date{{ $suffix }}">Receipt date</label>
+                                <input class="rounded border p-2" id="receipt_date{{ $suffix }}" name="receipt_date" type="date" value="{{ old('receipt_group') === $group ? old('receipt_date') : '' }}" required>
+                                <button class="primary-button self-start" type="submit">Record receipt details</button>
+                            </form>
+                        @endif
+                    </div>
+                @endforeach
             @else<p class="mt-3 text-sm">Record the treasury collection first.</p>@endif
         </section>
     </div>

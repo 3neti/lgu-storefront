@@ -11,7 +11,7 @@ use SimpleSoftwareIO\QrCode\Generator;
 
 class PermitIssuanceWorkflow
 {
-    public function __construct(private PermitReleaseWorkflow $workflow) {}
+    public function __construct(private PermitReleaseWorkflow $workflow, private PermitPdfTemplates $templates) {}
 
     /** @param array<string, mixed> $input */
     public function issue(int $applicationId, array $input, int $staffId, string $staffName): int
@@ -47,11 +47,38 @@ class PermitIssuanceWorkflow
                     throw ValidationException::withMessages(['permit_number' => 'This permit number is already recorded.']);
                 }
                 $template = ['version' => 'municipal-permit-v2', 'municipality' => $data['municipality'], 'heading' => $data['heading'], 'statement' => $data['statement']];
-                $templateJson = json_encode($template, JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE);
                 $reference = bin2hex(random_bytes(16));
                 $verificationUrl = rtrim((string) config('app.url'), '/').route('permits.verify', ['reference' => $reference], false);
-                $verificationQr = base64_encode((string) (new Generator)->format('svg')->size(240)->margin(4)->errorCorrection('M')->generate($verificationUrl));
-                $pdf = Pdf::loadView('business-permits.official-permit', [...$source, 'details' => $data, 'template' => $template, 'verificationUrl' => $verificationUrl, 'verificationQr' => $verificationQr])->setPaper('a4')->setOption(['isRemoteEnabled' => false, 'isPhpEnabled' => false])->output();
+                $receiptReferences = IpilPermitMailMerge::receiptReferences(array_map(fn ($receipt) => [
+                    'number' => $receipt->receipt_number,
+                ] + ($receipt->receipt_group === ReceiptGroups::GENERAL ? [] : ['group' => ReceiptGroups::label($receipt->receipt_group)]), $source['receipts']));
+                $selected = $this->templates->active();
+                if ($selected) {
+                    $template['version'] = 'merged-permit-v1';
+                    $template['admin_version_id'] = $selected->id;
+                    $template['background_hash'] = $selected->background_hash;
+                    $template['field_map_hash'] = $selected->field_map_hash;
+                    $application = $source['application'];
+                    $labels = app(PermitRulePin::class)->find($applicationId)['business_labels'] ?? [];
+                    $pdf = $this->templates->render($selected, [
+                        'heading' => $data['heading'], 'municipality' => $data['municipality'],
+                        'permit_number' => $data['permit_number'], 'issued_on' => $data['issued_on'],
+                        'valid_until' => $data['valid_until'],
+                        'validity' => $data['valid_from'].' to '.$data['valid_until'],
+                        'statement' => $data['statement'],
+                        'business' => $application->business_name, 'owner' => $application->owner_name,
+                        'address' => $application->business_address,
+                        'business_lines' => $labels ? implode("\n", $labels) : $application->fee_name,
+                        'signatory' => $data['signatory_name']."\n".$data['signatory_title'],
+                        'receipt_number' => $receiptReferences,
+                        'receipt' => count($source['receipts']) === 1 ? $receiptReferences.' · '.$source['receipt']->receipt_date : $receiptReferences,
+                        'authorization' => $authorization->authorization_reference,
+                    ], $verificationUrl);
+                } else {
+                    $verificationQr = base64_encode((string) (new Generator)->format('svg')->size(240)->margin(4)->errorCorrection('M')->generate($verificationUrl));
+                    $pdf = Pdf::loadView('business-permits.official-permit', [...$source, 'details' => $data, 'template' => $template, 'verificationUrl' => $verificationUrl, 'verificationQr' => $verificationQr])->setPaper('a4')->setOption(['isRemoteEnabled' => false, 'isPhpEnabled' => false])->output();
+                }
+                $templateJson = json_encode($template, JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE);
                 if (! str_starts_with($pdf, '%PDF-')) {
                     throw new \RuntimeException('The permit PDF could not be generated.');
                 }

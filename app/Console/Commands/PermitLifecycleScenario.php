@@ -26,10 +26,12 @@ use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 use RuntimeException;
 use Symfony\Component\HttpKernel\Exception\HttpException;
+use Symfony\Component\Process\ExecutableFinder;
+use Symfony\Component\Process\Process;
 
 class PermitLifecycleScenario extends Command
 {
-    protected $signature = 'permits:scenario {--office} {--instant} {--self-service} {--commissioned}';
+    protected $signature = 'permits:scenario {--office} {--instant} {--self-service} {--commissioned} {--receipt-groups : Allocate and verify two official receipt groups}';
 
     protected $description = 'Run a synthetic permit lifecycle through release and roll back all records';
 
@@ -37,6 +39,14 @@ class PermitLifecycleScenario extends Command
     {
         if (! app()->environment(['local', 'testing'])) {
             $this->error('This scenario is restricted to local and testing environments.');
+
+            return self::FAILURE;
+        }
+
+        $grouped = (bool) $this->option('receipt-groups');
+        $pdfText = $grouped ? (new ExecutableFinder)->find('pdftotext') : null;
+        if ($grouped && (! $pdfText || $this->option('instant') || $this->option('self-service') || $this->option('commissioned'))) {
+            $this->error('Receipt-group verification requires pdftotext and a staff-reviewed or office scenario.');
 
             return self::FAILURE;
         }
@@ -192,6 +202,10 @@ class PermitLifecycleScenario extends Command
             if (! $commissioned) {
                 $assessments->addLine($assessmentId, ['description' => 'Synthetic charge B', 'amount' => '200.20', 'source_reference' => 'Synthetic reference'], $staffId, 'Scenario Reviewer');
             }
+            if ($grouped) {
+                $line = DB::table('business_permit_assessment_lines')->where('assessment_id', $assessmentId)->orderBy('id')->value('id');
+                $assessments->assignReceiptGroup($assessmentId, $line, $officeProfile ? 'health' : 'municipal-fees', $staffId, 'Scenario Reviewer');
+            }
             $assessments->submit($assessmentId, $staffId, 'Scenario Reviewer');
             $assessment = DB::table('business_permit_assessments')->find($assessmentId);
             if ($assessment->status !== 'submitted' || $assessment->submitted_total !== '300.30') {
@@ -268,6 +282,32 @@ class PermitLifecycleScenario extends Command
             if ($treasury->recordReceipt($paymentId, '0000123', $today, $verifierId, 'Scenario Verifier') !== $receiptId) {
                 throw new RuntimeException('Receipt was duplicated.');
             }
+            if ($grouped) {
+                $group = $officeProfile ? 'health' : 'municipal-fees';
+                try {
+                    $permits->authorize($applicationId, 'SCENARIO-AUTH', true, $approverId, 'Scenario Approver');
+                    throw new RuntimeException('Partial official receipt coverage allowed authorization.');
+                } catch (ValidationException $exception) {
+                    if (! isset($exception->errors()['receipt'])) {
+                        throw $exception;
+                    }
+                }
+                try {
+                    $treasury->recordReceipt($paymentId, '0000123', $today, $verifierId, 'Scenario Verifier', group: $group);
+                    throw new RuntimeException('One OR number was reused across two groups.');
+                } catch (ValidationException $exception) {
+                    if (! isset($exception->errors()['receipt_number'])) {
+                        throw $exception;
+                    }
+                }
+                $secondId = $treasury->recordReceipt($paymentId, '0000124', $today, $verifierId, 'Scenario Verifier', group: $group);
+                if ($treasury->recordReceipt($paymentId, '0000124', $today, $verifierId, 'Scenario Verifier', group: $group) !== $secondId
+                    || (int) DB::table('business_permit_receipts')->where('id', $secondId)->value('amount_minor') !== 10010
+                    || (int) DB::table('business_permit_receipts')->where('id', $receiptId)->value('amount_minor') !== 20020) {
+                    throw new RuntimeException('Receipt groups did not reconcile or retry safely.');
+                }
+                $this->info('PASS: ₱300.30 collection split into ₱200.20 and ₱100.10 receipts; partial coverage blocks authorization.');
+            }
             $collection = DB::table('business_permit_collections')->find($collectionId);
             $receipt = DB::table('business_permit_receipts')->find($receiptId);
             if ((int) $collection->amount_minor !== 30030 || $collection->assessment_hash !== $approved->approved_hash || $receipt->receipt_number !== '0000123' || (int) $receipt->collection_id !== $collectionId || $receipt->recorded_by !== $verifierId) {
@@ -298,6 +338,15 @@ class PermitLifecycleScenario extends Command
             $issuedPdf = $documents->render($applicationId);
             if (! str_starts_with($issuedPdf, '%PDF-') || $issuance->pdf_hash !== hash('sha256', $issuedPdf) || $issuance->signatory_name !== 'Scenario Mayor' || $issuance->issued_on !== $today || $issuance->valid_from !== $today || json_decode($issuance->template_snapshot, true)['version'] !== 'municipal-permit-v2') {
                 throw new RuntimeException('Permit issuance did not preserve document details.');
+            }
+            if ($grouped) {
+                foreach ([$issuedPdf, app(\App\Domain\BusinessPermits\ReceiptDocument::class)->render($applicationId)] as $pdf) {
+                    $text = (new Process([$pdfText, '-', '-'], input: $pdf))->mustRun()->getOutput();
+                    if (! str_contains($text, '0000123') || ! str_contains($text, '0000124')) {
+                        throw new RuntimeException('A grouped official receipt number is missing from the PDF.');
+                    }
+                }
+                $this->info('PASS: The permit and official receipt packet both print the two OR numbers.');
             }
             if ($verification->find($issuance->verification_reference) !== null) {
                 throw new RuntimeException('An unreleased permit was publicly verifiable.');

@@ -79,6 +79,25 @@ class AssessmentWorkflow
         });
     }
 
+    public function assignReceiptGroup(int $assessmentId, int $lineId, ?string $group, int $actorId, string $actorName): void
+    {
+        Validator::make(['receipt_group' => $group], ['receipt_group' => ['nullable', 'string', 'max:48', ReceiptGroups::RULE]])->validate();
+
+        DB::transaction(function () use ($assessmentId, $lineId, $group, $actorId, $actorName) {
+            $this->lockDraft($assessmentId);
+            $line = DB::table('business_permit_assessment_lines')->where('assessment_id', $assessmentId)
+                ->where('id', $lineId)->whereNull('voided_at')->first();
+            if (! $line) {
+                throw ValidationException::withMessages(['receipt_group' => 'Select an active line in this draft assessment.']);
+            }
+            $group = $group === ReceiptGroups::GENERAL ? null : $group;
+            if ($line->receipt_group !== $group) {
+                DB::table('business_permit_assessment_lines')->where('id', $lineId)->update(['receipt_group' => $group]);
+                $this->record($assessmentId, 'receipt_group_assigned', $actorId, $actorName, $lineId);
+            }
+        });
+    }
+
     public function voidLine(int $assessmentId, int $lineId, int $actorId, string $actorName): void
     {
         DB::transaction(function () use ($assessmentId, $lineId, $actorId, $actorName) {
@@ -238,7 +257,7 @@ class AssessmentWorkflow
             'lines' => $lines->map(fn ($line) => [
                 'id' => (string) $line->id, 'description' => $line->description, 'amount' => $line->amount,
                 'source_reference' => $line->source_reference, 'added_by' => (string) $line->added_by,
-            ])->all(),
+            ] + ($line->receipt_group === null ? [] : ['receipt_group' => $line->receipt_group]))->all(),
         ];
 
         $pin = app(PermitRulePin::class)->find((int) $application->id);

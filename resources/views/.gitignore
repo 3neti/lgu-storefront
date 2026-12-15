@@ -43,3 +43,5 @@ components/*
 
 !business-permits/staff/office-inbox.blade.php
 !business-permits/staff/offices.blade.php
+
+!business-permits/permit-pdf-templates.blade.php

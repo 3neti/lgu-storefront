@@ -60,6 +60,15 @@ class AssessmentController extends Controller
         return redirect()->route('admin.permit-assessments.show', $assessment)->with('status', 'Assessment line added.');
     }
 
+    public function assignReceiptGroup(Request $request, int $assessment, int $line, AssessmentWorkflow $workflow): RedirectResponse
+    {
+        $data = $request->validate(['receipt_group' => 'nullable|string|max:48']);
+        $actor = auth()->guard('admin')->user();
+        $workflow->assignReceiptGroup($assessment, $line, $data['receipt_group'] ?? null, $actor->id, $actor->name);
+
+        return back()->with('status', 'Receipt group saved on the draft charge.');
+    }
+
     public function voidLine(int $assessment, int $line, AssessmentWorkflow $workflow): RedirectResponse
     {
         $actor = auth()->guard('admin')->user();

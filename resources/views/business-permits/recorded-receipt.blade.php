@@ -11,15 +11,21 @@
     </style>
 </head>
 <body>
+    @foreach ($entries as $entry)
+    <section @unless($loop->last) style="page-break-after: always" @endunless>
     <h1>Official receipt copy</h1>
     <p>Digital copy of the official receipt details recorded by Municipal Treasury.</p>
     <dl>
-        <dt>Official receipt number</dt><dd>{{ $receipt->receipt_number }}</dd>
-        <dt>Receipt date</dt><dd>{{ $receipt->receipt_date }}</dd>
+        <dt>Official receipt number</dt><dd>{{ $entry->receipt_number }}</dd>
+        <dt>Receipt date</dt><dd>{{ $entry->receipt_date }}</dd>
         <dt>Received from</dt><dd>{{ $assessment['owner_name'] }}</dd>
         <dt>Business</dt><dd>{{ $assessment['business_name'] }}</dd>
         <dt>Business classification</dt><dd>{{ $assessment['fee_name'] }}</dd>
-        <dt>Amount received</dt><dd>{{ $receipt->currency }} {{ $amount }}</dd>
+        <dt>Receipt group</dt><dd>{{ \App\Domain\BusinessPermits\ReceiptGroups::label($entry->receipt_group) }}</dd>
+        @php($minor = (int) ($entry->amount_minor ?? $collection->amount_minor))
+        <dt>Amount received</dt><dd>{{ $collection->currency }} {{ sprintf('%d.%02d', intdiv($minor, 100), $minor % 100) }}</dd>
     </dl>
+    </section>
+    @endforeach
 </body>
 </html>

@@ -83,7 +83,7 @@ class PermitReleaseWorkflow
         }
     }
 
-    /** @return array{application: object, authorization: object, receipt: object} */
+    /** @return array{application: object, authorization: object, receipt: object, receipts: array} */
     public function documentData(int $applicationId): array
     {
         return DB::transaction(function () use ($applicationId) {
@@ -103,12 +103,13 @@ class PermitReleaseWorkflow
             return [
                 'application' => $application,
                 'authorization' => $authorization,
-                'receipt' => DB::table('business_permit_receipts')->where('id', $evidence['receipt_id'])->first(),
+                'receipt' => $evidence['receipts'][0],
+                'receipts' => $evidence['receipts'],
             ];
         });
     }
 
-    /** @return array{receipt_id: int, hash: string} */
+    /** @return array{receipt_id: int, hash: string, receipts: array} */
     private function evidence(int $applicationId): array
     {
         $application = DB::table('business_permit_applications')->where('id', $applicationId)->lockForUpdate()->first();
@@ -123,15 +124,22 @@ class PermitReleaseWorkflow
         }
         $this->payments->validateCurrent($payment);
         $collection = DB::table('business_permit_collections')->where('payment_id', $payment->id)->first();
-        $receipt = $collection ? DB::table('business_permit_receipts')->where('collection_id', $collection->id)->first() : null;
-        if (! $receipt || $payment->status !== 'provider_confirmed' || ! $payment->provider_confirmed_at || ! $payment->provider_checked_at || ! $payment->attempt_reference
+        if (! $collection || $payment->status !== 'provider_confirmed' || ! $payment->provider_confirmed_at || ! $payment->provider_checked_at || ! $payment->attempt_reference
             || $payment->currency !== 'PHP' || (int) $payment->amount_minor <= 0 || (int) $payment->provider_target_minor !== (int) $payment->amount_minor || (int) $payment->provider_collected_minor !== (int) $payment->amount_minor
             || (int) $collection->amount_minor !== (int) $payment->amount_minor || $collection->currency !== $payment->currency || ! hash_equals($collection->assessment_hash, $payment->assessment_hash) || $collection->provider_reference !== $payment->external_reference) {
             throw ValidationException::withMessages(['authorization' => 'A matching recorded official receipt and fully confirmed collection are required.']);
         }
+        $receipts = ReceiptGroups::complete($collection, $payment)->values();
+        $receipt = $receipts->first();
         $snapshot = [$application->id, $application->customer_id, $application->business_name, $application->owner_name, $application->business_address, $application->nature_of_business, $application->fee_sku, $application->fee_name,
             $payment->id, $payment->assessment_hash, $payment->amount_minor, $payment->currency, $payment->external_reference, $payment->attempt_reference, $collection->id, $receipt->id, $receipt->receipt_number, $receipt->receipt_date];
 
-        return ['receipt_id' => (int) $receipt->id, 'hash' => hash('sha256', json_encode($snapshot, JSON_THROW_ON_ERROR))];
+        if ($receipts->count() > 1 || $receipt->receipt_group !== ReceiptGroups::GENERAL) {
+            $snapshot[] = $receipts->map(fn ($row) => [
+                (int) $row->id, $row->receipt_group, (int) $row->amount_minor, $row->receipt_number, $row->receipt_date,
+            ])->all();
+        }
+
+        return ['receipt_id' => (int) $receipt->id, 'hash' => hash('sha256', json_encode($snapshot, JSON_THROW_ON_ERROR)), 'receipts' => $receipts->all()];
     }
 }

@@ -33,8 +33,14 @@
     <table><tr><td><div class="label">Owner or representative</div><div class="value">{{ $application->owner_name }}</div></td><td><div class="label">Business classification</div><div class="value">{{ $application->fee_name }}</div></td></tr>
     <tr><td><div class="label">Business address</div><div class="value">{{ $application->business_address }}</div></td><td><div class="label">Nature of business</div><div class="value">{{ $application->nature_of_business }}</div></td></tr></table>
     <h2>Municipal records</h2>
-    <table><tr><td><div class="label">Permit number</div><div class="value">{{ $authorization->permit_number ?? 'Not yet recorded' }}</div></td><td><div class="label">Official receipt</div><div class="value">{{ $receipt->receipt_number }} · {{ $receipt->receipt_date }}</div></td></tr>
+    <table><tr><td><div class="label">Permit number</div><div class="value">{{ $authorization->permit_number ?? 'Not yet recorded' }}</div></td><td><div class="label">Official receipt</div><div class="value">@if (count($receipts) === 1){{ $receipt->receipt_number }} · {{ $receipt->receipt_date }}@else See receipt references below @endif</div></td></tr>
     <tr><td><div class="label">Authorization reference</div><div class="value">{{ $authorization->authorization_reference }}</div></td><td><div class="label">Release status</div><div class="value">{{ $authorization->released_at ? 'Recorded as released' : 'Not yet released' }}</div></td></tr></table>
+    @if (count($receipts) > 1)
+        <div class="label">Official receipt references</div>
+        @foreach ($receipts as $entry)
+            <div>{{ \App\Domain\BusinessPermits\ReceiptGroups::label($entry->receipt_group) }} · {{ $entry->receipt_number }} · {{ $entry->receipt_date }}</div>
+        @endforeach
+    @endif
     <div class="footer">Issuance date, validity dates, municipal signatory and official permit document are not recorded here. Please contact the issuing office for the signed permit.</div>
 </body>
 </html>

@@ -47,13 +47,13 @@ class PaymentController extends Controller
             ? Crypt::decryptString($record->qr_image) : null;
 
         $collection = DB::table('business_permit_collections')->where('payment_id', $payment)->first();
-        $receipt = $collection ? DB::table('business_permit_receipts')->where('collection_id', $collection->id)->first() : null;
+        $recordedReceipts = $collection?->receipt_completed_at ? DB::table('business_permit_receipts')->where('collection_id', $collection->id)->orderBy('id')->get() : collect();
 
         $instantFulfilled = DB::table('permit_instant_checkouts')->where('payment_id', $payment)->whereNotNull('fulfilled_at')->exists();
 
         $order = isset($assessmentDetails['fixed_business_fees']) ? app(PermitOrderWorkflow::class)->existing($assessment->id, $assessment->approved_hash) : null;
 
-        return view('business-permits.payment', ['payment' => $record, 'qr' => $qr, 'enabled' => $client->enabled(), 'simulated' => $client instanceof LocalPermitSimulation, 'collection' => $collection, 'receipt' => $receipt, 'receiptAvailable' => $receipts->available($assessment->application_id), 'instantFulfilled' => $instantFulfilled, 'assessmentDetails' => $assessmentDetails, 'order' => $order]);
+        return view('business-permits.payment', ['payment' => $record, 'qr' => $qr, 'enabled' => $client->enabled(), 'simulated' => $client instanceof LocalPermitSimulation, 'collection' => $collection, 'recordedReceipts' => $recordedReceipts, 'receiptAvailable' => $receipts->available($assessment->application_id), 'instantFulfilled' => $instantFulfilled, 'assessmentDetails' => $assessmentDetails, 'order' => $order]);
     }
 
     public function initiate(int $payment, PaymentWorkflow $workflow): RedirectResponse

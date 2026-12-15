@@ -80,6 +80,14 @@ class AppServiceProvider extends ServiceProvider
                 'admin.permit-commissioning.rules.publish',
                 'admin.permit-commissioning.pilot.activate',
                 'admin.permit-commissioning.pilot.deactivate',
+                'admin.permit-commissioning.templates.index',
+                'admin.permit-commissioning.templates.ipil-merge',
+                'admin.permit-commissioning.templates.ipil-draft',
+                'admin.permit-commissioning.templates.ipil-artwork',
+                'admin.permit-commissioning.templates.store',
+                'admin.permit-commissioning.templates.preview',
+                'admin.permit-commissioning.templates.publish',
+                'admin.permit-commissioning.templates.select',
                 'admin.permit-commissioning.definitions.index',
                 'admin.permit-commissioning.definitions.create',
                 'admin.permit-commissioning.definitions.store',
@@ -106,7 +114,7 @@ class AppServiceProvider extends ServiceProvider
         config()->set('acl', array_merge(config('acl', []), [[
             'key' => 'permit-assessments',
             'name' => 'Permit assessment',
-            'route' => ['admin.permit-assessments.index', 'admin.permit-assessments.start', 'admin.permit-assessments.show', 'admin.permit-assessments.lines.add', 'admin.permit-assessments.lines.void', 'admin.permit-assessments.submit'],
+            'route' => ['admin.permit-assessments.index', 'admin.permit-assessments.start', 'admin.permit-assessments.show', 'admin.permit-assessments.lines.add', 'admin.permit-assessments.lines.void', 'admin.permit-assessments.lines.receipt-group', 'admin.permit-assessments.submit'],
             'sort' => 3,
         ]]));
 

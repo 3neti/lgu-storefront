@@ -13,7 +13,13 @@
     <table><tr><td><div class="label">Owner or representative</div><div class="value">{{ $application->owner_name }}</div></td><td><div class="label">Business classification</div><div class="value">{{ $application->fee_name }}</div></td></tr>
     <tr><td><div class="label">Business address</div><div class="value">{{ $application->business_address }}</div></td><td><div class="label">Nature of business</div><div class="value">{{ $application->nature_of_business }}</div></td></tr>
     <tr><td><div class="label">Date issued</div><div class="value">{{ $details['issued_on'] }}</div></td><td><div class="label">Validity</div><div class="value">{{ $details['valid_from'] }} to {{ $details['valid_until'] }}</div></td></tr>
-    <tr><td><div class="label">Official receipt</div><div class="value">{{ $receipt->receipt_number }} · {{ $receipt->receipt_date }}</div></td><td><div class="label">Authorization reference</div><div class="value">{{ $authorization->authorization_reference }}</div></td></tr></table>
+    <tr><td><div class="label">Official receipt</div><div class="value">@if (count($receipts) === 1){{ $receipt->receipt_number }} · {{ $receipt->receipt_date }}@else See receipt references below @endif</div></td><td><div class="label">Authorization reference</div><div class="value">{{ $authorization->authorization_reference }}</div></td></tr></table>
+    @if (count($receipts) > 1)
+        <div class="label">Official receipt references</div>
+        @foreach ($receipts as $entry)
+            <div>{{ \App\Domain\BusinessPermits\ReceiptGroups::label($entry->receipt_group) }} · {{ $entry->receipt_number }} · {{ $entry->receipt_date }}</div>
+        @endforeach
+    @endif
     <div class="sign"><div class="sign-box"><strong>{{ $details['signatory_name'] }}</strong><br>{{ $details['signatory_title'] }}</div></div>
     <div class="note">Signature of the municipal signatory is required. This document does not contain a digital signature.</div>
     <table style="margin: 10px 0 0"><tr><td style="width: 95px; padding: 0"><img src="data:image/svg+xml;base64,{{ $verificationQr }}" width="90" height="90" alt="Verification QR code"></td><td style="vertical-align: middle; padding-left: 10px"><div class="label">Verify after release</div><div class="note" style="margin-top: 4px; overflow-wrap: break-word">{{ $verificationUrl }}</div></td></tr></table>

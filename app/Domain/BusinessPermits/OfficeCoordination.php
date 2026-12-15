@@ -124,7 +124,8 @@ class OfficeCoordination
                 ->join('business_permit_collections as collections', 'collections.id', '=', 'receipts.collection_id')
                 ->join('business_permit_payment_requests as payments', 'payments.id', '=', 'collections.payment_id')
                 ->join('business_permit_assessments as assessments', 'assessments.id', '=', 'payments.assessment_id')
-                ->where('assessments.application_id', $applicationId)->where('payments.status', 'provider_confirmed')->value('receipts.id');
+                ->where('assessments.application_id', $applicationId)->where('payments.status', 'provider_confirmed')
+                ->whereNotNull('collections.receipt_completed_at')->min('receipts.id');
             $this->require($receipt && ! $work->certified_at, 'A recorded receipt and outstanding certification are required.');
             DB::table('permit_office_work')->where('id', $work->id)->update([
                 'receipt_id' => $receipt, 'certified_by' => $actorId, 'certification_note' => $note, 'certified_at' => now(),

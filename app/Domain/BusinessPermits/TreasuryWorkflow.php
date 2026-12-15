@@ -28,10 +28,14 @@ class TreasuryWorkflow
                     throw ValidationException::withMessages(['collection' => 'The recorded collection no longer matches the payment.']);
                 }
 
+                ReceiptGroups::verifyAllocation($existing, $payment);
+
                 return $existing->id;
             }
 
+            $allocations = ReceiptGroups::allocate($payment);
             $id = DB::table('business_permit_collections')->insertGetId([
+                'receipt_allocations' => json_encode($allocations, JSON_THROW_ON_ERROR),
                 'payment_id' => $paymentId, 'amount_minor' => $payment->amount_minor, 'currency' => $payment->currency,
                 'assessment_hash' => $payment->assessment_hash, 'provider_reference' => $payment->external_reference,
                 'recorded_by' => $staffId, 'recorded_by_name' => $staffName, 'recorded_at' => now(),
@@ -43,7 +47,7 @@ class TreasuryWorkflow
         });
     }
 
-    public function recordReceipt(int $paymentId, string $number, string $date, int $staffId, string $staffName, ?int $stockId = null): int
+    public function recordReceipt(int $paymentId, string $number, string $date, int $staffId, string $staffName, ?int $stockId = null, string $group = ReceiptGroups::GENERAL): int
     {
         $number = strtoupper(trim($number));
         Validator::make(['receipt_number' => $number, 'receipt_date' => $date], [
@@ -52,7 +56,7 @@ class TreasuryWorkflow
         ])->validate();
 
         try {
-            return DB::transaction(function () use ($paymentId, $number, $date, $staffId, $staffName, $stockId) {
+            return DB::transaction(function () use ($paymentId, $number, $date, $staffId, $staffName, $stockId, $group) {
                 $payment = DB::table('business_permit_payment_requests')->where('id', $paymentId)->lockForUpdate()->first();
                 abort_unless($payment, 404);
                 $this->payments->validateCurrent($payment);
@@ -60,10 +64,15 @@ class TreasuryWorkflow
                 if (! $collection || $payment->status !== 'provider_confirmed' || (int) $collection->amount_minor !== (int) $payment->amount_minor || $collection->currency !== $payment->currency || ! hash_equals($collection->assessment_hash, $payment->assessment_hash) || $collection->provider_reference !== $payment->external_reference || (int) $payment->provider_target_minor !== (int) $payment->amount_minor || (int) $payment->provider_collected_minor !== (int) $payment->amount_minor) {
                     throw ValidationException::withMessages(['receipt' => 'A matching treasury collection is required.']);
                 }
-                $existing = DB::table('business_permit_receipts')->where('collection_id', $collection->id)->first();
+                $allocations = ReceiptGroups::verifyAllocation($collection, $payment);
+                if (! array_key_exists($group, $allocations) || ($stockId !== null && array_keys($allocations) !== [ReceiptGroups::GENERAL])) {
+                    throw ValidationException::withMessages(['receipt_group' => 'Select an approved receipt group for this collection.']);
+                }
+                $existing = DB::table('business_permit_receipts')->where('collection_id', $collection->id)
+                    ->where('receipt_group', $group)->first();
                 if ($existing) {
                     if ($existing->receipt_number !== $number || $existing->receipt_date !== $date) {
-                        throw ValidationException::withMessages(['receipt' => 'A different official receipt is already recorded for this collection.']);
+                        throw ValidationException::withMessages(['receipt' => 'A different official receipt is already recorded for this group.']);
                     }
 
                     return $existing->id;
@@ -78,11 +87,14 @@ class TreasuryWorkflow
                 }
 
                 $id = DB::table('business_permit_receipts')->insertGetId([
-                    'collection_id' => $collection->id, 'receipt_number' => $number, 'receipt_date' => $date,
+                    'collection_id' => $collection->id, 'receipt_group' => $group, 'amount_minor' => $allocations[$group], 'receipt_number' => $number, 'receipt_date' => $date,
                     'recorded_by' => $staffId, 'recorded_by_name' => $staffName, 'recorded_at' => now(),
                 ]);
-                $applicationId = DB::table('business_permit_assessments')->where('id', $payment->assessment_id)->value('application_id');
-                app(StaffWorkflowExecution::class)->record((int) $applicationId, 'record_official_receipt', 'recorded', $id);
+                if (ReceiptGroups::covers($collection, $allocations, ReceiptGroups::receipts($collection))) {
+                    DB::table('business_permit_collections')->where('id', $collection->id)->update(['receipt_completed_at' => now()]);
+                    $applicationId = DB::table('business_permit_assessments')->where('id', $payment->assessment_id)->value('application_id');
+                    app(StaffWorkflowExecution::class)->record((int) $applicationId, 'record_official_receipt', 'recorded', $id);
+                }
 
                 return $id;
             });

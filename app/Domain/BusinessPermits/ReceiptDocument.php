@@ -26,7 +26,7 @@ class ReceiptDocument
         }
 
         $receipt = $this->recorded($applicationId)->first([
-            'receipts.receipt_number', 'receipts.receipt_date', 'payments.id as payment_id',
+            'collections.id', 'collections.receipt_allocations', 'collections.receipt_completed_at', 'payments.id as payment_id',
             'collections.amount_minor', 'collections.currency', 'collections.assessment_hash',
             'collections.provider_reference', 'assessments.snapshot_data',
         ]);
@@ -45,9 +45,9 @@ class ReceiptDocument
         );
 
         $assessment = json_decode($receipt->snapshot_data, true, flags: JSON_THROW_ON_ERROR);
-        $amount = sprintf('%d.%02d', intdiv((int) $receipt->amount_minor, 100), (int) $receipt->amount_minor % 100);
+        $entries = ReceiptGroups::complete($receipt, $payment);
 
-        return Pdf::loadView('business-permits.recorded-receipt', compact('receipt', 'assessment', 'amount'))
+        return Pdf::loadView('business-permits.recorded-receipt', ['collection' => $receipt, 'assessment' => $assessment, 'entries' => $entries])
             ->setPaper('a4')->setOption(['isRemoteEnabled' => false, 'isPhpEnabled' => false])->output();
     }
 
@@ -57,6 +57,7 @@ class ReceiptDocument
             ->join('business_permit_collections as collections', 'collections.id', '=', 'receipts.collection_id')
             ->join('business_permit_payment_requests as payments', 'payments.id', '=', 'collections.payment_id')
             ->join('business_permit_assessments as assessments', 'assessments.id', '=', 'payments.assessment_id')
-            ->where('assessments.application_id', $applicationId)->where('payments.status', 'provider_confirmed');
+            ->where('assessments.application_id', $applicationId)->where('payments.status', 'provider_confirmed')
+            ->whereNotNull('collections.receipt_completed_at');
     }
 }

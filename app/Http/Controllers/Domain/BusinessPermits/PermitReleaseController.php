@@ -18,10 +18,12 @@ class PermitReleaseController extends Controller
             ->join('business_permit_assessments as assessments', 'assessments.application_id', '=', 'applications.id')
             ->join('business_permit_payment_requests as payments', 'payments.assessment_id', '=', 'assessments.id')
             ->join('business_permit_collections as collections', 'collections.payment_id', '=', 'payments.id')
-            ->join('business_permit_receipts as receipts', 'receipts.collection_id', '=', 'collections.id')
+            ->whereNotNull('collections.receipt_completed_at')
             ->leftJoin('business_permit_authorizations as authorizations', 'authorizations.application_id', '=', 'applications.id')
             ->where('payments.status', 'provider_confirmed')
-            ->select('applications.id', 'applications.business_name', 'applications.fee_name', 'receipts.receipt_number', 'authorizations.authorized_at', 'authorizations.released_at')
+            ->select('applications.id', 'applications.business_name', 'applications.fee_name', 'authorizations.authorized_at', 'authorizations.released_at')
+            ->selectSub(DB::table('business_permit_receipts')->selectRaw('COUNT(*)')->whereColumn('collection_id', 'collections.id'), 'receipt_count')
+            ->selectSub(DB::table('business_permit_receipts')->select('receipt_number')->whereColumn('collection_id', 'collections.id')->orderBy('id')->limit(1), 'receipt_number')
             ->orderByDesc('applications.id')->paginate(20);
 
         return view('business-permits.release-index', compact('applications'));
@@ -33,14 +35,16 @@ class PermitReleaseController extends Controller
             ->join('business_permit_assessments as assessments', 'assessments.application_id', '=', 'applications.id')
             ->join('business_permit_payment_requests as payments', 'payments.assessment_id', '=', 'assessments.id')
             ->join('business_permit_collections as collections', 'collections.payment_id', '=', 'payments.id')
-            ->join('business_permit_receipts as receipts', 'receipts.collection_id', '=', 'collections.id')
+            ->whereNotNull('collections.receipt_completed_at')
             ->where('applications.id', $application)->where('payments.status', 'provider_confirmed')
-            ->select('applications.id', 'applications.business_name', 'applications.owner_name', 'applications.fee_name', 'receipts.receipt_number', 'receipts.receipt_date')->first();
+            ->select('applications.id', 'applications.business_name', 'applications.owner_name', 'applications.fee_name', 'collections.id as collection_id')->first();
         abort_unless($record, 404);
         $authorization = DB::table('business_permit_authorizations')->where('application_id', $application)->first();
         $issuance = $authorization ? DB::table('business_permit_issuances')->where('authorization_id', $authorization->id)->first() : null;
 
-        return view('business-permits.release-show', compact('record', 'authorization', 'issuance'));
+        $receipts = DB::table('business_permit_receipts')->where('collection_id', $record->collection_id)->orderBy('id')->get();
+
+        return view('business-permits.release-show', compact('record', 'authorization', 'issuance', 'receipts'));
     }
 
     public function issue(Request $request, int $application, PermitIssuanceWorkflow $workflow): RedirectResponse

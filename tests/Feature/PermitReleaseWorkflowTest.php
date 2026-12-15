@@ -185,3 +185,120 @@ test('public verification refuses changed evidence and damaged permit documents'
     DB::table('business_permit_applications')->where('id', $application->id)->update(['business_name' => 'Changed']);
     $this->get($url)->assertNotFound();
 });
+
+test('Admin reviews and selects versioned artwork for issuance while stored permits retain their bytes', function () {
+    [$customer, $staff, $application] = receiptBackedApplication('0000891');
+    $workflow = app(PermitReleaseWorkflow::class);
+    $workflow->authorize($application->id, 'AUTH-PDF-MERGE', true, $staff->id, $staff->name);
+    $routes = 'admin.permit-commissioning.templates.';
+    $role = Role::factory()->create(['permission_type' => 'custom', 'permissions' => ['permit-commissioning']]);
+    $commissioner = Admin::factory()->create(['role_id' => $role->id, 'status' => true]);
+    $reviewerRole = Role::factory()->create(['permission_type' => 'custom', 'permissions' => ['business-permits']]);
+    $reviewer = Admin::factory()->create(['role_id' => $reviewerRole->id, 'status' => true]);
+    $upload = function (string $name) {
+        $bytes = \Barryvdh\DomPDF\Facade\Pdf::loadHTML('<h1>'.e($name).'</h1>')->setPaper('a4')->output();
+
+        return ['name' => $name, 'background' => \Illuminate\Http\UploadedFile::fake()->createWithContent('artwork.pdf', $bytes)];
+    };
+
+    $this->actingAs($reviewer, 'admin')->get(route($routes.'index'))->assertStatus(401);
+    $this->actingAs($commissioner, 'admin')->get(route($routes.'index'))->assertOk()->assertSee('Upload a draft');
+    $this->post(route($routes.'store'), $upload('First artwork'))->assertRedirect(route($routes.'index'));
+    $first = DB::table('permit_pdf_templates')->where('name', 'First artwork')->first();
+    $this->post(route($routes.'select', $first->id))->assertSessionHasErrors('template');
+    $this->post(route($routes.'publish', $first->id), ['reviewed' => 1])->assertSessionHasErrors('publish');
+    $preview = $this->get(route($routes.'preview', $first->id))->assertOk()->assertHeader('Content-Type', 'application/pdf');
+    expect($preview->getContent())->toStartWith('%PDF-');
+    $this->post(route($routes.'publish', $first->id), ['reviewed' => 1])->assertRedirect(route($routes.'index'));
+    expect(app(\App\Domain\BusinessPermits\PermitPdfTemplates::class)->active())->toBeNull();
+    $this->post(route($routes.'select', $first->id))->assertRedirect(route($routes.'index'));
+
+    issueTestPermit($application->id, 'BP-PDF-MERGE', $staff);
+    $issued = DB::table('business_permit_issuances')->where('permit_number', 'BP-PDF-MERGE')->first();
+    $snapshot = json_decode($issued->template_snapshot, true, flags: JSON_THROW_ON_ERROR);
+    expect($snapshot)->toMatchArray([
+        'version' => 'merged-permit-v1', 'admin_version_id' => $first->id,
+        'background_hash' => $first->background_hash, 'field_map_hash' => $first->field_map_hash,
+    ]);
+    $original = app(PermitDocument::class)->render($application->id);
+    expect(hash('sha256', $original))->toBe($issued->pdf_hash);
+
+    $this->post(route($routes.'store'), $upload('Replacement artwork'))->assertRedirect(route($routes.'index'));
+    $second = DB::table('permit_pdf_templates')->where('name', 'Replacement artwork')->first();
+    $this->get(route($routes.'preview', $second->id))->assertOk();
+    $this->post(route($routes.'publish', $second->id), ['reviewed' => 1])->assertRedirect(route($routes.'index'));
+    $this->post(route($routes.'select', $second->id))->assertRedirect(route($routes.'index'));
+    expect(app(PermitDocument::class)->render($application->id))->toBe($original);
+});
+
+test('commissioning staff can mail merge JSON into the Ipil specimen without issuing a permit', function () {
+    $route = route('admin.permit-commissioning.templates.ipil-merge');
+    $role = Role::factory()->create(['permission_type' => 'custom', 'permissions' => ['permit-commissioning']]);
+    $admin = Admin::factory()->create(['role_id' => $role->id, 'status' => true]);
+    $reviewerRole = Role::factory()->create(['permission_type' => 'custom', 'permissions' => ['business-permits']]);
+    $reviewer = Admin::factory()->create(['role_id' => $reviewerRole->id, 'status' => true]);
+    $facts = app(\App\Domain\BusinessPermits\IpilPermitMailMerge::class)->sample();
+    $facts['business_name'] = 'Mail Merge Market';
+    $before = DB::table('business_permit_issuances')->count();
+
+    $this->actingAs($reviewer, 'admin')->post($route, [])->assertStatus(401);
+    $this->actingAs($admin, 'admin')->get(route('admin.permit-commissioning.templates.index'))
+        ->assertOk()->assertSee('Manual mail merge')->assertSee('Fresh Fish Retailer')->assertSee('OR-SAMPLE-0003')
+        ->assertSee('ipil-template-thumbnail.png')->assertSee('Open blank template PDF')
+        ->assertSee('Replace template image')->assertSee('Replace signature image')
+        ->assertSee('View field map')->assertSee('Lines or height')->assertSee('Verification QR')->assertSee('Sample signature')->assertSee('Save layout as draft');
+    $this->get(route('admin.permit-commissioning.templates.ipil-artwork'))->assertOk()
+        ->assertHeader('Content-Type', 'application/pdf');
+    $this->post($route, ['merge_data' => '{'])->assertSessionHasErrors('merge_data');
+    $this->post($route, ['merge_data' => json_encode(array_replace($facts, ['lines_of_business' => 'Fish']))])
+        ->assertSessionHasErrors('merge_data');
+    $duplicated = $facts;
+    $duplicated['official_receipts'][1]['number'] = $duplicated['official_receipts'][0]['number'];
+    $this->post($route, ['merge_data' => json_encode($duplicated)])->assertSessionHasErrors('merge_data');
+
+    $single = $facts;
+    unset($single['official_receipts']);
+    $single['receipt_number'] = 'OR-LEGACY-SINGLE';
+    $this->post($route, ['merge_data' => json_encode($single)])->assertOk();
+
+    $response = $this->post($route, ['merge_data' => json_encode($facts)])->assertOk()
+        ->assertHeader('Content-Type', 'application/pdf')
+        ->assertHeader('Content-Disposition', 'inline; filename="ipil-mail-merge-specimen.pdf"');
+
+    expect($response->getContent())->toStartWith('%PDF-')
+        ->and(DB::table('business_permit_issuances')->count())->toBe($before);
+    $default = app(\App\Domain\BusinessPermits\IpilPermitMailMerge::class)->fieldMap();
+    $placement = array_map(fn (array $slot) => array_slice($slot, 1), $default['fields']);
+    $placement['qr'] = $default['qr'];
+    $placement['signature'] = [100, 199, 48, 12];
+    $placement['business_name'][0] = 20;
+    $moved = $this->post($route, ['merge_data' => json_encode($facts), 'placement' => $placement])->assertOk();
+    $upload = \Illuminate\Http\UploadedFile::fake();
+    $this->post($route, [
+        'merge_data' => json_encode($facts), 'placement' => $placement,
+        'template_image' => $upload->image('artwork.jpg', 420, 594),
+        'signature_image' => $upload->image('signature.png', 260, 60),
+    ])->assertOk()->assertHeader('Content-Type', 'application/pdf');
+    $this->post($route, [
+        'merge_data' => json_encode($facts),
+        'signature_image' => $upload->createWithContent('signature.svg', '<svg/>'),
+    ])->assertSessionHasErrors('signature_image');
+
+    expect($moved->getContent())->not->toBe($response->getContent());
+    $invalid = array_replace($placement, ['signature' => [200, 199, 48, 12]]);
+    $this->post($route, ['merge_data' => json_encode($facts), 'placement' => $invalid])
+        ->assertSessionHasErrors('placement');
+
+    $this->post(route('admin.permit-commissioning.templates.ipil-draft'), [
+        'draft_name' => 'Moved Ipil layout', 'placement' => $placement,
+        'template_image' => $upload->image('replacement.png', 420, 594),
+    ])->assertRedirect(route('admin.permit-commissioning.templates.index'));
+    $draft = DB::table('permit_pdf_templates')->where('name', 'Moved Ipil layout')->first();
+    $map = json_decode($draft->field_map, true, flags: JSON_THROW_ON_ERROR);
+    expect($map['signature'])->toBe($placement['signature'])
+        ->and($draft->published_at)->toBeNull()
+        ->and($draft->background_hash)->not->toBe(hash('sha256', app(\App\Domain\BusinessPermits\IpilPermitMailMerge::class)->artwork()));
+    $this->get(route('admin.permit-commissioning.templates.preview', $draft->id))->assertOk();
+    $this->post(route('admin.permit-commissioning.templates.publish', $draft->id), ['reviewed' => 1])
+        ->assertRedirect(route('admin.permit-commissioning.templates.index'));
+});
