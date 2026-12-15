@@ -16,6 +16,8 @@ Applicants select a business classification, sign in, and submit business detail
 
 The QR code on the released permit opens public verification. The payment QR Ph code appears on the approved assessment’s payment page. Treasury controls receipt numbering through manually recorded numbers or preassigned stock for authorized self-service.
 
+The next citizen journey is tracked in the [implementation compass](CITIZEN-PERMIT-JOURNEY-COMPASS.md) and [delivery plan](CITIZEN-PERMIT-JOURNEY-PLAN.md).
+
 ## Commissioning in Admin
 
 Open **Permit Workflow** in Admin to import starter offices and role templates, assign staff, and create, review, and publish versioned YAML workflows. The **Fee rules editor** previews fixed fees, no-charge outcomes, and the Engineering site-visit exception for up to two pilot classifications in one commissioning category.
