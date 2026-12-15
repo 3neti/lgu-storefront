@@ -2,6 +2,7 @@
 
 use App\Http\Controllers\BusinessPermitApplicationController;
 use App\Http\Controllers\Domain\BusinessPermits\AssessmentController;
+use App\Http\Controllers\Domain\BusinessPermits\FixedBusinessFeePublicationController;
 use App\Http\Controllers\Domain\BusinessPermits\OfficeCoordinationController;
 use App\Http\Controllers\Domain\BusinessPermits\PaymentController;
 use App\Http\Controllers\Domain\BusinessPermits\PermitCommissioningController;
@@ -56,6 +57,9 @@ Route::prefix(config('app.admin_url'))->middleware(['admin', NoCacheMiddleware::
     Route::post('/permit-workflow/definitions/{definition}/publish', [WorkflowDefinitionController::class, 'publish'])->whereNumber('definition')->name('admin.permit-commissioning.definitions.publish');
     Route::get('/permit-workflow/fees', [PermitCommissioningController::class, 'editFees'])->name('admin.permit-commissioning.fees.edit');
     Route::post('/permit-workflow/fees/calculate', [PermitCommissioningController::class, 'calculateFees'])->name('admin.permit-commissioning.fees.calculate');
+    Route::get('/permit-workflow/fees/fixed/{draft}/review', [FixedBusinessFeePublicationController::class, 'review'])->whereNumber('draft')->name('admin.permit-commissioning.fixed-fees.review');
+    Route::post('/permit-workflow/fees/fixed/{draft}/publish', [FixedBusinessFeePublicationController::class, 'publish'])->whereNumber('draft')->name('admin.permit-commissioning.fixed-fees.publish');
+    Route::post('/permit-workflow/fees/fixed/select', [FixedBusinessFeePublicationController::class, 'select'])->name('admin.permit-commissioning.fixed-fees.select');
     Route::post('/permit-workflow/fees/review', [PermitCommissioningController::class, 'reviewFees'])->name('admin.permit-commissioning.fees.review');
     Route::get('/permit-workflow/rule-preview', [PermitCommissioningController::class, 'previewRules'])->name('admin.permit-commissioning.rule-preview');
     Route::post('/permit-workflow/rules/review', [PermitCommissioningController::class, 'reviewRules'])->name('admin.permit-commissioning.rules.review');

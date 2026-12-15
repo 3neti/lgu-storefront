@@ -191,9 +191,30 @@
                 <p>Import a YAML draft to start. The product SKUs named in it must already exist in the catalogue.</p>
             @endif
 
+            @isset($savedFeeDraft)
+                <a class="permit-admin__back" href="{{ route('admin.permit-commissioning.fixed-fees.review', $savedFeeDraft->id) }}">Review draft #{{ $savedFeeDraft->id }} for fixed-fee publication</a>
+            @endisset
+
             @isset($savedFeeResult)
                 <x-permit-fee-breakdown :result="$savedFeeResult" :classification-name="$savedFeeDraft->name.' · Draft #'.$savedFeeDraft->id" :business-names="$classificationNames" />
             @endisset
+
+            @if ($fixedFeeRevisions->isNotEmpty())
+                <form method="POST" action="{{ route('admin.permit-commissioning.fixed-fees.select') }}" class="permit-admin__stack">
+                    @csrf
+                    <h3>Revision for new staff-reviewed applications</h3>
+                    <p class="permit-admin__muted">Applications already submitted retain their pinned revision. Selecting a revision does not activate the pilot.</p>
+                    <label>Published fixed-fee revision
+                        <select name="revision" required>
+                            <option value="">Choose a revision</option>
+                            @foreach ($fixedFeeRevisions as $revision)
+                                <option value="{{ $revision->id }}" @selected($selectedFixedFeeRevision === (int) $revision->id)>Revision #{{ $revision->id }} · {{ Str::headline($revision->municipality_key) }} · {{ $revision->published_at }}</option>
+                            @endforeach
+                        </select>
+                    </label>
+                    <div><button class="primary-button">Use for new applications</button></div>
+                </form>
+            @endif
 
             <details @if ($errors->hasAny(['draft_yaml', 'draft_name', 'draft', 'draft.*'])) open @endif>
                 <summary class="cursor-pointer">Import a fee draft</summary>

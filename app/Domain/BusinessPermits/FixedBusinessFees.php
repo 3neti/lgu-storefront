@@ -2,6 +2,7 @@
 
 namespace App\Domain\BusinessPermits;
 
+use Illuminate\Database\Query\Builder;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Validator;
 use Illuminate\Validation\ValidationException;
@@ -11,7 +12,7 @@ final class FixedBusinessFees
 {
     public function __construct(private PermitPricingCalculator $calculator) {}
 
-    public function publish(string $municipality, array $draft, int $actor): int
+    public function review(array $draft): array
     {
         $rules = [
             'rules' => 'required|array:default,categories,skus',
@@ -38,10 +39,22 @@ final class FixedBusinessFees
         Validator::make(['rules' => $draft], $rules)->validate();
         $skus = array_keys($draft['skus']);
         $this->require(array_diff($skus, app(PermitCommissioning::class)->skus()) === [], 'Choose active permit products.');
-        $this->lines($draft, $skus);
-        foreach ($skus as $sku) {
-            $this->lines($draft, [$sku]);
+        $scenarios = array_map(fn ($sku) => [$sku], $skus);
+        if (count($skus) > 1) {
+            $scenarios[] = $skus;
         }
+
+        return array_map(function (array $selection) use ($draft) {
+            $result = $this->calculator->calculateForBusinesses($draft, $selection);
+            $this->lines($result);
+
+            return ['businesses' => $selection, 'estimate' => $result];
+        }, $scenarios);
+    }
+
+    public function publish(string $municipality, array $draft, int $actor): int
+    {
+        $this->review($draft);
 
         return DB::transaction(function () use ($municipality, $draft, $actor) {
             $json = json_encode($draft + ['kind' => 'fixed_business_fees'], JSON_THROW_ON_ERROR);
@@ -58,12 +71,8 @@ final class FixedBusinessFees
     public function options(string $sku): array
     {
         $revision = $this->revision();
-        $draft = $revision ? json_decode($revision->rules, true, flags: JSON_THROW_ON_ERROR) : [];
-        if (! isset($draft['skus'][$sku])) {
-            return [];
-        }
 
-        return array_intersect_key(app(PermitCommissioning::class)->classificationNames(), $draft['skus']);
+        return $this->optionsFor($sku, $revision ? $this->document($revision) : []);
     }
 
     public function pin(BusinessPermitApplication $application, ?string $second): void
@@ -71,7 +80,9 @@ final class FixedBusinessFees
         if ($application->status !== ApplicationStatus::Draft && $second === null) {
             return;
         }
-        $options = $this->options($application->fee_sku);
+        $revision = $this->revision();
+        $draft = $revision ? $this->document($revision) : [];
+        $options = $this->optionsFor($application->fee_sku, $draft);
         if ($options === [] && $second === null) {
             return;
         }
@@ -79,10 +90,8 @@ final class FixedBusinessFees
         $this->require(isset($options[$application->fee_sku])
             && ($second === null || ($second !== $application->fee_sku && isset($options[$second]))), 'Choose a different eligible line of business.');
         $this->require($application->status === ApplicationStatus::Draft, 'The submitted lines of business are frozen.');
-        $revision = $this->revision();
-        $draft = json_decode($revision->rules, true, flags: JSON_THROW_ON_ERROR);
         $skus = array_values(array_filter([$application->fee_sku, $second]));
-        $lines = $this->lines($draft, $skus);
+        $lines = $this->lines($this->calculator->calculateForBusinesses($draft, $skus));
         $snapshot = json_encode([
             'sku' => $application->fee_sku, 'tasks' => [], 'businesses' => $skus,
             'business_labels' => array_map(fn ($sku) => $options[$sku], $skus),
@@ -94,23 +103,59 @@ final class FixedBusinessFees
         ]);
     }
 
+    public function published(): Builder
+    {
+        return DB::table('permit_rule_revisions')->where('rules->kind', 'fixed_business_fees');
+    }
+
+    public function selectedId(): ?int
+    {
+        $id = DB::table('permit_commissioning_settings')->where('id', 1)->value('fixed_business_revision_id')
+            ?? config('permit-workflow.fixed_business_revision_id');
+
+        return $id ? (int) $id : null;
+    }
+
+    public function selectRevision(int $id): void
+    {
+        DB::transaction(function () use ($id) {
+            $record = $this->published()->find($id);
+            $this->review(array_diff_key($this->document($record), ['kind' => true]));
+            DB::table('permit_commissioning_settings')->insertOrIgnore(['id' => 1]);
+            DB::table('permit_commissioning_settings')->where('id', 1)->update(['fixed_business_revision_id' => $id]);
+        });
+    }
+
+    private function optionsFor(string $sku, array $draft): array
+    {
+        if (! isset($draft['skus'][$sku])) {
+            return [];
+        }
+
+        return array_intersect_key(app(PermitCommissioning::class)->classificationNames(), $draft['skus']);
+    }
+
     private function revision(): ?object
     {
-        $id = config('permit-workflow.fixed_business_revision_id');
-        if (! $id) {
+        $id = $this->selectedId();
+        if ($id === null) {
             return null;
         }
-        $revision = DB::table('permit_rule_revisions')->find($id);
-        $this->require($revision && hash_equals($revision->fingerprint, hash('sha256', $revision->rules)), 'The fixed-fee revision is unavailable.');
-        $draft = json_decode($revision->rules, true, flags: JSON_THROW_ON_ERROR);
-        $this->require(($draft['kind'] ?? null) === 'fixed_business_fees', 'Select a published fixed-business fee revision.');
+        $revision = $this->published()->find($id);
+        $this->document($revision);
 
         return $revision;
     }
 
-    private function lines(array $draft, array $skus): array
+    private function document(?object $revision): array
     {
-        $result = $this->calculator->calculateForBusinesses($draft, $skus);
+        $this->require($revision && hash_equals($revision->fingerprint, hash('sha256', $revision->rules)), 'The fixed-fee revision is unavailable.');
+
+        return json_decode($revision->rules, true, flags: JSON_THROW_ON_ERROR);
+    }
+
+    private function lines(array $result): array
+    {
         $this->require($result['status'] === 'complete' && $result['total_minor'] > 0, 'The selected businesses need a complete positive fixed-fee assessment.');
         $lines = [];
         $names = app(PermitCommissioning::class)->classificationNames();

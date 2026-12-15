@@ -6,6 +6,7 @@ use App\Domain\BusinessPermits\AssessmentWorkflow;
 use App\Domain\BusinessPermits\BusinessPermitApplication;
 use App\Domain\BusinessPermits\FixedBusinessFees;
 use App\Domain\BusinessPermits\PaymentWorkflow;
+use App\Domain\BusinessPermits\PermitFeePreviewDraft;
 use App\Domain\BusinessPermits\PermitOrderWorkflow;
 use App\Domain\BusinessPermits\PermitRulePin;
 use App\Domain\BusinessPermits\PilotActivation;
@@ -18,6 +19,7 @@ use Webkul\Customer\Models\Customer;
 use Webkul\Product\Models\Product;
 use Webkul\Sales\Repositories\InvoiceRepository;
 use Webkul\User\Models\Admin;
+use Webkul\User\Models\Role;
 
 uses(TestCase::class);
 
@@ -38,12 +40,38 @@ test('the submitted LOBs pin one published revision through assessment, order an
         }
     }
     [$preparer, $verifier, $approver] = Admin::factory()->count(3)->create()->all();
+    DB::table('permit_offices')->insert(['municipality_key' => 'fixed-lob-test', 'code' => 'treasury', 'name' => 'Treasury']);
     $revisions = app(FixedBusinessFees::class);
-    $revision = $revisions->publish('fixed-lob-test', $draft, $preparer->id);
     config([
-        'permit-workflow.fixed_business_revision_id' => $revision,
+        'permit-workflow.fixed_business_revision_id' => null,
         'permit-workflow.rule_revision_id' => null, 'permit-workflow.staff_definition_id' => null,
     ]);
+    $this->actingAs($preparer, 'admin');
+    $saveAndPublish = function (array $rules, string $name) use ($revisions): int {
+        $this->post(route('admin.permit-commissioning.fees.calculate'), [
+            'sample' => 'saved-fees', 'intent' => 'import', 'municipality' => 'fixed-lob-test',
+            'draft_name' => $name, 'draft_yaml' => Yaml::dump($rules, 8),
+        ])->assertOk();
+        $saved = PermitFeePreviewDraft::where('name', $name)->sole();
+        $publish = route('admin.permit-commissioning.fixed-fees.publish', $saved->id);
+        $this->from(route('admin.permit-commissioning.fees.edit'))->post($publish, ['token' => str_repeat('0', 64)])
+            ->assertSessionHasErrors('fixed_fees');
+        $review = $this->get(route('admin.permit-commissioning.fixed-fees.review', $saved->id))
+            ->assertOk()->assertSee('Approved fee source');
+        expect($review->viewData('scenarios'))->toHaveCount(3);
+        $selectedBefore = $revisions->selectedId();
+        $this->post($publish, ['token' => $review->viewData('token')])->assertRedirect();
+        expect($revisions->selectedId())->toBe($selectedBefore);
+        $published = $revisions->published()->where('municipality_key', 'fixed-lob-test')->latest('id')->first();
+        $this->post(route('admin.permit-commissioning.fixed-fees.select'), ['revision' => $published->id])->assertRedirect();
+
+        return (int) $published->id;
+    };
+    $unrelatedRole = Role::factory()->create(['permission_type' => 'custom', 'permissions' => ['business-permits']]);
+    $unrelated = Admin::factory()->create(['role_id' => $unrelatedRole->id]);
+    $this->actingAs($unrelated, 'admin')->post(route('admin.permit-commissioning.fixed-fees.select'), ['revision' => 1])->assertStatus(401);
+    $this->actingAs($preparer, 'admin');
+    $revision = $saveAndPublish($draft, 'First fixed-fee draft');
     expect(app(PilotActivation::class)->current())->toBeNull();
     $customer = Customer::factory()->create();
     $application = BusinessPermitApplication::factory()->create(['customer_id' => $customer->id, 'fee_sku' => $first, 'status' => 'draft']);
@@ -55,7 +83,16 @@ test('the submitted LOBs pin one published revision through assessment, order an
     $pin = app(PermitRulePin::class)->find($application->id);
     expect((int) $pin['revision_id'])->toBe($revision)->and($pin['businesses'])->toBe(array_values(array_filter([$first, $second])));
     $draft['categories']['food-retail']['components']['mayors-permit']['minor'] = 120_000;
-    config(['permit-workflow.fixed_business_revision_id' => $revisions->publish('fixed-lob-test', $draft, $preparer->id)]);
+    $this->actingAs($preparer, 'admin');
+    $newRevision = $saveAndPublish($draft, 'Replacement fixed-fee draft');
+    $newApplication = BusinessPermitApplication::factory()->create(['customer_id' => $customer->id, 'fee_sku' => $first, 'status' => 'draft']);
+    $this->actingAs($customer, 'customer')->post(route('business-permits.submit', $newApplication), ['second_business' => $second])
+        ->assertSessionHasNoErrors()->assertRedirect();
+    $newPin = app(PermitRulePin::class)->find($newApplication->id);
+    expect((int) $newPin['revision_id'])->toBe($newRevision)
+        ->and(array_column($newPin['fixed_business_lines'], 'amount'))->toBe($second ? ['25.00', '1200.00', '1200.00'] : ['25.00', '1200.00'])
+        ->and((int) app(PermitRulePin::class)->find($application->id)['revision_id'])->toBe($revision)
+        ->and(app(PilotActivation::class)->current())->toBeNull();
 
     $workflow = app(ApplicationWorkflow::class);
     $workflow->review($application->id, ApplicationStatus::UnderReview, $preparer->id, $preparer->name, null);

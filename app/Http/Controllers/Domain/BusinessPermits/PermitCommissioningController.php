@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Domain\BusinessPermits;
 use App\Domain\BusinessPermits\CommissioningFeeForm;
 use App\Domain\BusinessPermits\CommissioningRulePreview;
 use App\Domain\BusinessPermits\CommissioningRulePublication;
+use App\Domain\BusinessPermits\FixedBusinessFees;
 use App\Domain\BusinessPermits\PermitCommissioning;
 use App\Domain\BusinessPermits\PermitFeePreviewDraft;
 use App\Domain\BusinessPermits\PermitPricingCalculator;
@@ -95,10 +96,14 @@ class PermitCommissioningController
         }
         unset($options);
 
+        $fixedFees = app(FixedBusinessFees::class);
+
         return view('business-permits.fee-rules', compact('municipalities', 'skus', 'defaults', 'classificationNames', 'classificationGroups') + [
             'calculatorDefaults' => $this->calculatorDefaults($skus),
             'bplsSample' => $this->bplsSample($calculator),
             'multiLobSample' => Yaml::parseFile(config_path('permit-multi-lob-sample.yaml')),
+            'fixedFeeRevisions' => $fixedFees->published()->whereIn('municipality_key', $municipalities)->latest('id')->get(['id', 'municipality_key', 'published_at']),
+            'selectedFixedFeeRevision' => $fixedFees->selectedId(),
             'savedFeeDrafts' => PermitFeePreviewDraft::whereIn('municipality_key', $municipalities)->latest('id')->get(['id', 'name', 'municipality_key']),
         ]);
     }
@@ -200,8 +205,9 @@ class PermitCommissioningController
                 "$layer.exceptions.*.when" => 'required|in:premises_altered',
                 "$layer.exceptions.*.action" => 'required|in:Site visit,Request documents,Manual determination',
                 "$layer.components" => 'sometimes|array|max:25',
-                "$layer.components.*" => 'required|array:label,office,outcome,minor,unit_minor,bands,charge_type,revenue_account,receipt_group,revision,decision,scope',
+                "$layer.components.*" => 'required|array:label,office,outcome,minor,unit_minor,bands,charge_type,revenue_account,receipt_group,revision,decision,scope,product_sku',
                 "$layer.components.*.label" => 'sometimes|required|string|max:120',
+                "$layer.components.*.product_sku" => 'sometimes|required|string|max:80',
                 "$layer.components.*.scope" => 'sometimes|required|in:per_lob,per_application',
                 "$layer.components.*.office" => 'required|string|max:64',
                 "$layer.components.*.charge_type" => ['sometimes', 'required', Rule::in(PermitPricingCalculator::CHARGE_TYPES)],
