@@ -17,6 +17,7 @@ use App\Http\Controllers\Domain\BusinessPermits\TreasuryController;
 use App\Http\Controllers\Domain\BusinessPermits\WorkflowDefinitionController;
 use App\Http\Middleware\RememberPermitApplicationDestination;
 use App\Http\Controllers\Domain\BusinessPermits\PermitPdfTemplateController;
+use App\Http\Controllers\Domain\BusinessPermits\PermitQuestionImportController;
 use Illuminate\Support\Facades\Route;
 use Webkul\Core\Http\Middleware\NoCacheMiddleware;
 use Webkul\Shop\Http\Middleware\AuthenticateCustomer;
@@ -64,6 +65,8 @@ Route::prefix(config('app.admin_url'))->middleware(['admin', NoCacheMiddleware::
     Route::post('/permit-workflow/definitions', [WorkflowDefinitionController::class, 'store'])->name('admin.permit-commissioning.definitions.store');
     Route::get('/permit-workflow/definitions/{definition}', [WorkflowDefinitionController::class, 'show'])->whereNumber('definition')->name('admin.permit-commissioning.definitions.show');
     Route::post('/permit-workflow/definitions/{definition}/publish', [WorkflowDefinitionController::class, 'publish'])->whereNumber('definition')->name('admin.permit-commissioning.definitions.publish');
+    Route::get('/permit-workflow/questions', [PermitQuestionImportController::class, 'show'])->name('admin.permit-commissioning.questions.show');
+    Route::post('/permit-workflow/questions/preview', [PermitQuestionImportController::class, 'preview'])->name('admin.permit-commissioning.questions.preview');
     Route::get('/permit-workflow/fees', [PermitCommissioningController::class, 'editFees'])->name('admin.permit-commissioning.fees.edit');
     Route::post('/permit-workflow/fees/calculate', [PermitCommissioningController::class, 'calculateFees'])->name('admin.permit-commissioning.fees.calculate');
     Route::get('/permit-workflow/fees/fixed/{draft}/review', [FixedBusinessFeePublicationController::class, 'review'])->whereNumber('draft')->name('admin.permit-commissioning.fixed-fees.review');

@@ -1,6 +1,6 @@
 # Citizen permit journey compass
 
-**Status as of 15 December 2026:** Design agreed in principle. Implementation starts with the commissioned questions and product-to-draft journey. See the [implementation plan](CITIZEN-PERMIT-JOURNEY-PLAN.md) for the details and acceptance cases.
+**Status as of 15 December 2026:** Workbook preview and reusable question sheets are available. The next work is revision publication and the product-to-draft journey. See the [implementation plan](CITIZEN-PERMIT-JOURNEY-PLAN.md) for the details and acceptance cases.
 
 ## Start here
 
@@ -20,7 +20,7 @@
 | Slice | Status | Proof |
 |---|---|---|
 | Foundations | Available | Bagisto catalogue and accounts, saved permit drafts, pinned workflows and fixed fees, QR Ph reconciliation, grouped Treasury receipts, permit PDF and public verification |
-| Commissioned questions and product configuration | **Next** | Import question definitions and assignments for Fresh Fish Retailer and Egg Dealer. Carry answers through guest sign-in into exactly one customer draft. |
+| Commissioned questions and product configuration | **In progress** | Admin previews question definitions and assignments from the [two-SKU workbook](resources/catalog/permit-question-catalogue-example.xlsx). Next, publish a revision and carry answers through guest sign-in into exactly one customer draft. |
 | Paper-style form and signature pad | Planned | Review one filled application, block incomplete submission, and freeze signed evidence |
 | Assessment handoff and customer Inbox | Planned | Actionable bill, receipt packet and released permit arrive once at the right milestones |
 | Development rehearsal and municipal pilot | Planned | Simulated end-to-end acceptance, then sign-off and explicitly selected rollout |

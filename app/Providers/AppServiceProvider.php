@@ -67,6 +67,8 @@ class AppServiceProvider extends ServiceProvider
             'key' => 'permit-commissioning', 'name' => 'Permit workflow commissioning',
             'route' => [
                 'admin.permit-commissioning.show',
+                'admin.permit-commissioning.questions.show',
+                'admin.permit-commissioning.questions.preview',
                 'admin.permit-commissioning.review',
                 'admin.permit-commissioning.publish',
                 'admin.permit-commissioning.rule-preview',

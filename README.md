@@ -41,6 +41,7 @@ QR Ph integration is disabled by default in `.env.example`. The `XCHANGE_QR_*` s
 - [Mayor’s Permit fee workbook](resources/catalog/mayor-permit-fees.xlsx)
 - [Reusable service catalogue template](resources/catalog/service-catalogue-template.xlsx)
 - [Service catalogue example](resources/catalog/service-catalogue-example.xlsx)
+- [Fresh Fish Retailer and Egg Dealer question-import example](resources/catalog/permit-question-catalogue-example.xlsx)
 - [Mayor’s Permit fee reference](resources/reference/assessment/Mayor%20Permit%20Fee.pdf)
 - [Business tax computation sample](resources/reference/assessment/Computation%20for%20Business%20Tax%20Sample.pdf)
 - [Reference documents](resources/reference/)
