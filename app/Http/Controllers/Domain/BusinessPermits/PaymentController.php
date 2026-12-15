@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Domain\BusinessPermits;
 
 use App\Domain\BusinessPermits\LocalPermitSimulation;
 use App\Domain\BusinessPermits\PaymentWorkflow;
+use App\Domain\BusinessPermits\PermitOrderWorkflow;
 use App\Domain\BusinessPermits\ReceiptDocument;
 use App\Domain\BusinessPermits\XChangePartnerClient;
 use App\Http\Controllers\Controller;
@@ -50,7 +51,9 @@ class PaymentController extends Controller
 
         $instantFulfilled = DB::table('permit_instant_checkouts')->where('payment_id', $payment)->whereNotNull('fulfilled_at')->exists();
 
-        return view('business-permits.payment', ['payment' => $record, 'qr' => $qr, 'enabled' => $client->enabled(), 'simulated' => $client instanceof LocalPermitSimulation, 'collection' => $collection, 'receipt' => $receipt, 'receiptAvailable' => $receipts->available($assessment->application_id), 'instantFulfilled' => $instantFulfilled, 'assessmentDetails' => $assessmentDetails]);
+        $order = isset($assessmentDetails['fixed_business_fees']) ? app(PermitOrderWorkflow::class)->existing($assessment->id, $assessment->approved_hash) : null;
+
+        return view('business-permits.payment', ['payment' => $record, 'qr' => $qr, 'enabled' => $client->enabled(), 'simulated' => $client instanceof LocalPermitSimulation, 'collection' => $collection, 'receipt' => $receipt, 'receiptAvailable' => $receipts->available($assessment->application_id), 'instantFulfilled' => $instantFulfilled, 'assessmentDetails' => $assessmentDetails, 'order' => $order]);
     }
 
     public function initiate(int $payment, PaymentWorkflow $workflow): RedirectResponse

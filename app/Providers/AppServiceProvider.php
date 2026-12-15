@@ -3,10 +3,12 @@
 namespace App\Providers;
 
 use App\Domain\BusinessPermits\LocalPermitSimulation;
+use App\Domain\BusinessPermits\PermitOrderWorkflow;
 use App\Domain\BusinessPermits\XChangePartnerClient;
 use App\View\Composers\MunicipalCatalogComposer;
 use Barryvdh\Debugbar\Facades\Debugbar;
 use Illuminate\Support\Facades\Artisan;
+use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\ParallelTesting;
 use Illuminate\Support\Facades\Request;
 use Illuminate\Support\Facades\View;
@@ -43,6 +45,11 @@ class AppServiceProvider extends ServiceProvider
      */
     public function boot(): void
     {
+        Event::listen('sales.invoice.save.*', function (string $event, array $payload): void {
+            if ($event === 'sales.invoice.save.before') {
+                app(PermitOrderWorkflow::class)->checkInvoiceRequest($payload);
+            }
+        });
         config()->set('acl', array_merge(config('acl', []), [[
             'key' => 'permit-maintenance', 'name' => 'Maintain permit offices and staff assignments',
             'route' => [

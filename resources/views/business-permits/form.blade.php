@@ -44,7 +44,25 @@
                         <p class="civic-fee-card__note">{{ $classification->reason }}</p>
                         @unless ($paymentId ?? null)<p class="civic-fee-card__note">Payment is available after the revised assessment is approved.</p>@endunless
                     @endif
+                    @if (! empty($rulePin['business_labels']))
+                        <p class="civic-fee-card__note">Lines of business · {{ implode(', ', $rulePin['business_labels']) }}</p>
+                    @endif
                     <div class="civic-fee-card__rule"></div><div class="civic-fee-card__info"><span>APPLICATION STATUS</span><strong>{{ $application->exists ? $application->status->label() : 'Draft · Not submitted' }}</strong></div>@if ($application->exists && $application->isEditable())<p class="civic-fee-card__note">Save your latest changes before submitting for review.</p><form method="POST" action="{{ route('business-permits.submit', $application) }}">@csrf
+                    @if ($application->status === \App\Domain\BusinessPermits\ApplicationStatus::Draft)
+                        @php
+                            $businessOptions = array_diff_key(app(\App\Domain\BusinessPermits\FixedBusinessFees::class)->options($application->fee_sku), [$application->fee_sku => true]);
+                        @endphp
+                        @if ($businessOptions)
+                            <label>Second line of business (optional)
+                                <select name="second_business">
+                                    <option value="">Apply for this business only</option>
+                                    @foreach ($businessOptions as $sku => $name)
+                                        <option value="{{ $sku }}" @selected(old('second_business') === $sku)>{{ $name }}</option>
+                                    @endforeach
+                                </select>
+                            </label>
+                        @endif
+                    @endif
                     @if ($asksAboutAlterations ?? false)
                         <fieldset>
                             <legend>Have the premises been altered?</legend>

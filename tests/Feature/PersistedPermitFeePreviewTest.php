@@ -17,7 +17,7 @@ beforeEach(function () {
     $products = app(ProductRepository::class);
     while (($values = fgetcsv($csv, escape: '')) !== false) {
         $row = array_combine($columns, $values);
-        $product = $products->create([
+        $product = $products->findOneWhere(['sku' => $row['sku']]) ?? $products->create([
             'sku' => $row['sku'], 'type' => $row['type'],
             'attribute_family_id' => DB::table('attribute_families')->where('code', $row['attribute_family_code'])->value('id'),
         ]);

@@ -39,6 +39,11 @@ class AssessmentWorkflow
             }
 
             $pin = app(PermitRulePin::class)->find($applicationId);
+            foreach ($pin['fixed_business_lines'] ?? [] as $source => $line) {
+                $this->addLine($id, [
+                    'description' => $line['description'], 'amount' => $line['amount'], 'source_reference' => $source,
+                ], $actorId, $actorName);
+            }
             if ($pin && $pin['tasks']) {
                 foreach ($pin['fees'] as $office => $fee) {
                     if ($fee['outcome'] === 'fixed') {
@@ -96,6 +101,14 @@ class AssessmentWorkflow
             }
             $total = (clone $lines)->selectRaw('SUM(amount) as total')->value('total');
             $pin = app(PermitRulePin::class)->find((int) $assessment->application_id);
+            if (isset($pin['fixed_business_lines'])) {
+                $expected = array_map(fn ($line) => [$line['description'], $line['amount']], $pin['fixed_business_lines']);
+                $active = $lines->get();
+                $actual = $active->mapWithKeys(fn ($line) => [$line->source_reference => [$line->description, $line->amount]])->all();
+                if ($actual != $expected || $active->count() !== count($expected)) {
+                    throw ValidationException::withMessages(['assessment' => 'The assessment must match the pinned business fee lines.']);
+                }
+            }
             if ($pin && $pin['tasks']) {
                 $expected = [];
                 foreach ($pin['fees'] as $office => $fee) {
@@ -229,6 +242,11 @@ class AssessmentWorkflow
         ];
 
         $pin = app(PermitRulePin::class)->find((int) $application->id);
+        if (isset($pin['fixed_business_lines'])) {
+            $data['fixed_business_fees'] = [
+                'revision_id' => $pin['revision_id'], 'businesses' => $pin['businesses'], 'business_labels' => $pin['business_labels'], 'lines' => $pin['fixed_business_lines'],
+            ];
+        }
         if ($correction = $pin['correction'] ?? null) {
             $data['fee_sku'] = $correction->corrected_sku;
             $data['fee_name'] = $correction->corrected_name;

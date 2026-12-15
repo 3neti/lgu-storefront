@@ -27,6 +27,10 @@ class PaymentWorkflow
             if ($amount <= 0) {
                 throw ValidationException::withMessages(['payment' => 'The approved amount must be positive.']);
             }
+            $pin = app(PermitRulePin::class)->find($assessment->application_id);
+            if (isset($pin['fixed_business_lines'])) {
+                app(PermitOrderWorkflow::class)->prepare($assessment, $pin['fixed_business_lines']);
+            }
             $existing = DB::table('business_permit_payment_requests')->where('assessment_id', $assessmentId)->first();
             if ($existing) {
                 $this->ensureMatches($existing, $assessment);
@@ -53,6 +57,7 @@ class PaymentWorkflow
             if ($payment->status !== 'ready') {
                 throw ValidationException::withMessages(['payment' => 'A payment attempt already exists or requires review. Do not pay again.']);
             }
+            app(PermitOrderWorkflow::class)->checkBeforePayment(DB::table('business_permit_assessments')->find($payment->assessment_id));
             if (! $this->client->enabled()) {
                 throw ValidationException::withMessages(['payment' => 'QR Ph payment is not configured.']);
             }
@@ -94,6 +99,8 @@ class PaymentWorkflow
             $payment = $this->paymentForActor($paymentId, $actorType, $actorId);
             $this->validateCurrent($payment);
             if ($payment->status === 'provider_confirmed') {
+                app(PermitOrderWorkflow::class)->invoiceIfLinked($payment);
+
                 return;
             }
             if ($payment->status !== 'awaiting_payment' || ! $payment->pay_code) {
@@ -127,6 +134,7 @@ class PaymentWorkflow
                         ->where('payments.id', $paymentId)->value('assessments.application_id');
                     app(StaffWorkflowExecution::class)->record((int) $applicationId, 'collect_payment', 'confirmed', $paymentId);
                 });
+                app(PermitOrderWorkflow::class)->invoiceIfLinked($payment);
             } else {
                 DB::transaction(function () use ($paymentId, $actorType, $actorId, $target, $received) {
                     DB::table('business_permit_payment_requests')->where('id', $paymentId)->where('status', 'awaiting_payment')->update(['provider_target_minor' => $target, 'provider_collected_minor' => $received, 'provider_checked_at' => now(), 'updated_at' => now()]);
