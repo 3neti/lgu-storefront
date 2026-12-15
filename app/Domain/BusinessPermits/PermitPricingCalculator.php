@@ -4,6 +4,8 @@ namespace App\Domain\BusinessPermits;
 
 final class PermitPricingCalculator
 {
+    public const CHARGE_TYPES = ['fee', 'business_tax', 'surcharge', 'penalty', 'adjustment'];
+
     public function __construct(private CommissioningRulePreview $preview) {}
 
     public function calculate(array $draft, string $sku, ?int $employees = null, ?string $area = null, ?bool $altered = null): array
@@ -37,14 +39,28 @@ final class PermitPricingCalculator
         }
 
         $subtotal = 0;
+        $receiptGroups = [];
+        $unmappedSubtotal = 0;
+        $unmappedCount = 0;
         $tasks = $effective['tasks'];
         $issues = $effective['errors'];
         $missing = $effective['question_required'] && $altered === null;
         $invalid = array_diff($issues, ['Answer whether the premises have been altered.']) !== [];
         foreach ($lines as $id => $line) {
             $result = $this->price($line, $employees, $area);
-            $lines[$id] = $result + array_intersect_key($line, array_flip(['office', 'label', 'source', 'outcome']));
-            $subtotal += $result['amount_minor'] ?? 0;
+            $lines[$id] = $result + ['id' => $id, 'charge_type' => $line['charge_type'] ?? 'fee']
+                + array_intersect_key($line, array_flip(['office', 'label', 'source', 'outcome', 'revenue_account', 'receipt_group', 'revision', 'decision']));
+            $amount = $result['amount_minor'] ?? 0;
+            $subtotal += $amount;
+            if ($amount !== 0) {
+                $receiptGroup = trim($line['receipt_group'] ?? '');
+                if ($receiptGroup !== '') {
+                    $receiptGroups[$receiptGroup] = ($receiptGroups[$receiptGroup] ?? 0) + $amount;
+                } else {
+                    $unmappedSubtotal += $amount;
+                    $unmappedCount++;
+                }
+            }
             if ($result['status'] === 'missing_input') {
                 $missing = true;
             } elseif ($result['status'] === 'rule_gap') {
@@ -52,6 +68,11 @@ final class PermitPricingCalculator
             } elseif ($result['status'] === 'review_required' && str_starts_with($id, 'component:')) {
                 $tasks[] = ['office' => $line['office'], 'action' => 'Determine fee', 'source' => $line['source']];
             }
+        }
+
+        if ($subtotal < 0) {
+            $issues[] = 'The known charges and adjustments produce a negative subtotal.';
+            $invalid = true;
         }
 
         $status = match (true) {
@@ -63,14 +84,22 @@ final class PermitPricingCalculator
 
         return [
             'sku' => $sku, 'status' => $status, 'lines' => $lines, 'tasks' => $tasks, 'issues' => $issues,
+            'authority' => $effective['authority'],
+            'receipt_groups' => $receiptGroups, 'unmapped_subtotal_minor' => $unmappedSubtotal, 'unmapped_count' => $unmappedCount,
             'known_subtotal_minor' => $subtotal, 'total_minor' => $status === 'complete' ? $subtotal : null,
         ];
     }
 
     private function price(array $fee, ?int $employees, ?string $area): array
     {
+        $type = $fee['charge_type'] ?? 'fee';
+        if (! in_array($type, self::CHARGE_TYPES, true)) {
+            return $this->unresolved('rule_gap', 'Choose a supported charge type.');
+        }
+        $min = $type === 'adjustment' ? -999_999_999_999 : 1;
+
         return match ($fee['outcome'] ?? null) {
-            'fixed' => $this->validMinor($fee['minor'] ?? null, 1)
+            'fixed' => $this->validMinor($fee['minor'] ?? null, $min)
                 ? $this->priced($fee['minor']) : $this->unresolved('rule_gap', 'Enter a valid fixed fee.'),
             'no_charge' => $this->priced(0),
             'manual' => $this->unresolved('review_required', 'An officer must determine this fee.'),
@@ -159,6 +188,7 @@ final class PermitPricingCalculator
     {
         return [
             'sku' => $sku, 'status' => 'rule_gap', 'lines' => [], 'tasks' => [], 'issues' => [$message],
+            'authority' => null, 'receipt_groups' => [], 'unmapped_subtotal_minor' => 0, 'unmapped_count' => 0,
             'known_subtotal_minor' => 0, 'total_minor' => null,
         ];
     }

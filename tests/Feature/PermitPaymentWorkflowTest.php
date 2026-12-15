@@ -9,9 +9,11 @@ use Illuminate\Support\Facades\Crypt;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Validation\ValidationException;
+use Tests\Support\PermitCommerceProof;
 use Tests\TestCase;
 use Webkul\Customer\Models\Customer;
 use Webkul\Product\Models\Product;
+use Webkul\Sales\Models\Order;
 use Webkul\User\Models\Admin;
 use Webkul\User\Models\Role;
 
@@ -218,6 +220,23 @@ test('the seven-line BPLS assessment survives catalogue repricing through QR Ph 
     app(AssessmentWorkflow::class)->assertApprovedSnapshot($assessment);
 
     expect($price->update(['float_value' => '9999.00']))->toBe(1);
+    $commerce = app(PermitCommerceProof::class);
+    foreach ($fixture['lines'] as $sku => $amount) {
+        $commerce->setCataloguePrice($sku, $amount);
+    }
+    $commerce->setCataloguePrice('FEE-ENGINEERING-CERTIFICATE', 20_000);
+    $order = $commerce->order($assessmentId);
+    expect($commerce->order($assessmentId)->id)->toBe($order->id)
+        ->and($order->items->pluck('id'))->toHaveCount(7)
+        ->and((float) $order->grand_total)->toBe(3975.0)
+        ->and($order->items->where('sku', 'FEE-ENGINEERING-CERTIFICATE')->sole()->price)->toEqual(150);
+    $approvedLines = $lines->get()->keyBy('source_reference');
+    foreach ($order->items as $item) {
+        $line = $approvedLines[$item->sku];
+        expect($item->additional['permit_assessment_line_id'])->toBe($line->id)
+            ->and($item->additional['permit_assessment_hash'])->toBe($assessment->approved_hash)
+            ->and((float) $item->total)->toBe((float) $line->amount);
+    }
     $workflow = app(PaymentWorkflow::class);
     $id = $workflow->prepare($assessmentId, $staff->id);
     expect($workflow->prepare($assessmentId, $staff->id))->toBe($id);
@@ -264,14 +283,41 @@ test('the seven-line BPLS assessment survives catalogue repricing through QR Ph 
         expect(DB::table('business_permit_payment_requests')->find($id)->status)->toBe('review_required');
         expect(fn () => $treasury->recordCollection($id, $staff->id, $staff->name))->toThrow(ValidationException::class);
         expect($collections->count())->toBe(0);
+        expect(fn () => $commerce->invoice($order->id, $id))->toThrow(LogicException::class);
+        expect($order->fresh()->status)->toBe('pending')->and($order->invoices()->count())->toBe(0);
 
         return;
     }
 
     $workflow->check($id, $customer->id);
+    $invoice = $commerce->invoice($order->id, $id);
+    expect($commerce->invoice($order->id, $id)->id)->toBe($invoice->id)
+        ->and($order->invoices()->count())->toBe(1)
+        ->and($invoice->state)->toBe('paid')
+        ->and((float) $invoice->grand_total)->toBe(3975.0)
+        ->and($invoice->items)->toHaveCount(7);
+    $engineering = $invoice->items->firstWhere('sku', 'FEE-ENGINEERING-CERTIFICATE');
+    expect((float) $engineering->total)->toBe(150.0);
     $collectionId = $treasury->recordCollection($id, $staff->id, $staff->name);
     expect($treasury->recordCollection($id, $staff->id, $staff->name))->toBe($collectionId);
     $collection = $collections->sole();
     expect($collection->amount_minor)->toBe($fixture['total_minor'])
         ->and($collection->assessment_hash)->toBe($assessment->approved_hash);
 })->with(['matching settlement' => [true], 'one-centavo short settlement' => [false]]);
+
+test('native permit orders reject missing and altered assessment lines and itemize municipal tax once', function () {
+    $commerce = app(PermitCommerceProof::class);
+    $customer = Customer::factory()->create();
+    $id = $commerce->assess($customer, ['FEE-PERMIT-TEST' => 50_000, 'BUSINESS-TAX-TEST' => 12_345]);
+    $commerce->setCataloguePrice('FEE-PERMIT-TEST', 50_000);
+    expect(fn () => $commerce->order($id))->toThrow(LogicException::class, 'Missing virtual fee product');
+    $commerce->setCataloguePrice('BUSINESS-TAX-TEST', 12_345);
+    expect(Order::where('customer_id', $customer->id)->exists())->toBeFalse();
+    $order = $commerce->order($id);
+    expect($order->items->where('sku', 'BUSINESS-TAX-TEST'))->toHaveCount(1)
+        ->and((float) $order->items->firstWhere('sku', 'BUSINESS-TAX-TEST')->total)->toBe(123.45)
+        ->and((float) $order->grand_total)->toBe(623.45)
+        ->and((float) $order->tax_amount)->toBe(0.0);
+    DB::table('business_permit_assessment_lines')->where('assessment_id', $id)->where('source_reference', 'BUSINESS-TAX-TEST')->update(['amount' => '123.46']);
+    expect(fn () => $commerce->order($id))->toThrow(ValidationException::class);
+});

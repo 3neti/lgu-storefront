@@ -53,7 +53,7 @@
                     <label class="mt-3">Draft fee rules (JSON)
                         <textarea name="calculator_rules" rows="14" maxlength="64000">{{ old('calculator_rules', $calculatorInput['calculator_rules'] ?? $calculatorDefaults['calculator_rules']) }}</textarea>
                     </label>
-                    <p class="permit-admin__muted">The sample schedule uses synthetic rates. Use a distinct key for each fee component, enter fees in centavos, and write area limits as decimal strings in square metres. Use null for an open upper limit.</p>
+                    <p class="permit-admin__muted">The sample schedule uses synthetic rates. Use a distinct key for each fee component, enter fees in centavos, and write area limits as decimal strings in square metres. Use null for an open upper limit. Add a charge_type, revenue_account, or receipt_group to describe a component and preview its accounting allocation.</p>
                 </details>
             @endif
             <div class="flex flex-wrap items-center gap-3">

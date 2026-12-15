@@ -102,7 +102,7 @@ class PermitCommissioningController
         $draft = config('permit-rule-preview');
         $draft['default']['authority'] = 'Synthetic calculator example';
         $draft['categories']['manufacturing']['components'] = [
-            'occupation' => ['label' => 'Occupation fee', 'office' => 'treasury', 'outcome' => 'per_employee', 'unit_minor' => 2500],
+            'occupation' => ['label' => 'Occupation fee', 'office' => 'treasury', 'outcome' => 'per_employee', 'unit_minor' => 2500, 'receipt_group' => 'Sample Treasury group', 'revenue_account' => 'Sample occupation fee account'],
             'floor-area' => ['label' => 'Floor-area fee', 'office' => 'engineering', 'outcome' => 'area_band', 'bands' => [
                 ['min' => '0.00', 'max' => '100.00', 'minor' => 15000],
                 ['min' => '100.01', 'max' => null, 'minor' => 25000],
@@ -165,9 +165,14 @@ class PermitCommissioningController
                 "$layer.exceptions.*.when" => 'required|in:premises_altered',
                 "$layer.exceptions.*.action" => 'required|in:Site visit,Request documents,Manual determination',
                 "$layer.components" => 'sometimes|array|max:25',
-                "$layer.components.*" => 'required|array:label,office,outcome,minor,unit_minor,bands',
+                "$layer.components.*" => 'required|array:label,office,outcome,minor,unit_minor,bands,charge_type,revenue_account,receipt_group,revision,decision',
                 "$layer.components.*.label" => 'sometimes|required|string|max:120',
                 "$layer.components.*.office" => 'required|string|max:64',
+                "$layer.components.*.charge_type" => ['sometimes', 'required', Rule::in(PermitPricingCalculator::CHARGE_TYPES)],
+                "$layer.components.*.revenue_account" => 'sometimes|required|string|max:120',
+                "$layer.components.*.receipt_group" => 'sometimes|required|string|max:120',
+                "$layer.components.*.revision" => 'sometimes|required|string|max:120',
+                "$layer.components.*.decision" => 'sometimes|required|string|max:255',
                 "$layer.components.*.outcome" => 'required|in:fixed,no_charge,manual,per_employee,area_band',
                 "$layer.components.*.bands" => 'sometimes|array|max:50',
                 "$layer.components.*.bands.*" => 'required|array:min,max,minor',

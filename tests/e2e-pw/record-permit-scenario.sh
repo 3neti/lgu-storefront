@@ -38,6 +38,7 @@ if [[ "$ready" != 1 ]]; then
     exit 1
 fi
 case "${PERMIT_RECORDING_PROFILE:-}" in
+    commerce) APP_ENV=testing APP_URL="$PERMIT_RECORDING_URL" DB_CONNECTION=mysql DB_URL='' DB_DATABASE="$database" CACHE_STORE=array MAIL_MAILER=array node tests/e2e-pw/permit-commerce.cjs ;;
     pricing) node tests/e2e-pw/pricing-calculator.cjs ;;
     instant|commissioned|development) node tests/e2e-pw/instant-checkout.cjs ;;
     *) node tests/e2e-pw/permit-recording.cjs ;;
