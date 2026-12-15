@@ -8,6 +8,17 @@
             <summary class="cursor-pointer">Try a sample estimate</summary>
             <div class="permit-admin__stack">
                 <p class="permit-admin__muted">Practice with a sample schedule and example rates. These amounts are separate from the fee settings above.</p>
+                <label for="permit-estimate-sample">Sample assessment
+                    <select id="permit-estimate-sample" aria-controls="permit-micro-sample permit-bpls-sample">
+                        <option value="micro">Micro industry</option>
+                        <option value="bpls">Seven-line BPLS assessment</option>
+                    </select>
+                </label>
+                <div id="permit-bpls-sample" hidden>
+                    <p class="permit-admin__muted">The fixed amounts are the same ones used in the Bagisto order and invoice test. Revenue accounts and receipt groups are unassigned in this sample.</p>
+                    <x-permit-fee-breakdown :result="$bplsSample" classification-name="Seven-line BPLS assessment" />
+                </div>
+                <div id="permit-micro-sample">
     @endif
     @if ($skus === [])
         <p>No active permit classifications are available. Add a permit classification to the catalogue to calculate an estimate.</p>
@@ -132,6 +143,7 @@
         <p id="permit-calculator-stale" hidden role="status">Inputs changed. Calculate again to update the estimate.</p>
     @endisset
     @unless ($guidedFeePreview ?? false)
+                </div>
             </div>
         </details>
     @endunless
@@ -140,6 +152,14 @@
 @push('scripts')
     <script>
         (() => {
+            document.addEventListener('change', event => {
+                if (event.target.id !== 'permit-estimate-sample') return;
+
+                const showBpls = event.target.value === 'bpls';
+                document.getElementById('permit-micro-sample').hidden = showBpls;
+                document.getElementById('permit-bpls-sample').hidden = !showBpls;
+            });
+
             const form = document.getElementById('permit-calculator-form');
             const result = document.getElementById('permit-calculator-result');
             const stale = document.getElementById('permit-calculator-stale');

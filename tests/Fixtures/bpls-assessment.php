@@ -1,15 +1,8 @@
 <?php
 
-// bpls-bagisto/compatibility/CombinedRuntimeTest.php, frozen assessment repricing specimen.
+$sample = require __DIR__.'/../../config/permit-bpls-sample.php';
+
 return [
-    'total_minor' => 397_500,
-    'lines' => [
-        'FEE-ENGINEERING-CERTIFICATE' => 15_000,
-        'FEE-HEALTH-CERTIFICATE' => 10_000,
-        'FEE-SOLID-WASTE' => 250_000,
-        'FEE-WEIGHTS-MEASURES' => 10_000,
-        'FEE-LAMINATED-ID' => 2_500,
-        'FEE-OCCUPATION' => 10_000,
-        'FEE-MAYORS-PERMIT' => 100_000,
-    ],
+    'total_minor' => $sample['total_minor'],
+    'lines' => array_map(fn ($line) => $line['minor'], $sample['lines']),
 ];

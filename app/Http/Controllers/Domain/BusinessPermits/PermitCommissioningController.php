@@ -73,7 +73,7 @@ class PermitCommissioningController
         return redirect()->route('admin.permit-commissioning.show')->with('status', 'Pilot deactivated for new submissions.');
     }
 
-    public function editFees(Request $request, PermitCommissioning $commissioning): View
+    public function editFees(Request $request, PermitCommissioning $commissioning, PermitPricingCalculator $calculator): View
     {
         $municipalities = DB::table('permit_offices')->where('active', true)->distinct()->orderBy('municipality_key')->pluck('municipality_key');
         $skus = $commissioning->skus();
@@ -94,7 +94,23 @@ class PermitCommissioningController
 
         return view('business-permits.fee-rules', compact('municipalities', 'skus', 'defaults', 'classificationNames', 'classificationGroups') + [
             'calculatorDefaults' => $this->calculatorDefaults($skus),
+            'bplsSample' => $this->bplsSample($calculator),
         ]);
+    }
+
+    private function bplsSample(PermitPricingCalculator $calculator): array
+    {
+        $sku = 'BPLS-SEVEN-LINE-SAMPLE';
+        $lines = array_map(
+            fn (array $line) => $line + ['office' => 'unassigned', 'outcome' => 'fixed'],
+            config('permit-bpls-sample.lines'),
+        );
+
+        return $calculator->calculate([
+            'default' => ['authority' => 'BPLS test fixture', 'components' => $lines],
+            'categories' => ['specimen' => []],
+            'skus' => [$sku => ['category' => 'specimen']],
+        ], $sku);
     }
 
     private function calculatorDefaults(array $skus, ?string $savedRules = null): array
@@ -194,7 +210,7 @@ class PermitCommissioningController
         }
         $result = $coverage[$input['sku']];
 
-        return $this->editFees($request, $commissioning)->with([
+        return $this->editFees($request, $commissioning, $calculator)->with([
             'calculatorInput' => $input,
             'calculatorResult' => $result,
             'calculatorCoverage' => $coverage,

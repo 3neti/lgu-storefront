@@ -32,6 +32,26 @@ async function run() {
         assert.equal(await submit.isVisible(), false);
         await calculator.getByText('Try a sample estimate', { exact: true }).click();
         assert.equal(await submit.isVisible(), true);
+        const picker = calculator.getByLabel('Sample assessment');
+        await picker.selectOption({ label: 'Seven-line BPLS assessment' });
+        const sample = calculator.locator('#permit-bpls-sample');
+        await sample.getByText('Estimated total', { exact: false }).waitFor();
+        assert.equal(await sample.locator('tbody tr').count(), 7);
+        for (const [label, amount] of [
+            ['Engineering certificate', '150.00'], ['Health certificate', '100.00'],
+            ['Solid waste fee', '2,500.00'], ['Weights and measures fee', '100.00'],
+            ['Laminated ID', '25.00'], ['Occupation fee', '100.00'], ['Mayor’s Permit fee', '1,000.00'],
+        ]) {
+            const row = sample.getByRole('row').filter({ hasText: label });
+            assert.equal(await row.getByRole('cell', { name: '₱' + amount, exact: true }).isVisible(), true);
+        }
+        assert.equal(await sample.getByText('Estimated total ₱3,975.00', { exact: true }).isVisible(), true);
+        assert.equal(await submit.isVisible(), false);
+        await picker.selectOption({ label: 'Micro industry' });
+        assert.equal(await sample.isVisible(), false);
+        assert.equal(await submit.isVisible(), true);
+        console.log('PASS: Sample picker shows each of the seven BPLS lines and the ₱3,975.00 total.');
+
         assert.equal(await sku.inputValue(), 'MAYOR-MANUFACTURER-1');
         assert.equal(await employees.inputValue(), '1');
         assert.equal(await area.inputValue(), '25.00');
