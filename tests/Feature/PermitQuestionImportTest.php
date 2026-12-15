@@ -120,4 +120,47 @@ test('commissioning previews workbook question inheritance against both real cat
         ->assertSee('Premises altered')->assertDontSee('Optional');
     expect(app(\App\Domain\BusinessPermits\PermitQuestionRevisions::class)->forSku('MAYOR-UNCONFIGURED'))->toBe([]);
 
+    $this->get($freshFish)->assertSee('name="answers[employee_count]"', false)->assertSee('Continue application');
+    $this->get($egg)->assertSee('name="answers[premises_altered]"', false);
+
+    auth()->shouldUse('customer');
+    $customer = \Webkul\Customer\Models\Customer::factory()->create([
+        'channel_id' => core()->getCurrentChannel()->id,
+        'password' => \Illuminate\Support\Facades\Hash::make('TestPass123!'),
+    ]);
+    $configure = route('business-permits.configure');
+    $mine = route('business-permits.index');
+    $payload = ['sku' => 'MAYOR-EGG-DEALER', 'revision' => $revision->id,
+        'answers' => ['employee_count' => '0', 'floor_area_m2' => '25.50', 'premises_altered' => 'no']];
+    $invalid = $payload;
+    unset($invalid['answers']['premises_altered']);
+    $this->post($configure, $invalid)->assertSessionHasErrors('answers.premises_altered');
+    $this->post($configure, array_replace($payload, ['revision' => $revision->id + 1]))->assertSessionHasErrors('revision');
+    $this->post($configure, $payload)->assertRedirect(route('shop.customer.session.index'));
+    $pending = session(\App\Domain\BusinessPermits\PermitQuestionIntake::SESSION_KEY);
+    $this->assertDatabaseMissing('business_permit_applications', ['customer_id' => $customer->id]);
+    $this->post(route('shop.customer.session.create'), ['email' => $customer->email, 'password' => 'TestPass123!'])
+        ->assertRedirect($mine);
+    $this->get($mine)->assertOk()->assertSee('Egg Dealer');
+    $this->withSession([\App\Domain\BusinessPermits\PermitQuestionIntake::SESSION_KEY => $pending])
+        ->get($mine)->assertOk();
+    $applications = \App\Domain\BusinessPermits\BusinessPermitApplication::where('customer_id', $customer->id)->get();
+    expect($applications)->toHaveCount(1);
+    $draft = $applications->sole();
+    expect($draft->question_answers)->toEqual($payload['answers'])
+        ->and((int) $draft->question_revision_id)->toBe((int) $revision->id)
+        ->and($draft->status->value)->toBe('draft');
+    $this->get(route('business-permits.edit', $draft))->assertOk()->assertSee('Saved application answers')
+        ->assertSee('25.50')->assertSee('0 employees');
+
+    $other = \Webkul\Customer\Models\Customer::factory()->create();
+    $this->actingAs($other, 'customer')->get(route('business-permits.edit', $draft))->assertNotFound();
+    $this->post($configure, [
+        'sku' => 'MAYOR-FRESH-FISH-RETAILER', 'revision' => $revision->id,
+        'answers' => ['employee_count' => '0', 'floor_area_m2' => ''],
+    ])->assertRedirect($mine);
+    $this->get($mine)->assertOk()->assertSee('Fresh Fish Retailer')->assertDontSee('Egg Dealer');
+    expect(\App\Domain\BusinessPermits\BusinessPermitApplication::where('customer_id', $other->id)->sole()->question_answers)
+        ->toEqual(['employee_count' => '0', 'floor_area_m2' => null]);
+
 });

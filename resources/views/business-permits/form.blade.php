@@ -24,6 +24,16 @@
                 <form method="POST" action="{{ $application->exists ? route('business-permits.update', $application) : route('business-permits.store') }}" class="civic-application__form">
                     @csrf
                     @if ($application->exists) @method('PUT') @else <input type="hidden" name="fee" value="{{ $product->sku }}"> @endif
+                    @if ($intakeQuestions ?? [])
+                        <h2>Saved application answers</h2>
+                        <dl>
+                            @foreach ($intakeQuestions as $key => $question)
+                                @php $answer = $application->question_answers[$key] ?? null; @endphp
+                                <dt>{{ $question['label'] }}</dt>
+                                <dd>{{ $answer === null ? 'Unanswered' : ($question['type'] === 'boolean' ? ucfirst($answer) : $answer) }} @if ($answer !== null && $question['units']){{ $question['units'] }}@endif</dd>
+                            @endforeach
+                        </dl>
+                    @endif
                     <h2>Business details</h2><p>All fields are required before submission.</p>
                     <fieldset @disabled($application->exists && ! $application->isEditable())>
                     @foreach (['business_name' => 'Business name', 'owner_name' => 'Business owner or authorized representative', 'business_address' => 'Business address', 'nature_of_business' => 'Nature of business', 'contact_number' => 'Contact number'] as $field => $label)

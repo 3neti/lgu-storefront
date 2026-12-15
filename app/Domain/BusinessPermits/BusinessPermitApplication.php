@@ -33,7 +33,7 @@ class BusinessPermitApplication extends Model
 
     protected function casts(): array
     {
-        return ['status' => ApplicationStatus::class];
+        return ['status' => ApplicationStatus::class, 'question_answers' => 'array'];
     }
 
     protected $fillable = [

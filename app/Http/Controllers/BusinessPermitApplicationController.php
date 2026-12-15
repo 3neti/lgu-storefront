@@ -6,6 +6,8 @@ use App\Domain\BusinessPermits\ApplicationStatus;
 use App\Domain\BusinessPermits\ApplicationWorkflow;
 use App\Domain\BusinessPermits\BusinessPermitApplication;
 use App\Domain\BusinessPermits\OfficeTaskAssignments;
+use App\Domain\BusinessPermits\PermitQuestionIntake;
+use App\Domain\BusinessPermits\PermitQuestionRevisions;
 use App\Domain\BusinessPermits\PermitRulePin;
 use App\Domain\BusinessPermits\ReceiptDocument;
 use App\Domain\BusinessPermits\StaffWorkflowExecution;
@@ -13,12 +15,28 @@ use App\Http\Requests\SaveBusinessPermitApplicationRequest;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\ValidationException;
 use Illuminate\View\View;
 
 class BusinessPermitApplicationController extends Controller
 {
-    public function index(): View
+    public function index(Request $request, PermitQuestionIntake $intake): View
     {
+        $pending = $request->session()->get(PermitQuestionIntake::SESSION_KEY);
+        if ($pending) {
+            try {
+                if ($pending['expires'] >= now()->timestamp) {
+                    $intake->claim($pending, (int) auth('customer')->id());
+                    $request->session()->flash('status', 'Your answers are saved in a new application draft.');
+                } else {
+                    $request->session()->flash('status', 'Your application setup expired. Choose your classification again to start a draft.');
+                }
+            } catch (ValidationException $exception) {
+                $request->session()->flash('status', $exception->getMessage());
+            }
+            $request->session()->forget(PermitQuestionIntake::SESSION_KEY);
+        }
+
         $applications = BusinessPermitApplication::query()->where('customer_id', auth()->guard('customer')->id())->latest('id')->get();
 
         return view('business-permits.index', compact('applications'));
@@ -92,8 +110,12 @@ class BusinessPermitApplicationController extends Controller
         $officeAssignment = $officeTask ? app(OfficeTaskAssignments::class)->current($officeTask->id) : null;
 
         $rulePin = app(PermitRulePin::class)->find($businessPermit->id);
+        $questionRevision = $businessPermit->question_revision_id
+            ? DB::table('permit_question_revisions')->find($businessPermit->question_revision_id) : null;
+        $intakeQuestions = $questionRevision
+            ? (app(PermitQuestionRevisions::class)->read($questionRevision)[$businessPermit->fee_sku]['questions'] ?? []) : [];
 
-        return view('business-permits.form', ['rulePin' => $rulePin, 'application' => $businessPermit, 'product' => null, 'correction' => $correction, 'paymentId' => $paymentId, 'permit' => $permit, 'receiptAvailable' => $receiptAvailable, 'permitPending' => $permitPending, 'officeTask' => $officeTask, 'officeAssignment' => $officeAssignment, 'asksAboutAlterations' => $businessPermit->status === ApplicationStatus::Draft && app(PermitRulePin::class)->asksAboutAlterations($businessPermit->fee_sku, (int) $businessPermit->customer_id)]);
+        return view('business-permits.form', ['intakeQuestions' => $intakeQuestions, 'rulePin' => $rulePin, 'application' => $businessPermit, 'product' => null, 'correction' => $correction, 'paymentId' => $paymentId, 'permit' => $permit, 'receiptAvailable' => $receiptAvailable, 'permitPending' => $permitPending, 'officeTask' => $officeTask, 'officeAssignment' => $officeAssignment, 'asksAboutAlterations' => $businessPermit->status === ApplicationStatus::Draft && app(PermitRulePin::class)->asksAboutAlterations($businessPermit->fee_sku, (int) $businessPermit->customer_id)]);
     }
 
     public function update(SaveBusinessPermitApplicationRequest $request, BusinessPermitApplication $businessPermit, ApplicationWorkflow $workflow): RedirectResponse

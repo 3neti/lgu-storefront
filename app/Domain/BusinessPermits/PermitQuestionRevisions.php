@@ -76,12 +76,19 @@ class PermitQuestionRevisions
 
     public function forSku(string $sku): array
     {
+        return $this->selectionForSku($sku)['questions'] ?? [];
+    }
+
+    public function selectionForSku(string $sku): ?array
+    {
         $active = DB::table('permit_commissioning_settings as settings')
             ->join('permit_question_revisions as revisions', 'revisions.id', '=', 'settings.question_revision_id')
             ->where('settings.id', 1)->whereNotNull('revisions.published_at')
-            ->first(['revisions.fingerprint', 'revisions.questions']);
+            ->first(['revisions.id', 'revisions.fingerprint', 'revisions.questions']);
 
-        return $active ? ($this->read($active)[$sku]['questions'] ?? []) : [];
+        $questions = $active ? ($this->read($active)[$sku]['questions'] ?? []) : [];
+
+        return $questions ? ['id' => (int) $active->id, 'questions' => $questions] : null;
     }
 
     private function validateAgainstCatalogue(object $revision): void

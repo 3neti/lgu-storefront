@@ -3,6 +3,7 @@
     <x-slot:title>My applications | Municipal services</x-slot:title>
     <div class="civic-site"><header class="civic-header"><a class="civic-brand" href="{{ route('shop.home.index') }}"><span class="civic-mark">▦</span><span>Municipal<span>Services</span><small>YOUR LOCAL GOVERNMENT ONLINE</small></span></a><nav aria-label="Main navigation"><a href="{{ route('shop.home.index') }}#fee-catalogue">Fee catalogue</a></nav></header>
     <div class="civic-detail"><div class="civic-container civic-application"><a class="civic-detail__back" href="{{ route('shop.home.index') }}#fee-catalogue">← Fee catalogue</a><span class="civic-label">MUNICIPAL SERVICES</span><h1>My applications</h1><p class="civic-application__intro">Your business permit applications appear here.</p>
+        @if (session('status'))<p class="civic-application__success" role="status">{{ session('status') }}</p>@endif
         <section class="civic-application__form" aria-label="Business permit services">
             <h2>Business permit services</h2>
             <p><a class="civic-button" href="{{ route('shop.home.index') }}#fee-catalogue">New Business Permit →</a></p>

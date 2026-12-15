@@ -17,6 +17,7 @@ class FullPageCacheProfile extends CacheAllSuccessfulGetRequests
         if (
             ! config('responsecache.enabled')
             || auth()->guard('customer')->check()
+            || ($request->hasSession() && ($request->session()->hasOldInput() || $request->session()->has('errors')))
         ) {
             return false;
         }
