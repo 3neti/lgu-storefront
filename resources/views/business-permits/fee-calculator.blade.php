@@ -1,10 +1,10 @@
 <section class="permit-admin__card permit-admin__stack" id="fee-calculator" style="scroll-margin-top: 5rem">
-    <h2>Permit pricing calculator</h2>
-    <p class="permit-admin__muted">Change the sample values to try a scenario. Blank fields use the sample defaults. This estimate cannot be used for payment.</p>
+    <h2>Preview fee estimates</h2>
+    <p class="permit-admin__muted">Preview the rules below with sample answers. Blank fields use the sample defaults. Estimates are for review only.</p>
     @if ($skus === [])
         <p>No active permit classifications are available. Add a permit classification to the catalogue to calculate an estimate.</p>
     @else
-        <form id="permit-calculator-form" method="POST" action="{{ route('admin.permit-commissioning.fees.calculate') }}#fee-calculator" class="permit-admin__stack">
+        <form id="permit-calculator-form" method="POST" action="{{ route('admin.permit-commissioning.fees.calculate', ($guidedFeePreview ?? false) ? ['resume' => 1] : []) }}#fee-calculator" class="permit-admin__stack">
             @csrf
             <div class="permit-admin__fields">
                 <label>Permit classification
@@ -38,36 +38,83 @@
                 </fieldset>
             </div>
             <details id="permit-calculator-rules" @if ($errors->has('calculator_rules') || $errors->has('draft') || $errors->has('draft.*')) open @endif>
-                <summary class="cursor-pointer">Edit draft rules</summary>
+                <summary class="cursor-pointer">Edit draft rules (advanced)</summary>
                 <label class="mt-3">Draft fee rules (JSON)
                     <textarea name="calculator_rules" rows="14" maxlength="64000">{{ old('calculator_rules', $calculatorInput['calculator_rules'] ?? $calculatorDefaults['calculator_rules']) }}</textarea>
                 </label>
-                <p class="permit-admin__muted">The starting schedule uses synthetic rates. Use a distinct key for each fee component, enter fees in centavos, and write area limits as decimal strings in square metres. Use null for an open upper limit.</p>
+                <p class="permit-admin__muted">The sample schedule uses synthetic rates. Use a distinct key for each fee component, enter fees in centavos, and write area limits as decimal strings in square metres. Use null for an open upper limit.</p>
             </details>
             <div class="flex flex-wrap items-center gap-3">
                 <button class="primary-button">Calculate estimate</button>
-                <a href="{{ route('admin.permit-commissioning.fees.edit') }}#fee-calculator">Reset sample</a>
+                <a href="{{ route('admin.permit-commissioning.fees.edit', ($guidedFeePreview ?? false) ? ['resume' => 1] : []) }}#fee-calculator">Reset sample</a>
             </div>
         </form>
     @endif
     @isset($calculatorResult)
         <div id="permit-calculator-result">
             <div class="permit-admin__stack">
+                @php
+                    $money = fn (int $minor) => '₱'.number_format(intdiv($minor, 100)).'.'.str_pad((string) ($minor % 100), 2, '0', STR_PAD_LEFT);
+                    $sections = [
+                        'Classifications in this draft' => array_intersect_key($calculatorCoverage, array_flip($configuredSkus)),
+                        'All catalogue classifications' => $calculatorCoverage,
+                    ];
+                @endphp
+                @foreach ($sections as $heading => $rows)
+                    <details @if ($loop->first) open @endif>
+                        <summary class="cursor-pointer">{{ $heading }} ({{ count($rows) }})</summary>
+                        @if ($rows === [])
+                            <p>This draft does not configure any catalogue classifications.</p>
+                        @else
+                            <div class="max-h-96 overflow-auto" tabindex="0" role="region" aria-label="{{ $heading }}">
+                                <table class="w-full text-start">
+                                    <thead>
+                                        <tr>
+                                            <th scope="col" class="p-2 text-start">Classification</th>
+                                            <th scope="col" class="p-2 text-start">Treasury fee rule</th>
+                                            <th scope="col" class="p-2 text-start">Preview result</th>
+                                        </tr>
+                                    </thead>
+                                    @foreach ($classificationGroups as $group => $options)
+                                        @php
+                                            $groupRows = array_intersect_key($rows, $options);
+                                        @endphp
+                                        @continue($groupRows === [])
+                                        <tbody>
+                                        @unless ($loop->parent->first)
+                                            <tr><th scope="rowgroup" colspan="3" class="p-2 text-start">{{ $group }}</th></tr>
+                                        @endunless
+                                        @foreach ($groupRows as $sku => $coverage)
+                                            @php
+                                                $source = $coverage['lines']['fee:treasury']['source'] ?? null;
+                                                $feeRule = match (true) {
+                                                    ! in_array($sku, $configuredSkus, true) => 'No fee rule in this draft',
+                                                    $source === 'Municipality' => 'Municipality-wide fee',
+                                                    str_starts_with($source ?? '', 'Category: ') => 'Shared fee group',
+                                                    str_starts_with($source ?? '', 'SKU: ') => 'Custom fee',
+                                                    default => 'No Treasury fee in this draft',
+                                                };
+                                                $outcome = match ($coverage['status']) {
+                                                    'complete' => $money($coverage['total_minor']).' estimated',
+                                                    'review_required' => $money($coverage['known_subtotal_minor']).' known subtotal · Office review required',
+                                                    'missing_input' => 'Needs a sample answer',
+                                                    default => in_array($sku, $configuredSkus, true) ? 'Check draft rules' : 'Estimate unavailable',
+                                                };
+                                            @endphp
+                                            <tr>
+                                                <th scope="row" class="p-2 text-start">{{ $classificationNames[$sku] }}</th>
+                                                <td class="p-2">{{ $feeRule }}</td>
+                                                <td class="p-2">{{ $outcome }}</td>
+                                            </tr>
+                                        @endforeach
+                                        </tbody>
+                                    @endforeach
+                                </table>
+                            </div>
+                        @endif
+                    </details>
+                @endforeach
                 <x-permit-fee-breakdown :result="$calculatorResult" :classification-name="$classificationNames[$calculatorResult['sku']]" />
-                <details>
-                    <summary class="cursor-pointer">Catalogue coverage ({{ count($calculatorCoverage) }})</summary>
-                    <p class="permit-admin__muted">These results use the sample answers above for every classification.</p>
-                    <div class="max-h-96 overflow-auto" tabindex="0" role="region" aria-label="Catalogue pricing coverage">
-                        <table class="w-full text-start">
-                            <thead><tr><th class="p-2 text-start">Classification</th><th class="p-2 text-start">Outcome</th></tr></thead>
-                            <tbody>
-                                @foreach ($calculatorCoverage as $sku => $coverage)
-                                    <tr><td class="p-2">{{ $classificationNames[$sku] }}</td><td class="p-2">{{ ucfirst(str_replace('_', ' ', $coverage['status'])) }}</td></tr>
-                                @endforeach
-                            </tbody>
-                        </table>
-                    </div>
-                </details>
             </div>
         </div>
         <p id="permit-calculator-stale" hidden role="status">Inputs changed. Calculate again to update the estimate.</p>

@@ -41,6 +41,12 @@ try {
         $db->table("{$target}.admins")->insert(['name' => $name, 'email' => $email, 'password' => $password, 'role_id' => 1, 'status' => 1, 'created_at' => now(), 'updated_at' => now()]);
     }
     $db->table("{$target}.roles")->insert(['id' => 1, 'name' => 'Recording only', 'permission_type' => 'all', 'permissions' => '[]', 'created_at' => now(), 'updated_at' => now()]);
+    if (getenv('PERMIT_RECORDING_PROFILE') === 'pricing') {
+        $db->table("{$target}.permit_offices")->insert([
+            ['municipality_key' => 'browser-test', 'code' => 'treasury', 'name' => 'Treasury'],
+            ['municipality_key' => 'browser-test', 'code' => 'engineering', 'name' => 'Engineering'],
+        ]);
+    }
     echo "Disposable recording database ready.\n";
 } catch (Throwable $exception) {
     $db->unprepared("DROP DATABASE `{$target}`");

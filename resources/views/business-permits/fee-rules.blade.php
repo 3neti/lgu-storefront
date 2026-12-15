@@ -6,7 +6,8 @@
             <div>
                 <a class="permit-admin__back" href="{{ route('admin.permit-commissioning.show') }}">← Permit Workflow</a>
                 <h1>Fee rules editor</h1>
-                <p>Set the municipality fee, category charges, and exceptions for up to two pilot classifications.</p>
+                <p>Set fees for up to two permit classifications, preview the results, then review the revision before publishing.</p>
+                <a class="permit-admin__back" href="#fee-calculator">Jump to calculator ↓</a>
             </div>
         </div>
         @if (session('status'))
@@ -17,92 +18,145 @@
                 @foreach ($errors->all() as $error)<li>{{ $error }}</li>@endforeach
             </ul>
         @endif
-        @include('business-permits.fee-calculator')
-        <form method="POST" action="{{ route('admin.permit-commissioning.fees.review') }}" class="permit-admin__stack">
+
+        <form id="permit-fee-settings" method="POST" action="{{ route('admin.permit-commissioning.fees.review') }}#fee-calculator" class="permit-admin__stack">
             @csrf
             <section class="permit-admin__card permit-admin__stack">
-                <h2>Municipality default</h2>
+                <h2>1. Municipality-wide fee rules</h2>
+                <p class="permit-admin__muted">Set the Treasury fee that selected classifications inherit and cite the approved source.</p>
                 <div class="permit-admin__fields">
-                    <label>Municipality key
-                        <input name="municipality" required maxlength="64" list="fee-municipalities" value="{{ old('municipality', $defaults['municipality'] ?? ($municipalities->count() === 1 ? $municipalities->first() : '')) }}">
+                    <label>Municipality
+                        <select name="municipality" required>
+                            <option value="">Select a municipality</option>
+                            @foreach ($municipalities as $key)
+                                <option value="{{ $key }}" @selected(old('municipality', $defaults['municipality'] ?? ($municipalities->count() === 1 ? $municipalities->first() : '')) === $key)>{{ Str::headline($key) }}</option>
+                            @endforeach
+                        </select>
                     </label>
-                    <datalist id="fee-municipalities">
-                        @foreach ($municipalities as $key)<option value="{{ $key }}"></option>@endforeach
-                    </datalist>
-                    <label>Fee authority reference
-                        <input name="authority" required maxlength="120" value="{{ old('authority', $defaults['authority'] ?? '') }}">
+                    <label>Approved fee source
+                        <input name="authority" required maxlength="120" value="{{ old('authority', $defaults['authority'] ?? '') }}" placeholder="e.g. Revenue Code Ordinance No. 2025-04, Schedule B">
                     </label>
-                    <label>Treasury fee outcome
-                        <select name="treasury_outcome" required>
-                            <option value="fixed" @selected(old('treasury_outcome', $defaults['treasury_outcome'] ?? 'fixed') === 'fixed')>Fixed fee</option>
+                    <label>Treasury fee
+                        <select name="treasury_outcome" data-amount="treasury-amount" required>
+                            <option value="fixed" @selected(old('treasury_outcome', $defaults['treasury_outcome'] ?? 'fixed') === 'fixed')>Charge a fixed fee</option>
                             <option value="no_charge" @selected(old('treasury_outcome', $defaults['treasury_outcome'] ?? '') === 'no_charge')>No charge</option>
                         </select>
                     </label>
-                    <label>Treasury fixed fee (PHP)
-                        <input name="treasury_fee" inputmode="decimal" value="{{ old('treasury_fee', $defaults['treasury_fee'] ?? '') }}" placeholder="0.00">
-                    </label>
+                    <div id="treasury-amount">
+                        <label>Treasury amount (PHP)
+                            <input name="treasury_fee" inputmode="decimal" value="{{ old('treasury_fee', $defaults['treasury_fee'] ?? '') }}" placeholder="0.00">
+                        </label>
+                    </div>
                 </div>
+                @if ($municipalities->isEmpty())
+                    <p class="permit-admin__notice">Set up at least one active municipal office before creating fee rules.
+                        @if (bouncer()->hasPermission('permit-maintenance'))
+                            <a href="{{ route('admin.permit-maintenance.offices') }}">Manage offices</a>
+                        @endif
+                    </p>
+                @endif
             </section>
 
             <section class="permit-admin__card permit-admin__stack">
-                <h2>Commissioning category</h2>
-                <p class="permit-admin__muted">Both classifications use this category regardless of where they appear in the storefront.</p>
+                <h2>2. Shared fee rules</h2>
+                <p class="permit-admin__muted">Name this fee group and decide how Engineering charges the classifications selected below.</p>
                 <div class="permit-admin__fields">
-                    <label>Category key
-                        <input name="category" value="{{ old('category', $defaults['category'] ?? '') }}" required maxlength="64" placeholder="manufacturing">
+                    <label>Fee group name
+                        <input name="category" value="{{ old('category', $defaults['category'] ?? '') }}" required maxlength="64" placeholder="e.g. Manufacturing">
                     </label>
-                    <label>Engineering fee outcome
-                        <select name="engineering_outcome" required>
-                            @foreach (['inherit' => 'No category fee rule', 'fixed' => 'Fixed fee', 'no_charge' => 'No charge'] as $value => $label)
+                    <label>Shared Engineering fee
+                        <select name="engineering_outcome" data-amount="engineering-amount" required>
+                            @foreach (['inherit' => 'No shared Engineering rule', 'fixed' => 'Charge a fixed fee', 'no_charge' => 'No charge'] as $value => $label)
                                 <option value="{{ $value }}" @selected(old('engineering_outcome', $defaults['engineering_outcome'] ?? 'inherit') === $value)>{{ $label }}</option>
                             @endforeach
                         </select>
                     </label>
-                    <label>Engineering fixed fee (PHP)
-                        <input name="engineering_fee" inputmode="decimal" value="{{ old('engineering_fee', $defaults['engineering_fee'] ?? '') }}" placeholder="0.00">
-                    </label>
+                    <div id="engineering-amount">
+                        <label>Engineering amount (PHP)
+                            <input name="engineering_fee" inputmode="decimal" value="{{ old('engineering_fee', $defaults['engineering_fee'] ?? '') }}" placeholder="0.00">
+                        </label>
+                    </div>
                 </div>
             </section>
 
-            @foreach ([0, 1] as $index)
-                <section class="permit-admin__card permit-admin__stack">
-                    <h2>{{ $index === 0 ? 'First classification' : 'Second classification (optional)' }}</h2>
-                    <div class="permit-admin__fields">
-                        <label>Catalogue SKU
-                            <select name="classifications[{{ $index }}][sku]" @required($index === 0)>
-                                <option value="">Choose a classification</option>
-                                @foreach ($skus as $sku)
-                                    <option value="{{ $sku }}" @selected(old("classifications.$index.sku", $defaults['classifications'][$index]['sku'] ?? '') === $sku)>{{ $sku }}</option>
-                                @endforeach
-                            </select>
-                        </label>
-                        <label>Treasury override
-                            <select name="classifications[{{ $index }}][outcome]" required>
-                                @foreach (['inherit' => 'Use municipality default', 'fixed' => 'Fixed fee', 'no_charge' => 'No charge'] as $value => $label)
-                                    <option value="{{ $value }}" @selected(old("classifications.$index.outcome", $defaults['classifications'][$index]['outcome'] ?? 'inherit') === $value)>{{ $label }}</option>
-                                @endforeach
-                            </select>
-                        </label>
-                        <label>Override fixed fee (PHP)
-                            <input name="classifications[{{ $index }}][fee]" inputmode="decimal" value="{{ old("classifications.$index.fee", $defaults['classifications'][$index]['fee'] ?? '') }}" placeholder="0.00">
+            <section class="permit-admin__card permit-admin__stack">
+                <h2>3. Classifications and exceptions</h2>
+                <p class="permit-admin__muted">Use a custom Treasury fee where needed. An Engineering site visit can be required even when the shared fee is zero.</p>
+                @foreach ([0, 1] as $index)
+                    @if ($index === 1)
+                        <details @if (old('classifications.1.sku', $defaults['classifications'][1]['sku'] ?? null) || $errors->has('classifications.1.*')) open @endif>
+                            <summary class="cursor-pointer">Add another classification</summary>
+                    @endif
+                    <div class="permit-admin__stack">
+                        <div class="permit-admin__fields">
+                            <label>{{ $index === 0 ? 'Permit classification' : 'Second permit classification' }}
+                                <select name="classifications[{{ $index }}][sku]" @required($index === 0)>
+                                    <option value="">Choose a classification</option>
+                                    @foreach ($classificationGroups as $group => $options)
+                                        <optgroup label="{{ $group }}">
+                                            @foreach ($options as $sku => $name)
+                                                <option value="{{ $sku }}" @selected(old("classifications.$index.sku", $defaults['classifications'][$index]['sku'] ?? '') === $sku)>{{ $name }} · {{ $group }}</option>
+                                            @endforeach
+                                        </optgroup>
+                                    @endforeach
+                                </select>
+                            </label>
+                            <label>Treasury fee for this classification
+                                <select name="classifications[{{ $index }}][outcome]" data-amount="classification-amount-{{ $index }}" required>
+                                    @foreach (['inherit' => 'Use municipality-wide fee', 'fixed' => 'Set a different fee', 'no_charge' => 'No charge'] as $value => $label)
+                                        <option value="{{ $value }}" @selected(old("classifications.$index.outcome", $defaults['classifications'][$index]['outcome'] ?? 'inherit') === $value)>{{ $label }}</option>
+                                    @endforeach
+                                </select>
+                            </label>
+                            <div id="classification-amount-{{ $index }}">
+                                <label>Custom Treasury amount (PHP)
+                                    <input name="classifications[{{ $index }}][fee]" inputmode="decimal" value="{{ old("classifications.$index.fee", $defaults['classifications'][$index]['fee'] ?? '') }}" placeholder="0.00">
+                                </label>
+                            </div>
+                        </div>
+                        <input type="hidden" name="classifications[{{ $index }}][site_visit]" value="0">
+                        <label class="permit-admin__check">
+                            <input name="classifications[{{ $index }}][site_visit]" type="checkbox" value="1" @checked(old("classifications.$index.site_visit", $defaults['classifications'][$index]['site_visit'] ?? false))>
+                            Require an Engineering site visit when premises are altered
                         </label>
                     </div>
-                    <input type="hidden" name="classifications[{{ $index }}][site_visit]" value="0">
-                    <label class="permit-admin__check">
-                        <input name="classifications[{{ $index }}][site_visit]" type="checkbox" value="1" @checked(old("classifications.$index.site_visit", $defaults['classifications'][$index]['site_visit'] ?? false))>
-                        Require an Engineering site visit when premises are altered
-                    </label>
-                </section>
-            @endforeach
+                    @if ($index === 1)
+                        </details>
+                    @endif
+                @endforeach
+            </section>
             <div class="flex flex-wrap items-center gap-3">
-                <button class="primary-button">Preview fee rules</button>
+                <button class="primary-button" name="intent" value="preview" @disabled($municipalities->isEmpty() || $skus === [])>Preview fee rules</button>
                 @if (bouncer()->hasPermission('catalog.products'))
                     <a class="permit-admin__master" href="{{ route('admin.catalog.products.index') }}">Manage catalogue products</a>
                 @endif
-                @if (bouncer()->hasPermission('permit-maintenance'))
-                    <a class="permit-admin__master" href="{{ route('admin.permit-maintenance.offices') }}">Manage offices</a>
-                @endif
             </div>
         </form>
+
+        @include('business-permits.fee-calculator')
+
+        @if ($guidedFeePreview ?? false)
+            <div class="flex flex-wrap items-center gap-3">
+                <button class="primary-button" form="permit-fee-settings" name="intent" value="review">Review for publication</button>
+                <a href="#permit-fee-settings">Back to fee settings</a>
+            </div>
+        @endif
     </div>
+
+    @push('scripts')
+        <script>
+            document.querySelectorAll('#permit-fee-settings select[data-amount]').forEach(select => {
+                const field = document.getElementById(select.dataset.amount);
+                const input = field.querySelector('input');
+                const update = () => {
+                    const fixed = select.value === 'fixed';
+                    field.hidden = !fixed;
+                    input.disabled = !fixed;
+                    input.required = fixed;
+                };
+                select.addEventListener('change', update);
+                update();
+            });
+        </script>
+    @endpush
 </x-admin::layouts>

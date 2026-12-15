@@ -57,14 +57,14 @@ async function run() {
         await breakdown.getByText('Required evaluations').waitFor();
         assert.match(await breakdown.innerText(), /Site visit/);
         assert.doesNotMatch(await breakdown.innerText(), /Estimated total/);
-        await calculator.getByText(/^Catalogue coverage/).click();
-        await calculator.getByRole('region', { name: 'Catalogue pricing coverage' }).getByText('Manufacturers, importers and producers: Cottage industry', { exact: true }).waitFor();
+        await calculator.getByText(/^All catalogue classifications/).click();
+        await calculator.getByRole('region', { name: 'All catalogue classifications' }).getByText('Manufacturers, importers and producers: Cottage industry', { exact: true }).waitFor();
 
         await sku.selectOption('');
         await employees.fill('');
         await area.fill('');
         await altered.getByRole('radio', { name: 'Yes', exact: true }).evaluate(input => { input.checked = false; });
-        await calculator.getByText('Edit draft rules', { exact: true }).click();
+        await calculator.getByText('Edit draft rules (advanced)', { exact: true }).click();
         await calculator.getByLabel('Draft fee rules (JSON)').fill('');
         assert.equal(await calculator.locator('form').evaluate(form => form.checkValidity()), true);
         await submit.click();
@@ -84,6 +84,36 @@ async function run() {
             await total('₱187[.]34');
             await page.screenshot({ path: process.env.PERMIT_RECORDING_DIR + '/pricing-calculator.png' });
         }
+        await page.goto(base + '/admin/permit-workflow/fees');
+        const editor = page.locator('#permit-fee-settings');
+        assert.equal(await editor.locator('[name=municipality]').inputValue(), 'browser-test');
+        await editor.getByLabel('Approved fee source').fill('Test ordinance, Schedule B');
+        await editor.getByLabel('Treasury amount (PHP)', { exact: true }).fill('5.05');
+        await editor.getByLabel('Fee group name').fill('Manufacturing Services');
+        await editor.getByLabel('Shared Engineering fee').selectOption('no_charge');
+        await editor.locator('[name="classifications[0][sku]"]').selectOption('MAYOR-MANUFACTURER-1');
+        await editor.getByText('Add another classification').click();
+        await editor.locator('[name="classifications[1][sku]"]').selectOption('MAYOR-MANUFACTURER-2');
+        await editor.getByLabel('Require an Engineering site visit when premises are altered').last().check();
+        await editor.getByRole('button', { name: 'Preview fee rules' }).click();
+        await calculator.getByRole('region', { name: 'Classifications in this draft' }).getByText('₱5.05 estimated').first().waitFor();
+        await total('₱5[.]05');
+        await sku.selectOption('MAYOR-MANUFACTURER-2');
+        await altered.getByRole('radio', { name: 'Yes', exact: true }).check();
+        await submit.click();
+        await breakdown.getByText('Required evaluations').waitFor();
+        assert.match(await breakdown.innerText(), /₱5[.]05/);
+        await page.getByRole('button', { name: 'Review for publication' }).click();
+        await page.getByRole('heading', { name: 'Review fees for Browser Test' }).waitFor();
+        await page.getByRole('link', { name: /Back to edit/ }).click();
+        assert.equal(await editor.getByLabel('Fee group name').inputValue(), 'Manufacturing Services');
+        await editor.getByRole('button', { name: 'Preview fee rules' }).click();
+        await total('₱5[.]05');
+        await page.getByRole('button', { name: 'Review for publication' }).click();
+        await page.getByRole('button', { name: 'Publish rule revision' }).click();
+        await page.getByRole('status').getByText(/Published rule revision/).waitFor();
+        console.log('PASS: Edited, previewed and published the fixed-fee rules in Chromium.');
+
         console.log('PASS: Calculator defaults, blank fields, zero employees, exact area bands, stale estimates, and office review in Chromium.');
     } finally {
         await browser.close();

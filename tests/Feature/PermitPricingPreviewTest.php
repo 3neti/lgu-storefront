@@ -32,9 +32,9 @@ test('commissioning staff can price a draft and inspect the whole catalogue with
 
     $counts = collect(['permit_rule_revisions', 'business_permit_assessments', 'business_permit_payment_requests'])
         ->mapWithKeys(fn ($table) => [$table => DB::table($table)->count()]);
-    $this->actingAs($admin, 'admin')->get(route('admin.permit-commissioning.fees.edit'))->assertOk()->assertSee('Permit pricing calculator')->assertSee('Cottage industry · Manufacturers, importers and producers');
+    $this->actingAs($admin, 'admin')->get(route('admin.permit-commissioning.fees.edit'))->assertOk()->assertSee('Preview fee estimates')->assertSee('Cottage industry · Manufacturers, importers and producers');
     $response = $this->post($url, $input)->assertOk()->assertSee('Known subtotal')->assertSee('₱312.34')
-        ->assertSee('100.01 and above')->assertSee('Site visit')->assertSee('No charge')->assertSee('Catalogue coverage');
+        ->assertSee('100.01 and above')->assertSee('Site visit')->assertSee('No charge')->assertSee('All catalogue classifications')->assertSee('No fee rule in this draft');
     $coverage = $response->viewData('calculatorCoverage');
     expect(array_keys($coverage))->toBe(app(PermitCommissioning::class)->skus())
         ->and($coverage['MAYOR-MANUFACTURER-2']['total_minor'])->toBeNull()

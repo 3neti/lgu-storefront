@@ -77,7 +77,8 @@ class PermitCommissioningController
     {
         $municipalities = DB::table('permit_offices')->where('active', true)->distinct()->orderBy('municipality_key')->pluck('municipality_key');
         $skus = $commissioning->skus();
-        $defaults = $request->boolean('resume') ? $request->session()->get('permit-fee-form', []) : [];
+        $saved = $request->boolean('resume') ? $request->session()->get('permit-fee-form', []) : [];
+        $defaults = $saved['input'] ?? [];
 
         $classificationNames = $commissioning->classificationNames();
         $classificationGroups = [];
@@ -92,11 +93,11 @@ class PermitCommissioningController
         unset($options);
 
         return view('business-permits.fee-rules', compact('municipalities', 'skus', 'defaults', 'classificationNames', 'classificationGroups') + [
-            'calculatorDefaults' => $this->calculatorDefaults($skus),
+            'calculatorDefaults' => $this->calculatorDefaults($skus, $saved['rules'] ?? null),
         ]);
     }
 
-    private function calculatorDefaults(array $skus): array
+    private function calculatorDefaults(array $skus, ?string $savedRules = null): array
     {
         $draft = config('permit-rule-preview');
         $draft['default']['authority'] = 'Synthetic calculator example';
@@ -107,6 +108,10 @@ class PermitCommissioningController
                 ['min' => '100.01', 'max' => null, 'minor' => 25000],
             ]],
         ];
+
+        if ($savedRules !== null) {
+            $draft = json_decode($savedRules, true, flags: JSON_THROW_ON_ERROR);
+        }
 
         return [
             'sku' => array_values(array_intersect(array_keys($draft['skus']), $skus))[0] ?? $skus[0] ?? '',
@@ -135,7 +140,8 @@ class PermitCommissioningController
             'floor_area' => 'business floor area', 'altered' => 'premises alteration answer',
             'calculator_rules' => 'draft fee rules',
         ]);
-        $input = array_filter($input, fn ($value) => filled($value)) + $this->calculatorDefaults($skus);
+        $savedRules = $request->boolean('resume') ? $request->session()->get('permit-fee-form.rules') : null;
+        $input = array_filter($input, fn ($value) => filled($value)) + $this->calculatorDefaults($skus, $savedRules);
         $draft = json_decode($input['calculator_rules'], true);
         $rules = [
             'draft' => 'required|array:default,categories,skus',
@@ -169,6 +175,11 @@ class PermitCommissioningController
         }
         validator(['draft' => $draft], $rules)->validate();
 
+        return $this->renderFeeCalculation($request, $commissioning, $calculator, $draft, $input, $skus);
+    }
+
+    private function renderFeeCalculation(Request $request, PermitCommissioning $commissioning, PermitPricingCalculator $calculator, array $draft, array $input, array $skus): View
+    {
         $employees = (int) $input['employees'];
         $area = $input['floor_area'];
         $altered = $input['altered'] === 'yes';
@@ -182,15 +193,30 @@ class PermitCommissioningController
             'calculatorInput' => $input,
             'calculatorResult' => $result,
             'calculatorCoverage' => $coverage,
+            'configuredSkus' => array_keys($draft['skus']),
+            'guidedFeePreview' => $request->boolean('resume') && $request->session()->has('permit-fee-form'),
         ]);
     }
 
-    public function reviewFees(Request $request, CommissioningFeeForm $form, CommissioningRulePublication $publication): View
+    public function reviewFees(Request $request, CommissioningFeeForm $form, CommissioningRulePublication $publication, PermitCommissioning $commissioning, PermitPricingCalculator $calculator): View
     {
         $input = $request->only(['municipality', 'authority', 'category', 'treasury_outcome', 'treasury_fee', 'engineering_outcome', 'engineering_fee', 'classifications']);
         $data = $form->rules($input);
+        if ($request->input('intent') === 'preview') {
+            $draft = json_decode($data['rules'], true, flags: JSON_THROW_ON_ERROR);
+            $skus = $commissioning->skus();
+            $sample = [
+                'sku' => array_key_first($draft['skus']),
+                'calculator_rules' => json_encode($draft, JSON_PRETTY_PRINT | JSON_THROW_ON_ERROR),
+            ] + $this->calculatorDefaults($skus);
+            $request->session()->put('permit-fee-form', ['input' => $input, 'rules' => $data['rules']]);
+
+            return $this->renderFeeCalculation($request, $commissioning, $calculator, $draft, $sample, $skus)
+                ->with(['defaults' => $input, 'guidedFeePreview' => true]);
+        }
+
         $review = $this->ruleReview($request, $publication, $data, true);
-        $request->session()->put('permit-fee-form', $input);
+        $request->session()->put('permit-fee-form', ['input' => $input, 'rules' => $data['rules']]);
 
         return $review;
     }
@@ -223,7 +249,9 @@ class PermitCommissioningController
             'token' => $token, 'actor' => auth()->guard('admin')->id(), 'expires' => now()->addMinutes(15)->timestamp, 'fee_form' => $feeForm,
         ]);
 
-        return view('business-permits.rule-review', compact('results', 'token', 'data', 'feeForm'));
+        return view('business-permits.rule-review', compact('results', 'token', 'data', 'feeForm') + [
+            'classificationNames' => app(PermitCommissioning::class)->classificationNames(),
+        ]);
     }
 
     public function publishRules(Request $request, CommissioningRulePublication $publication): RedirectResponse

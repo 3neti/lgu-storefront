@@ -3,6 +3,7 @@
 namespace App\Domain\BusinessPermits;
 
 use Illuminate\Support\Facades\Validator;
+use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
 
@@ -14,7 +15,7 @@ class CommissioningFeeForm
         $data = Validator::make($input, [
             'municipality' => ['required', 'regex:/\A[a-z][a-z0-9_-]{0,63}\z/'],
             'authority' => 'required|string|max:120',
-            'category' => ['required', 'regex:/\A[a-z][a-z0-9_-]{0,63}\z/'],
+            'category' => 'required|string|max:64',
             'treasury_outcome' => 'required|in:fixed,no_charge',
             'treasury_fee' => ['required_if:treasury_outcome,fixed', ...$money],
             'engineering_outcome' => 'required|in:inherit,fixed,no_charge',
@@ -28,15 +29,21 @@ class CommissioningFeeForm
             'classifications.*.site_visit' => 'sometimes|boolean',
         ])->validate();
 
+        $name = $data['category'];
+        $category = preg_match('/\A[a-z][a-z0-9_-]{0,63}\z/', $name) ? $name : Str::slug($name);
+        if (! preg_match('/\A[a-z][a-z0-9_-]{0,63}\z/', $category)) {
+            throw ValidationException::withMessages(['category' => 'Enter a fee group name that begins with a letter.']);
+        }
+
         $rules = [
             'default' => ['authority' => $data['authority'], 'fees' => [
                 'treasury' => $this->fee($data['treasury_outcome'], $data['treasury_fee'] ?? null, 'treasury_fee'),
             ]],
-            'categories' => [$data['category'] => []],
+            'categories' => [$category => []],
             'skus' => [],
         ];
         if ($data['engineering_outcome'] !== 'inherit') {
-            $rules['categories'][$data['category']]['fees']['engineering'] = $this->fee(
+            $rules['categories'][$category]['fees']['engineering'] = $this->fee(
                 $data['engineering_outcome'], $data['engineering_fee'] ?? null, 'engineering_fee'
             );
         }
@@ -50,7 +57,7 @@ class CommissioningFeeForm
                 continue;
             }
 
-            $selection = ['category' => $data['category']];
+            $selection = ['category' => $category];
             if ($row['outcome'] !== 'inherit') {
                 $selection['fees']['treasury'] = $this->fee($row['outcome'], $row['fee'] ?? null, "classifications.{$index}.fee");
             }
