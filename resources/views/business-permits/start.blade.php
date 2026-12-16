@@ -50,7 +50,7 @@
                     <fieldset>
                         <legend>Business activities</legend>
                         @if (count($available) > 1 && ! $canCombine)
-                            <p>Choose one activity. Contact the permitting office to apply for both together.</p>
+                            <p>Choose one activity for this application.</p>
                         @endif
                         @foreach ($available as $code => $name)
                             <label><input type="{{ $canCombine ? 'checkbox' : 'radio' }}" name="classifications[]" value="{{ $code }}"> {{ $name }}</label>
@@ -58,6 +58,9 @@
                     </fieldset>
                     <button class="civic-button" type="submit">Continue to questions</button>
                 </form>
+                @if (! $canCombine && count($combinable) === 2)
+                    <p><a href="{{ route('business-permits.start', ['classifications' => array_keys($combinable)]) }}">Apply for {{ implode(' and ', $combinable) }} together</a></p>
+                @endif
             @else
                 <p>Online applications are unavailable for these activities. Contact your business permits and licensing office.</p>
             @endif

@@ -32,9 +32,10 @@ class NewBusinessPermitController extends Controller
             return redirect()->route('business-permits.start')->withErrors($exception->errors());
         }
 
-        $canCombine = count($available) > 1 && $this->canCombine($available);
+        $combinable = array_intersect_key($available, array_flip(app(FixedBusinessFees::class)->eligibleClassifications()));
+        $canCombine = count($combinable) > 1 && count($available) === count($combinable);
 
-        return view('business-permits.start', compact('available', 'selection', 'questions', 'revision', 'canCombine'));
+        return view('business-permits.start', compact('available', 'selection', 'questions', 'revision', 'canCombine', 'combinable'));
     }
 
     public function store(Request $request, PermitClassifications $register, PermitQuestionRevisions $revisions, PermitQuestionIntake $intake): RedirectResponse

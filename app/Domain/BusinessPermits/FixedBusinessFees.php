@@ -75,6 +75,13 @@ final class FixedBusinessFees
         return $this->optionsFor($sku, $revision ? $this->document($revision) : []);
     }
 
+    public function eligibleClassifications(): array
+    {
+        $revision = $this->revision();
+
+        return $revision ? array_keys($this->document($revision)['skus']) : [];
+    }
+
     public function pin(BusinessPermitApplication $application, ?string $second): void
     {
         if ($application->status !== ApplicationStatus::Draft && $second === null) {
