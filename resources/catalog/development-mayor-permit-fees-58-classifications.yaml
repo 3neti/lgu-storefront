@@ -1,0 +1,542 @@
+# Preview only. Catalogue amounts are annual candidates. No new-business rate, other charge, or exemption is inferred.
+default:
+  authority: 'Development preview only - Mayor Permit Fee schedule, section 3A.02'
+categories:
+  manufacturer: {}
+  bank: {}
+  financial: {}
+  contractor: {}
+  service: {}
+  trade: {}
+  liquor: {}
+  transload: {}
+  other: {}
+  fuel: {}
+  lpg: {}
+  haul: {}
+  coop: {}
+  education: {}
+  new: {}
+skus:
+  MAYOR-MANUFACTURER-1:
+    category: manufacturer
+    components:
+      mayors-permit:
+        label: 'Mayor’s Permit fee'
+        office: treasury
+        scope: per_lob
+        outcome: fixed
+        minor: 30000
+  MAYOR-MANUFACTURER-2:
+    category: manufacturer
+    components:
+      mayors-permit:
+        label: 'Mayor’s Permit fee'
+        office: treasury
+        scope: per_lob
+        outcome: fixed
+        minor: 50000
+  MAYOR-MANUFACTURER-3:
+    category: manufacturer
+    components:
+      mayors-permit:
+        label: 'Mayor’s Permit fee'
+        office: treasury
+        scope: per_lob
+        outcome: fixed
+        minor: 100000
+  MAYOR-MANUFACTURER-4:
+    category: manufacturer
+    components:
+      mayors-permit:
+        label: 'Mayor’s Permit fee'
+        office: treasury
+        scope: per_lob
+        outcome: fixed
+        minor: 150000
+  MAYOR-MANUFACTURER-5:
+    category: manufacturer
+    components:
+      mayors-permit:
+        label: 'Mayor’s Permit fee'
+        office: treasury
+        scope: per_lob
+        outcome: fixed
+        minor: 200000
+  MAYOR-BANK-1:
+    category: bank
+    components:
+      mayors-permit:
+        label: 'Mayor’s Permit fee'
+        office: treasury
+        scope: per_lob
+        outcome: fixed
+        minor: 500000
+  MAYOR-BANK-2:
+    category: bank
+    components:
+      mayors-permit:
+        label: 'Mayor’s Permit fee'
+        office: treasury
+        scope: per_lob
+        outcome: fixed
+        minor: 1500000
+  MAYOR-BANK-3:
+    category: bank
+    components:
+      mayors-permit:
+        label: 'Mayor’s Permit fee'
+        office: treasury
+        scope: per_lob
+        outcome: fixed
+        minor: 2000000
+  MAYOR-FINANCIAL-1:
+    category: financial
+    components:
+      mayors-permit:
+        label: 'Mayor’s Permit fee'
+        office: treasury
+        scope: per_lob
+        outcome: fixed
+        minor: 300000
+  MAYOR-FINANCIAL-2:
+    category: financial
+    components:
+      mayors-permit:
+        label: 'Mayor’s Permit fee'
+        office: treasury
+        scope: per_lob
+        outcome: fixed
+        minor: 500000
+  MAYOR-FINANCIAL-3:
+    category: financial
+    components:
+      mayors-permit:
+        label: 'Mayor’s Permit fee'
+        office: treasury
+        scope: per_lob
+        outcome: fixed
+        minor: 1500000
+  MAYOR-CONTRACTOR-1:
+    category: contractor
+    components:
+      mayors-permit:
+        label: 'Mayor’s Permit fee'
+        office: treasury
+        scope: per_lob
+        outcome: fixed
+        minor: 100000
+  MAYOR-CONTRACTOR-2:
+    category: contractor
+    components:
+      mayors-permit:
+        label: 'Mayor’s Permit fee'
+        office: treasury
+        scope: per_lob
+        outcome: fixed
+        minor: 200000
+  MAYOR-CONTRACTOR-3:
+    category: contractor
+    components:
+      mayors-permit:
+        label: 'Mayor’s Permit fee'
+        office: treasury
+        scope: per_lob
+        outcome: fixed
+        minor: 300000
+  MAYOR-CONTRACTOR-4:
+    category: contractor
+    components:
+      mayors-permit:
+        label: 'Mayor’s Permit fee'
+        office: treasury
+        scope: per_lob
+        outcome: fixed
+        minor: 400000
+  MAYOR-CONTRACTOR-5:
+    category: contractor
+    components:
+      mayors-permit:
+        label: 'Mayor’s Permit fee'
+        office: treasury
+        scope: per_lob
+        outcome: fixed
+        minor: 500000
+  MAYOR-SERVICE-1:
+    category: service
+    components:
+      mayors-permit:
+        label: 'Mayor’s Permit fee'
+        office: treasury
+        scope: per_lob
+        outcome: manual
+        decision: 'Misaligned amounts and enterprise-size rows.'
+  MAYOR-SERVICE-2:
+    category: service
+    components:
+      mayors-permit:
+        label: 'Mayor’s Permit fee'
+        office: treasury
+        scope: per_lob
+        outcome: manual
+        decision: 'Misaligned amounts and enterprise-size rows.'
+  MAYOR-SERVICE-3:
+    category: service
+    components:
+      mayors-permit:
+        label: 'Mayor’s Permit fee'
+        office: treasury
+        scope: per_lob
+        outcome: manual
+        decision: 'Misaligned amounts and enterprise-size rows.'
+  MAYOR-SERVICE-4:
+    category: service
+    components:
+      mayors-permit:
+        label: 'Mayor’s Permit fee'
+        office: treasury
+        scope: per_lob
+        outcome: manual
+        decision: 'Misaligned amounts and enterprise-size rows.'
+  MAYOR-SERVICE-5:
+    category: service
+    components:
+      mayors-permit:
+        label: 'Mayor’s Permit fee'
+        office: treasury
+        scope: per_lob
+        outcome: manual
+        decision: 'Misaligned amounts and enterprise-size rows.'
+  MAYOR-TRADE-1:
+    category: trade
+    components:
+      mayors-permit:
+        label: 'Mayor’s Permit fee'
+        office: treasury
+        scope: per_lob
+        outcome: fixed
+        minor: 30000
+  MAYOR-TRADE-2:
+    category: trade
+    components:
+      mayors-permit:
+        label: 'Mayor’s Permit fee'
+        office: treasury
+        scope: per_lob
+        outcome: fixed
+        minor: 50000
+  MAYOR-TRADE-3:
+    category: trade
+    components:
+      mayors-permit:
+        label: 'Mayor’s Permit fee'
+        office: treasury
+        scope: per_lob
+        outcome: fixed
+        minor: 100000
+  MAYOR-TRADE-4:
+    category: trade
+    components:
+      mayors-permit:
+        label: 'Mayor’s Permit fee'
+        office: treasury
+        scope: per_lob
+        outcome: fixed
+        minor: 150000
+  MAYOR-TRADE-5:
+    category: trade
+    components:
+      mayors-permit:
+        label: 'Mayor’s Permit fee'
+        office: treasury
+        scope: per_lob
+        outcome: fixed
+        minor: 200000
+  MAYOR-LIQUOR-1:
+    category: liquor
+    components:
+      mayors-permit:
+        label: 'Mayor’s Permit fee'
+        office: treasury
+        scope: per_lob
+        outcome: manual
+        decision: 'Misaligned amounts and enterprise-size rows.'
+  MAYOR-LIQUOR-2:
+    category: liquor
+    components:
+      mayors-permit:
+        label: 'Mayor’s Permit fee'
+        office: treasury
+        scope: per_lob
+        outcome: manual
+        decision: 'Misaligned amounts and enterprise-size rows.'
+  MAYOR-LIQUOR-3:
+    category: liquor
+    components:
+      mayors-permit:
+        label: 'Mayor’s Permit fee'
+        office: treasury
+        scope: per_lob
+        outcome: manual
+        decision: 'Misaligned amounts and enterprise-size rows.'
+  MAYOR-LIQUOR-4:
+    category: liquor
+    components:
+      mayors-permit:
+        label: 'Mayor’s Permit fee'
+        office: treasury
+        scope: per_lob
+        outcome: manual
+        decision: 'Misaligned amounts and enterprise-size rows.'
+  MAYOR-LIQUOR-5:
+    category: liquor
+    components:
+      mayors-permit:
+        label: 'Mayor’s Permit fee'
+        office: treasury
+        scope: per_lob
+        outcome: manual
+        decision: 'Misaligned amounts and enterprise-size rows.'
+  MAYOR-TRANSLOAD-1:
+    category: transload
+    components:
+      mayors-permit:
+        label: 'Mayor’s Permit fee'
+        office: treasury
+        scope: per_lob
+        outcome: fixed
+        minor: 200000
+  MAYOR-TRANSLOAD-2:
+    category: transload
+    components:
+      mayors-permit:
+        label: 'Mayor’s Permit fee'
+        office: treasury
+        scope: per_lob
+        outcome: fixed
+        minor: 400000
+  MAYOR-OTHER-1:
+    category: other
+    components:
+      mayors-permit:
+        label: 'Mayor’s Permit fee'
+        office: treasury
+        scope: per_lob
+        outcome: fixed
+        minor: 30000
+  MAYOR-OTHER-2:
+    category: other
+    components:
+      mayors-permit:
+        label: 'Mayor’s Permit fee'
+        office: treasury
+        scope: per_lob
+        outcome: fixed
+        minor: 50000
+  MAYOR-OTHER-3:
+    category: other
+    components:
+      mayors-permit:
+        label: 'Mayor’s Permit fee'
+        office: treasury
+        scope: per_lob
+        outcome: fixed
+        minor: 100000
+  MAYOR-OTHER-4:
+    category: other
+    components:
+      mayors-permit:
+        label: 'Mayor’s Permit fee'
+        office: treasury
+        scope: per_lob
+        outcome: fixed
+        minor: 150000
+  MAYOR-OTHER-5:
+    category: other
+    components:
+      mayors-permit:
+        label: 'Mayor’s Permit fee'
+        office: treasury
+        scope: per_lob
+        outcome: fixed
+        minor: 200000
+  MAYOR-FUEL-1:
+    category: fuel
+    components:
+      mayors-permit:
+        label: 'Mayor’s Permit fee'
+        office: treasury
+        scope: per_lob
+        outcome: manual
+        decision: 'Misaligned amounts and nozzle-count rows.'
+  MAYOR-FUEL-2:
+    category: fuel
+    components:
+      mayors-permit:
+        label: 'Mayor’s Permit fee'
+        office: treasury
+        scope: per_lob
+        outcome: manual
+        decision: 'Misaligned amounts and nozzle-count rows.'
+  MAYOR-FUEL-3:
+    category: fuel
+    components:
+      mayors-permit:
+        label: 'Mayor’s Permit fee'
+        office: treasury
+        scope: per_lob
+        outcome: manual
+        decision: 'Misaligned amounts and nozzle-count rows.'
+  MAYOR-LPG-1:
+    category: lpg
+    components:
+      mayors-permit:
+        label: 'Mayor’s Permit fee'
+        office: treasury
+        scope: per_lob
+        outcome: fixed
+        minor: 300000
+  MAYOR-LPG-2:
+    category: lpg
+    components:
+      mayors-permit:
+        label: 'Mayor’s Permit fee'
+        office: treasury
+        scope: per_lob
+        outcome: fixed
+        minor: 500000
+  MAYOR-LPG-3:
+    category: lpg
+    components:
+      mayors-permit:
+        label: 'Mayor’s Permit fee'
+        office: treasury
+        scope: per_lob
+        outcome: fixed
+        minor: 1000000
+  MAYOR-LPG-4:
+    category: lpg
+    components:
+      mayors-permit:
+        label: 'Mayor’s Permit fee'
+        office: treasury
+        scope: per_lob
+        outcome: fixed
+        minor: 2000000
+  MAYOR-HAUL-1:
+    category: haul
+    components:
+      mayors-permit:
+        label: 'Mayor’s Permit fee'
+        office: treasury
+        scope: per_lob
+        outcome: manual
+        decision: 'Misaligned amounts and vehicle-count rows.'
+  MAYOR-HAUL-2:
+    category: haul
+    components:
+      mayors-permit:
+        label: 'Mayor’s Permit fee'
+        office: treasury
+        scope: per_lob
+        outcome: manual
+        decision: 'Misaligned amounts and vehicle-count rows.'
+  MAYOR-HAUL-3:
+    category: haul
+    components:
+      mayors-permit:
+        label: 'Mayor’s Permit fee'
+        office: treasury
+        scope: per_lob
+        outcome: manual
+        decision: 'Misaligned amounts and vehicle-count rows.'
+  MAYOR-COOP-1:
+    category: coop
+    components:
+      mayors-permit:
+        label: 'Mayor’s Permit fee'
+        office: treasury
+        scope: per_lob
+        outcome: fixed
+        minor: 100000
+  MAYOR-EDUCATION-1:
+    category: education
+    components:
+      mayors-permit:
+        label: 'Mayor’s Permit fee'
+        office: treasury
+        scope: per_lob
+        outcome: fixed
+        minor: 100000
+  MAYOR-EDUCATION-2:
+    category: education
+    components:
+      mayors-permit:
+        label: 'Mayor’s Permit fee'
+        office: treasury
+        scope: per_lob
+        outcome: fixed
+        minor: 500000
+  MAYOR-EDUCATION-3:
+    category: education
+    components:
+      mayors-permit:
+        label: 'Mayor’s Permit fee'
+        office: treasury
+        scope: per_lob
+        outcome: fixed
+        minor: 1000000
+  MAYOR-EDUCATION-4:
+    category: education
+    components:
+      mayors-permit:
+        label: 'Mayor’s Permit fee'
+        office: treasury
+        scope: per_lob
+        outcome: fixed
+        minor: 2000000
+  MAYOR-NEW-1:
+    category: new
+    components:
+      mayors-permit:
+        label: 'Mayor’s Permit fee'
+        office: treasury
+        scope: per_lob
+        outcome: manual
+        decision: 'Confirm new-business bracket mapping and whether it supersedes activity-specific rates.'
+  MAYOR-NEW-2:
+    category: new
+    components:
+      mayors-permit:
+        label: 'Mayor’s Permit fee'
+        office: treasury
+        scope: per_lob
+        outcome: manual
+        decision: 'Confirm new-business bracket mapping and whether it supersedes activity-specific rates.'
+  MAYOR-NEW-3:
+    category: new
+    components:
+      mayors-permit:
+        label: 'Mayor’s Permit fee'
+        office: treasury
+        scope: per_lob
+        outcome: manual
+        decision: 'Confirm new-business bracket mapping and whether it supersedes activity-specific rates.'
+  MAYOR-NEW-4:
+    category: new
+    components:
+      mayors-permit:
+        label: 'Mayor’s Permit fee'
+        office: treasury
+        scope: per_lob
+        outcome: manual
+        decision: 'Confirm new-business bracket mapping and whether it supersedes activity-specific rates.'
+  MAYOR-NEW-5:
+    category: new
+    components:
+      mayors-permit:
+        label: 'Mayor’s Permit fee'
+        office: treasury
+        scope: per_lob
+        outcome: manual
+        decision: 'Confirm new-business bracket mapping and whether it supersedes activity-specific rates.'
