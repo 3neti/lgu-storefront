@@ -8,7 +8,7 @@ use App\Domain\BusinessPermits\BusinessPermitApplication;
 use App\Domain\BusinessPermits\OfficeTaskAssignments;
 use App\Domain\BusinessPermits\PermitInbox;
 use App\Domain\BusinessPermits\PermitQuestionIntake;
-use App\Domain\BusinessPermits\PermitQuestionRevisions;
+use App\Domain\BusinessPermits\PermitDeclaration;
 use App\Domain\BusinessPermits\PermitRulePin;
 use App\Domain\BusinessPermits\ReceiptDocument;
 use App\Domain\BusinessPermits\StaffWorkflowExecution;
@@ -115,8 +115,7 @@ class BusinessPermitApplicationController extends Controller
         $rulePin = app(PermitRulePin::class)->find($businessPermit->id);
         $questionRevision = $businessPermit->question_revision_id
             ? DB::table('permit_question_revisions')->find($businessPermit->question_revision_id) : null;
-        $intakeQuestions = $questionRevision
-            ? (app(PermitQuestionRevisions::class)->read($questionRevision)[$businessPermit->fee_sku]['questions'] ?? []) : [];
+        $intakeQuestions = app(PermitDeclaration::class)->questions($businessPermit, $questionRevision);
 
         return view('business-permits.form', ['intakeQuestions' => $intakeQuestions, 'rulePin' => $rulePin, 'application' => $businessPermit, 'product' => null, 'correction' => $correction, 'paymentId' => $paymentId, 'permit' => $permit, 'receiptAvailable' => $receiptAvailable, 'permitPending' => $permitPending, 'officeTask' => $officeTask, 'officeAssignment' => $officeAssignment, 'asksAboutAlterations' => $businessPermit->status === ApplicationStatus::Draft && app(PermitRulePin::class)->asksAboutAlterations($businessPermit->fee_sku, (int) $businessPermit->customer_id)]);
     }

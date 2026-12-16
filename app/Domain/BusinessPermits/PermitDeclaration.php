@@ -31,12 +31,14 @@ class PermitDeclaration
         )->validate();
 
         $revision = DB::table('permit_question_revisions')->find($application->question_revision_id);
-        $questions = $revision ? ($this->revisions->read($revision)[$application->fee_sku]['questions'] ?? []) : [];
+        $questions = $this->questions($application, $revision);
         if (! $questions) {
             throw ValidationException::withMessages(['answers' => 'The saved application questions are unavailable.']);
         }
         $answers = $this->intake->validateAnswers($questions, $application->question_answers ?? []);
-        $second = filled($input['second_business'] ?? null) ? $input['second_business'] : null;
+        $second = $application->classification_selection
+            ? (array_keys($application->classification_selection)[1] ?? null)
+            : ($input['second_business'] ?? null);
         $secondLabel = null;
         if ($second !== null) {
             $secondLabel = $second !== $application->fee_sku ? (app(FixedBusinessFees::class)->options($application->fee_sku)[$second] ?? null) : null;
@@ -44,6 +46,7 @@ class PermitDeclaration
                 throw ValidationException::withMessages(['second_business' => 'Choose an available second line of business.']);
             }
         }
+        $secondLabel = $application->classification_selection[$second] ?? $secondLabel;
         $altered = $answers['premises_altered'] ?? ($input['premises_altered'] ?? null);
         if ($altered === null && app(PermitRulePin::class)->asksAboutAlterations($application->fee_sku, (int) $application->customer_id)) {
             throw ValidationException::withMessages(['premises_altered' => 'Answer whether the premises have been altered.']);
@@ -57,6 +60,15 @@ class PermitDeclaration
             'second_business' => $second, 'second_label' => $secondLabel, 'premises_altered' => $altered,
             'questions' => $questions, 'answers' => $answers, 'undertaking' => self::UNDERTAKING,
         ];
+    }
+
+    public function questions(BusinessPermitApplication $application, ?object $revision): array
+    {
+        $definitions = $revision ? $this->revisions->read($revision) : [];
+
+        return $application->classification_selection
+            ? app(PermitClassifications::class)->questions($definitions, $application->classification_selection)
+            : ($definitions[$application->fee_sku]['questions'] ?? []);
     }
 
     public function reviewToken(array $declaration): string

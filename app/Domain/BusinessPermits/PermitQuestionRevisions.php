@@ -74,6 +74,13 @@ class PermitQuestionRevisions
         $this->forgetPages($paths);
     }
 
+    public function selected(): ?object
+    {
+        return DB::table('permit_commissioning_settings as settings')
+            ->join('permit_question_revisions as revisions', 'revisions.id', '=', 'settings.question_revision_id')
+            ->where('settings.id', 1)->whereNotNull('revisions.published_at')->first(['revisions.id', 'revisions.fingerprint', 'revisions.questions']);
+    }
+
     public function forSku(string $sku): array
     {
         return $this->selectionForSku($sku)['questions'] ?? [];
@@ -81,10 +88,7 @@ class PermitQuestionRevisions
 
     public function selectionForSku(string $sku): ?array
     {
-        $active = DB::table('permit_commissioning_settings as settings')
-            ->join('permit_question_revisions as revisions', 'revisions.id', '=', 'settings.question_revision_id')
-            ->where('settings.id', 1)->whereNotNull('revisions.published_at')
-            ->first(['revisions.id', 'revisions.fingerprint', 'revisions.questions']);
+        $active = $this->selected();
 
         $questions = $active ? ($this->read($active)[$sku]['questions'] ?? []) : [];
 

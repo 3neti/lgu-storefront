@@ -198,4 +198,69 @@ test('commissioning previews workbook question inheritance against both real cat
         ->and($declaration['answers']['employee_count'])->toBe('0')
         ->and($draft->fresh()->status->value)->not->toBe('draft');
 
+    // The register, published questions and charge products suffice for a new application.
+    DB::table('product_flat')->whereIn('sku', ['MAYOR-EGG-DEALER', 'MAYOR-FRESH-FISH-RETAILER'])
+        ->update(['visible_individually' => 0]);
+    foreach (['TEST-PERMIT-FEE', 'TEST-PREMISES-FEE'] as $sku) {
+        \Webkul\Product\Models\Product::firstOrCreate(['sku' => $sku], ['type' => 'virtual', 'attribute_family_id' => 1]);
+    }
+    $rules = \Symfony\Component\Yaml\Yaml::parseFile(__DIR__.'/../Fixtures/lob-fees.yaml');
+    $rules['default']['components'] = [
+        'premises' => ['label' => 'Shared premises fee', 'office' => 'treasury', 'outcome' => 'fixed',
+            'minor' => 100, 'scope' => 'per_premises', 'product_sku' => 'TEST-PREMISES-FEE'],
+    ];
+    $rules['categories']['food-retail']['components']['mayors-permit']['product_sku'] = 'TEST-PERMIT-FEE';
+    $rules['categories']['food-retail']['components']['mayors-permit']['minor'] = 200;
+    $fees = app(\App\Domain\BusinessPermits\FixedBusinessFees::class);
+    $actor = Admin::factory()->create();
+    $fees->selectRevision($fees->publish('classification-register-test', $rules, $actor->id));
+
+    $activities = ['MAYOR-EGG-DEALER', 'MAYOR-FRESH-FISH-RETAILER'];
+    $entry = route('business-permits.start');
+    $this->get($entry)->assertOk()->assertSee('New Business Permit')->assertSee('Egg Dealer')->assertSee('Fresh Fish Retailer');
+    $this->get(route('business-permits.start', ['classifications' => ['UNKNOWN']]))
+        ->assertRedirect($entry)->assertSessionHasErrors();
+    $questionsPage = route('business-permits.start', ['classifications' => $activities]);
+    $questions = $this->get($questionsPage)->assertOk()->viewData('questions');
+    expect(array_keys($questions))->toContain('floor_area_m2')
+        ->not->toContain('MAYOR-EGG-DEALER_floor_area_m2', 'MAYOR-FRESH-FISH-RETAILER_floor_area_m2');
+    expect($questions['floor_area_m2']['required'])->toBeTrue();
+    $answers = [];
+    foreach ($questions as $key => $question) {
+        $answers[$key] = match ($question['type']) {
+            'integer' => '0',
+            'decimal' => '25.50',
+            'boolean' => 'no',
+        };
+    }
+    $setup = ['classifications' => $activities, 'answers' => $answers, 'revision' => $revision->id];
+    $this->from($questionsPage)->post(route('business-permits.start.store'), array_replace($setup, [
+        'answers' => array_diff_key($answers, ['floor_area_m2' => true]),
+    ]))->assertSessionHasErrors('answers.floor_area_m2');
+    $this->post(route('business-permits.start.store'), $setup)->assertRedirect($mine);
+    $this->get($mine)->assertOk();
+    $registered = \App\Domain\BusinessPermits\BusinessPermitApplication::where('customer_id', $customer->id)->latest('id')->firstOrFail();
+    expect(array_keys($registered->classification_selection))->toBe($activities);
+    $registered->update($draft->only(array_keys(\App\Domain\BusinessPermits\PermitDeclaration::DETAILS)));
+    $registeredReview = $this->get(route('business-permits.review', $registered))->assertOk()
+        ->assertSee('Egg Dealer')->assertSee('Fresh Fish Retailer');
+    $this->post(route('business-permits.submit', $registered), array_replace($signed, [
+        'review_token' => $registeredReview->viewData('reviewToken'),
+    ]))->assertSessionHasNoErrors()->assertRedirect();
+    $pin = app(\App\Domain\BusinessPermits\PermitRulePin::class)->find($registered->id);
+    expect($pin['businesses'])->toBe($activities)
+        ->and(array_column($pin['fixed_business_lines'], 'product_sku'))->toBe(['TEST-PREMISES-FEE', 'TEST-PERMIT-FEE', 'TEST-PERMIT-FEE'])
+        ->and(array_column($pin['fixed_business_lines'], 'amount'))->toBe(['1.00', '2.00', '2.00']);
+    $workflow = app(\App\Domain\BusinessPermits\ApplicationWorkflow::class);
+    $workflow->review($registered->id, \App\Domain\BusinessPermits\ApplicationStatus::UnderReview, $actor->id, $actor->name, null);
+    $workflow->review($registered->id, \App\Domain\BusinessPermits\ApplicationStatus::Reviewed, $actor->id, $actor->name, null);
+    $assessment = app(\App\Domain\BusinessPermits\AssessmentWorkflow::class)->start($registered->id, $actor->id, $actor->name);
+    $charges = DB::table('business_permit_assessment_lines')->where('assessment_id', $assessment)->orderBy('id')->get();
+    expect($charges->pluck('amount')->all())->toBe(['1.00', '2.00', '2.00'])
+        ->and($charges->pluck('description')->all())->toBe([
+            'Shared premises fee', 'Mayor’s Permit fee · Egg Dealer', 'Mayor’s Permit fee · Fresh Fish Retailer',
+        ]);
+    expect($draft->fresh()->classification_selection)->toBeNull()
+        ->and(DB::table('permit_declarations')->where('application_id', $draft->id)->value('fingerprint'))->toBe($record->fingerprint);
+
 });

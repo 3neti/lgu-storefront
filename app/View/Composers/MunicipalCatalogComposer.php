@@ -16,6 +16,7 @@ class MunicipalCatalogComposer
             ->where('status', 1)
             ->where('visible_individually', 1)
             ->where('sku', 'like', 'MAYOR-%')
+            ->whereNotIn('sku', DB::table('permit_classifications')->select('code'))
             ->orderBy('sku')
             ->get();
 

@@ -6,7 +6,7 @@
         @if (session('status'))<p class="civic-application__success" role="status">{{ session('status') }}</p>@endif
         <section class="civic-application__form" aria-label="Business permit services">
             <h2>Business permit services</h2>
-            <p><a class="civic-button" href="{{ route('shop.home.index') }}#fee-catalogue">New Business Permit →</a></p>
+            <p><a class="civic-button" href="{{ route('business-permits.start') }}">New Business Permit →</a></p>
             <h3>Renew Business Permit</h3>
             <p>Online renewals are unavailable. Contact your municipal business permits and licensing office to renew an existing permit.</p>
         </section>

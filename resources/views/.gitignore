@@ -53,3 +53,5 @@ components/*
 
 !business-permits/staff-queue-alerts.blade.php
 !business-permits/customer-inbox-alert.blade.php
+
+!business-permits/start.blade.php

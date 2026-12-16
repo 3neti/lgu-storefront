@@ -34,12 +34,15 @@ class PermitCommissioning
 
     public function skus(): array
     {
-        return $this->catalogue()->distinct()->orderBy('sku')->pluck('sku')->all();
+        $skus = array_keys($this->classificationNames());
+        sort($skus, SORT_STRING);
+
+        return $skus;
     }
 
     public function classificationNames(): array
     {
-        return $this->catalogue()->orderBy('id')->get(['sku', 'name'])
+        return app(PermitClassifications::class)->names() + $this->catalogue()->orderBy('id')->get(['sku', 'name'])
             ->unique('sku')->mapWithKeys(fn ($row) => [$row->sku => filled($row->name)
                 ? preg_replace("/\AMayor[’']s Permit Fee\s*—\s*/u", '', $row->name)
                 : $row->sku])->all();

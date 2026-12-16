@@ -34,6 +34,10 @@
                             @endforeach
                         </dl>
                     @endif
+                    @if ($application->classification_selection)
+                        <h2>Selected activities</h2>
+                        <p>{{ implode(', ', $application->classification_selection) }}</p>
+                    @endif
                     <h2>Business details</h2><p>All fields are required before submission.</p>
                     <fieldset @disabled($application->exists && ! $application->isEditable())>
                     @foreach (['business_name' => 'Business name', 'owner_name' => 'Business owner or authorized representative', 'business_address' => 'Business address', 'nature_of_business' => 'Nature of business', 'contact_number' => 'Contact number'] as $field => $label)
@@ -58,7 +62,7 @@
                         <p class="civic-fee-card__note">Lines of business · {{ implode(', ', $rulePin['business_labels']) }}</p>
                     @endif
                     <div class="civic-fee-card__rule"></div><div class="civic-fee-card__info"><span>APPLICATION STATUS</span><strong>{{ $application->exists ? $application->status->label() : 'Draft · Not submitted' }}</strong></div>@if ($application->exists && $application->isEditable())<p class="civic-fee-card__note">Save your latest changes before submitting for review.</p><form method="{{ $application->question_revision_id ? 'GET' : 'POST' }}" action="{{ route($application->question_revision_id ? 'business-permits.review' : 'business-permits.submit', $application) }}">@unless($application->question_revision_id) @csrf @endunless
-                    @if ($application->status === \App\Domain\BusinessPermits\ApplicationStatus::Draft)
+                    @if ($application->status === \App\Domain\BusinessPermits\ApplicationStatus::Draft && ! $application->classification_selection)
                         @php
                             $businessOptions = array_diff_key(app(\App\Domain\BusinessPermits\FixedBusinessFees::class)->options($application->fee_sku), [$application->fee_sku => true]);
                         @endphp

@@ -32,13 +32,13 @@ final class FixedBusinessFees
                 "$layer.components.*.office" => 'required|string|max:64',
                 "$layer.components.*.outcome" => 'required|in:fixed,no_charge',
                 "$layer.components.*.minor" => 'required_if:'.$layer.'.components.*.outcome,fixed|integer|min:1|max:999999999999',
-                "$layer.components.*.scope" => 'required|in:per_lob,per_application',
+                "$layer.components.*.scope" => 'required|in:per_lob,per_premises,per_application',
                 "$layer.components.*.product_sku" => 'sometimes|required|string|max:80',
             ];
         }
         Validator::make(['rules' => $draft], $rules)->validate();
         $skus = array_keys($draft['skus']);
-        $this->require(array_diff($skus, app(PermitCommissioning::class)->skus()) === [], 'Choose active permit products.');
+        $this->require(array_diff($skus, app(PermitCommissioning::class)->skus()) === [], 'Choose available permit classifications.');
         $scenarios = array_map(fn ($sku) => [$sku], $skus);
         if (count($skus) > 1) {
             $scenarios[] = $skus;
@@ -164,12 +164,12 @@ final class FixedBusinessFees
             if ($line['amount_minor'] === 0) {
                 continue;
             }
-            $sku = $line['business_sku'] ?? $line['rule']['product_sku'] ?? null;
+            $sku = $line['rule']['product_sku'] ?? $line['business_sku'] ?? null;
             $this->require($sku && Product::where('sku', $sku)->where('type', 'virtual')->exists(), 'Every payable charge needs a virtual Bagisto product.');
             $minor = $line['amount_minor'];
             $lines['Fixed business fee / '.$id] = [
                 'product_sku' => $sku,
-                'description' => $line['label'].(isset($line['business_sku']) ? ' · '.($names[$sku] ?? $sku) : ''),
+                'description' => $line['label'].(isset($line['business_sku']) ? ' · '.($names[$line['business_sku']] ?? $line['business_sku']) : ''),
                 'amount' => sprintf('%d.%02d', intdiv($minor, 100), $minor % 100),
             ];
         }

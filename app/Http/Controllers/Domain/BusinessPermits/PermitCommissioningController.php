@@ -208,7 +208,7 @@ class PermitCommissioningController
                 "$layer.components.*" => 'required|array:label,office,outcome,minor,unit_minor,bands,charge_type,revenue_account,receipt_group,revision,decision,scope,product_sku',
                 "$layer.components.*.label" => 'sometimes|required|string|max:120',
                 "$layer.components.*.product_sku" => 'sometimes|required|string|max:80',
-                "$layer.components.*.scope" => 'sometimes|required|in:per_lob,per_application',
+                "$layer.components.*.scope" => 'sometimes|required|in:per_lob,per_premises,per_application',
                 "$layer.components.*.office" => 'required|string|max:64',
                 "$layer.components.*.charge_type" => ['sometimes', 'required', Rule::in(PermitPricingCalculator::CHARGE_TYPES)],
                 "$layer.components.*.revenue_account" => 'sometimes|required|string|max:120',

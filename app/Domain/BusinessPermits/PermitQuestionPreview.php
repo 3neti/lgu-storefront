@@ -84,11 +84,12 @@ class PermitQuestionPreview
         $products = DB::table('product_flat')->where('channel', core()->getCurrentChannel()->code)
             ->where('locale', app()->getLocale())->where('status', 1)->where('visible_individually', 1)
             ->where('sku', 'like', 'MAYOR-%')->whereIn('sku', array_keys($categoryBySku))->pluck('name', 'sku');
+        $names = app(PermitClassifications::class)->names() + $products->all();
 
         $results = [];
         foreach ($categoryBySku as $sku => $category) {
-            if (! $products->has($sku)) {
-                $this->error('Question assignments', 0, "Import or enable the permit SKU {$sku} in the current catalogue first.");
+            if (! isset($names[$sku])) {
+                $this->error('Question assignments', 0, "Register the classification or enable the legacy permit SKU {$sku} first.");
             }
             $layersForSku = [$layers['lgu'][''] ?? [], $layers['category'][$category] ?? [], $layers['sku'][$sku]];
             $effective = [];
@@ -97,7 +98,7 @@ class PermitQuestionPreview
                     $effective[$key] = $definitions[$key] + $assignment;
                 }
             }
-            $results[$sku] = ['name' => $products[$sku], 'category' => $category, 'questions' => $effective];
+            $results[$sku] = ['name' => $names[$sku], 'category' => $category, 'questions' => $effective];
         }
 
         return $results;

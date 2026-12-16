@@ -48,12 +48,14 @@ class SubmitApplicationController extends Controller
             $draft = BusinessPermitApplication::query()->lockForUpdate()->findOrFail($businessPermit->id);
             abort_unless($draft->customer_id === $customer->id, 404);
             $answer = $input['premises_altered'] ?? null;
+            $second = $input['second_business'] ?? null;
             if ($draft->question_revision_id) {
                 $declaration = $declarations->prepare($draft, $input);
                 $declarations->record($declaration, $input);
                 $answer = $declaration['premises_altered'];
+                $second = $declaration['second_business'];
             }
-            app(FixedBusinessFees::class)->pin($draft, $input['second_business'] ?? null);
+            app(FixedBusinessFees::class)->pin($draft, $second);
             $pin = app(PermitRulePin::class)->pin($draft, filled($answer) ? $answer === 'yes' : null);
             $policy = empty($pin['fixed_business_lines']) && empty($pin['tasks']) && $draft->status === ApplicationStatus::Draft ? $instant->policy($draft->fee_sku, $pin['pilot_activation_id'] ?? null) : null;
             if ($policy) {

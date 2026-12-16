@@ -57,14 +57,18 @@ class PermitQuestionIntake
             if (BusinessPermitApplication::where('question_intake_id', $pending['id'])->exists()) {
                 return;
             }
-            $product = $this->product($pending['sku']);
-            if (! $product || $pending['channel'] !== core()->getCurrentChannel()->code) {
+            $selection = $pending['classification_selection'] ?? null;
+            $name = $selection
+                ? (app(PermitClassifications::class)->names()[$pending['sku']] ?? null)
+                : $this->product($pending['sku'])?->name;
+            if ($name === null || $pending['channel'] !== core()->getCurrentChannel()->code) {
                 throw ValidationException::withMessages(['configuration' => 'This permit service is unavailable. Choose a classification from the catalogue.']);
             }
 
             $application = new BusinessPermitApplication;
             $application->forceFill([
-                'customer_id' => $customerId, 'fee_sku' => $product->sku, 'fee_name' => $product->name,
+                'customer_id' => $customerId, 'fee_sku' => $pending['sku'], 'fee_name' => $selection[$pending['sku']] ?? $name,
+                'classification_selection' => $selection,
                 'question_intake_id' => $pending['id'], 'question_revision_id' => $pending['revision'],
                 'question_answers' => $pending['answers'],
             ])->save();
