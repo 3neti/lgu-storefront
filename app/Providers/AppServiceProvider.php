@@ -45,6 +45,18 @@ class AppServiceProvider extends ServiceProvider
      */
     public function boot(): void
     {
+        Event::listen('bagisto.admin.dashboard.overall_details.before', function ($views): void {
+            if (auth('admin')->check()) {
+                $views->addTemplate('business-permits.staff-queue-alerts');
+            }
+        });
+
+        Event::listen('bagisto.shop.customers.account.profile.edit_button.before', function ($views): void {
+            if (auth('customer')->check()) {
+                $views->addTemplate('business-permits.customer-inbox-alert');
+            }
+        });
+
         Event::listen('sales.invoice.save.*', function (string $event, array $payload): void {
             if ($event === 'sales.invoice.save.before') {
                 app(PermitOrderWorkflow::class)->checkInvoiceRequest($payload);

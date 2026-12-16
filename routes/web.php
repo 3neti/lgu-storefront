@@ -7,6 +7,7 @@ use App\Http\Controllers\Domain\BusinessPermits\OfficeCoordinationController;
 use App\Http\Controllers\Domain\BusinessPermits\PaymentController;
 use App\Http\Controllers\Domain\BusinessPermits\PermitCommissioningController;
 use App\Http\Controllers\Domain\BusinessPermits\PermitDocumentController;
+use App\Http\Controllers\Domain\BusinessPermits\PermitInboxController;
 use App\Http\Controllers\Domain\BusinessPermits\PermitReleaseController;
 use App\Http\Controllers\Domain\BusinessPermits\PermitStaffMaintenanceController;
 use App\Http\Controllers\Domain\BusinessPermits\PermitStarterImportController;
@@ -31,6 +32,9 @@ Route::post('/business-permits/configure', PermitQuestionIntakeController::class
 
 Route::middleware([AuthenticateCustomer::class, NoCacheMiddleware::class])->group(function () {
     Route::get('/business-permits', [BusinessPermitApplicationController::class, 'index'])->name('business-permits.index');
+    Route::get('/business-permits/inbox', [PermitInboxController::class, 'index'])->name('business-permits.inbox');
+    Route::post('/business-permits/inbox/{kind}/{reference}', [PermitInboxController::class, 'open'])
+        ->whereIn('kind', ['assessment', 'receipt', 'permit'])->whereNumber('reference')->name('business-permits.inbox.open');
     Route::post('/business-permits', [BusinessPermitApplicationController::class, 'store'])->name('business-permits.store');
     Route::get('/business-permits/{businessPermit}/edit', [BusinessPermitApplicationController::class, 'edit'])->name('business-permits.edit');
     Route::put('/business-permits/{businessPermit}', [BusinessPermitApplicationController::class, 'update'])->name('business-permits.update');

@@ -22,7 +22,7 @@
 | Foundations | Available | Bagisto catalogue and accounts, saved permit drafts, pinned workflows and fixed fees, QR Ph reconciliation, grouped Treasury receipts, permit PDF and public verification |
 | Commissioned questions and product configuration | **Available for the two example SKUs** | Admin selects a published revision. Product-page answers carry through sign-in into one owned draft in My Applications. |
 | Paper-style form and signature pad | Available for question-based drafts | Review prefilled answers, block incomplete submission, and freeze the signed declaration |
-| Assessment handoff and customer Inbox | Planned | Actionable bill, receipt packet and released permit arrive once at the right milestones |
+| Assessment handoff and customer Inbox | Available | Committed assessment, complete receipt packet, and released permit appear once, with independent read status for each update |
 | Development rehearsal and municipal pilot | Planned | Simulated end-to-end acceptance, then sign-off and explicitly selected rollout |
 
 **First check:** Two LOBs at one premises must share one floor-area answer when configured for premises scope. Confirm also that zero employees survives import, sign-in, draft and review as an answered field.

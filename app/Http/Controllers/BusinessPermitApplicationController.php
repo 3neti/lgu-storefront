@@ -6,6 +6,7 @@ use App\Domain\BusinessPermits\ApplicationStatus;
 use App\Domain\BusinessPermits\ApplicationWorkflow;
 use App\Domain\BusinessPermits\BusinessPermitApplication;
 use App\Domain\BusinessPermits\OfficeTaskAssignments;
+use App\Domain\BusinessPermits\PermitInbox;
 use App\Domain\BusinessPermits\PermitQuestionIntake;
 use App\Domain\BusinessPermits\PermitQuestionRevisions;
 use App\Domain\BusinessPermits\PermitRulePin;
@@ -20,7 +21,7 @@ use Illuminate\View\View;
 
 class BusinessPermitApplicationController extends Controller
 {
-    public function index(Request $request, PermitQuestionIntake $intake): View
+    public function index(Request $request, PermitQuestionIntake $intake, PermitInbox $inbox): View
     {
         $pending = $request->session()->get(PermitQuestionIntake::SESSION_KEY);
         if ($pending) {
@@ -39,7 +40,9 @@ class BusinessPermitApplicationController extends Controller
 
         $applications = BusinessPermitApplication::query()->where('customer_id', auth()->guard('customer')->id())->latest('id')->get();
 
-        return view('business-permits.index', compact('applications'));
+        $unread = $inbox->messages(auth('customer')->id())->whereNull('reads.read_at')->count();
+
+        return view('business-permits.index', compact('applications', 'unread'));
     }
 
     public function create(Request $request): View

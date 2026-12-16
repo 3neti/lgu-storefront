@@ -139,6 +139,14 @@ test('the submitted LOBs pin one published revision through assessment, order an
     $payment = $payments->prepare($id, $preparer->id);
     expect($payments->prepare($id, $preparer->id))->toBe($payment);
     $this->get(route('business-permits.payment.show', $payment))->assertOk()->assertSee('View Bagisto order');
+    $inbox = route('business-permits.inbox');
+    $openAssessment = route('business-permits.inbox.open', ['assessment', $payment]);
+    $this->get($inbox)->assertOk()->assertSee('1 unread update')->assertSee('Assessment ready');
+    $this->post($openAssessment)->assertRedirect(route('business-permits.payment.show', $payment));
+    $this->post($openAssessment)->assertRedirect();
+    $this->get($inbox)->assertOk()->assertSee('0 unread updates');
+    expect(DB::table('permit_inbox_reads')->where('customer_id', $customer->id)->count())->toBe(1);
+
     $assessment = DB::table('business_permit_assessments')->find($id);
     $order = app(PermitOrderWorkflow::class)->existing($id, $assessment->approved_hash);
     expect((float) $assessment->submitted_total)->toBe((float) ($expected / 100))
@@ -158,5 +166,9 @@ test('the submitted LOBs pin one published revision through assessment, order an
     } else {
         expect($order->invoices()->exists())->toBeFalse()
             ->and(DB::table('business_permit_payment_requests')->find($payment)->status)->toBe('review_required');
+        $this->post($openAssessment)->assertNotFound();
     }
+    $outsider = Customer::factory()->create(['channel_id' => core()->getCurrentChannel()->id]);
+    $this->actingAs($outsider, 'customer')->get($inbox)->assertOk()->assertDontSee('Assessment ready');
+    $this->post($openAssessment)->assertNotFound();
 })->with('fixed permit checkout selections');
