@@ -6,6 +6,7 @@ use App\Domain\BusinessPermits\ApplicationStatus;
 use App\Domain\BusinessPermits\ApplicationWorkflow;
 use App\Domain\BusinessPermits\BusinessPermitApplication;
 use App\Domain\BusinessPermits\OfficeTaskAssignments;
+use App\Domain\BusinessPermits\PermitClassifications;
 use App\Domain\BusinessPermits\PermitInbox;
 use App\Domain\BusinessPermits\PermitQuestionIntake;
 use App\Domain\BusinessPermits\PermitDeclaration;
@@ -47,6 +48,7 @@ class BusinessPermitApplicationController extends Controller
 
     public function create(Request $request): View
     {
+        abort_if(app(PermitClassifications::class)->retired((string) $request->query('fee')), 404);
         $product = DB::table('product_flat')->where('sku', $request->query('fee'))->where('sku', 'like', 'MAYOR-%')
             ->where('channel', core()->getCurrentChannel()->code)->where('locale', app()->getLocale())
             ->where('status', 1)->where('visible_individually', 1)->first();
@@ -58,6 +60,7 @@ class BusinessPermitApplicationController extends Controller
 
     public function store(SaveBusinessPermitApplicationRequest $request): RedirectResponse
     {
+        abort_if(app(PermitClassifications::class)->retired((string) $request->input('fee')), 404);
         $product = DB::table('product_flat')->where('sku', $request->input('fee'))->where('sku', 'like', 'MAYOR-%')
             ->where('channel', core()->getCurrentChannel()->code)->where('locale', app()->getLocale())
             ->where('status', 1)->where('visible_individually', 1)->first();

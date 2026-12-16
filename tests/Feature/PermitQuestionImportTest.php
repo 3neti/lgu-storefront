@@ -241,6 +241,11 @@ test('commissioning previews workbook question inheritance against both real cat
     $this->get($mine)->assertOk();
     $registered = \App\Domain\BusinessPermits\BusinessPermitApplication::where('customer_id', $customer->id)->latest('id')->firstOrFail();
     expect(array_keys($registered->classification_selection))->toBe($activities);
+    DB::table('permit_classifications')->where('code', 'MAYOR-FRESH-FISH-RETAILER')
+        ->update(['name' => 'Renamed fish classification', 'retired_at' => now()]);
+    $this->get($entry)->assertOk()->assertDontSee('Renamed fish classification');
+    $this->get($questionsPage)->assertRedirect($entry)->assertSessionHasErrors();
+
     $registered->update($draft->only(array_keys(\App\Domain\BusinessPermits\PermitDeclaration::DETAILS)));
     $registeredReview = $this->get(route('business-permits.review', $registered))->assertOk()
         ->assertSee('Egg Dealer')->assertSee('Fresh Fish Retailer');

@@ -15,6 +15,11 @@ class PermitQuestionWorkbook
 
     public function read(string $file): array
     {
+        return $this->readSheets($file, self::HEADERS);
+    }
+
+    public function readSheets(string $file, array $headers): array
+    {
         $zip = new ZipArchive;
         if ($zip->open($file, ZipArchive::RDONLY) !== true) {
             $this->fail('Upload a valid Excel workbook.');
@@ -42,18 +47,18 @@ class PermitQuestionWorkbook
             $sheets = [];
             foreach ($this->nodes($workbook, './x:sheets/x:sheet') as $sheet) {
                 $name = (string) $sheet['name'];
-                if (! isset(self::HEADERS[$name])) {
+                if (! isset($headers[$name])) {
                     continue;
                 }
                 $id = (string) $sheet->attributes('http://schemas.openxmlformats.org/officeDocument/2006/relationships')['id'];
                 if (isset($sheets[$name]) || ! isset($paths[$id])) {
                     $this->fail("Cannot read the {$name} sheet.");
                 }
-                $sheets[$name] = $this->rows($this->xml($zip, $paths[$id]), $name, $shared);
+                $sheets[$name] = $this->rows($this->xml($zip, $paths[$id]), $name, $shared, $headers[$name]);
             }
 
-            if (count($sheets) !== count(self::HEADERS)) {
-                $this->fail('Include both Questions and Question assignments sheets.');
+            if (count($sheets) !== count($headers)) {
+                $this->fail('Include the required sheets: '.implode(', ', array_keys($headers)).'.');
             }
 
             return $sheets;
@@ -62,7 +67,7 @@ class PermitQuestionWorkbook
         }
     }
 
-    private function rows(SimpleXMLElement $sheet, string $name, array $shared): array
+    private function rows(SimpleXMLElement $sheet, string $name, array $shared, array $expectedHeaders): array
     {
         $rows = [];
         $header = null;
@@ -89,7 +94,7 @@ class PermitQuestionWorkbook
             }
             if ($header === null) {
                 $header = $values;
-                if (count($header) !== count(self::HEADERS[$name]) || array_diff(self::HEADERS[$name], $header)) {
+                if (count($header) !== count($expectedHeaders) || array_diff($expectedHeaders, $header)) {
                     $this->fail("Check the column headings in {$name}.");
                 }
 

@@ -17,7 +17,7 @@ class NewBusinessPermitController extends Controller
 {
     public function show(Request $request, PermitClassifications $register, PermitQuestionRevisions $revisions): View|RedirectResponse
     {
-        $names = $register->names();
+        $names = $register->names(activeOnly: true);
         $revision = $revisions->selected();
         $definitions = $revision ? $revisions->read($revision) : [];
         $available = array_intersect_key($names, $definitions);
@@ -39,7 +39,7 @@ class NewBusinessPermitController extends Controller
 
     public function store(Request $request, PermitClassifications $register, PermitQuestionRevisions $revisions, PermitQuestionIntake $intake): RedirectResponse
     {
-        $selection = $this->selection($request, $register->names());
+        $selection = $this->selection($request, $register->names(activeOnly: true));
         $data = $request->validate(['revision' => 'required|integer', 'answers' => 'sometimes|array|max:500']);
         $revision = $revisions->selected();
         if (! $selection || ! $revision || (int) $revision->id !== (int) $data['revision']) {

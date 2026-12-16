@@ -192,6 +192,7 @@
                     <div class="permit-admin__links">
                         <a href="{{ route('admin.permit-commissioning.definitions.index') }}">Workflow definitions <span aria-hidden="true">→</span></a>
                         <a href="{{ route('admin.permit-commissioning.templates.index') }}">Permit templates <span aria-hidden="true">→</span></a>
+                        <a href="{{ route('admin.permit-classifications.index') }}">Lines of Business <span aria-hidden="true">→</span></a>
                         <a href="{{ route('admin.permit-commissioning.questions.show') }}">Application questions <span aria-hidden="true">→</span></a>
                         <a href="{{ route('admin.permit-commissioning.fees.edit') }}">Fee rules editor <span aria-hidden="true">→</span></a>
                         <a href="{{ route('admin.permit-commissioning.rule-preview') }}">Advanced rule entry <span aria-hidden="true">→</span></a>

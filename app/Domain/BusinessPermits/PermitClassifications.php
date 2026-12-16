@@ -7,9 +7,14 @@ use Illuminate\Validation\ValidationException;
 
 class PermitClassifications
 {
-    public function names(): array
+    public function names(bool $activeOnly = false): array
     {
-        return DB::table('permit_classifications')->orderBy('name')->pluck('name', 'code')->all();
+        return DB::table('permit_classifications')->when($activeOnly, fn ($query) => $query->whereNull('retired_at'))->orderBy('name')->pluck('name', 'code')->all();
+    }
+
+    public function retired(string $code): bool
+    {
+        return DB::table('permit_classifications')->where('code', $code)->whereNotNull('retired_at')->exists();
     }
 
     public function questions(array $definitions, array $selection): array

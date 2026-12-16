@@ -42,7 +42,7 @@ class PermitDeclaration
         $secondLabel = null;
         if ($second !== null) {
             $secondLabel = $second !== $application->fee_sku ? (app(FixedBusinessFees::class)->options($application->fee_sku)[$second] ?? null) : null;
-            if ($secondLabel === null) {
+            if ($secondLabel === null || (! $application->classification_selection && app(PermitClassifications::class)->retired($second))) {
                 throw ValidationException::withMessages(['second_business' => 'Choose an available second line of business.']);
             }
         }

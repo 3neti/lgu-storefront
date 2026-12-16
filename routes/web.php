@@ -5,6 +5,7 @@ use App\Http\Controllers\Domain\BusinessPermits\AssessmentController;
 use App\Http\Controllers\Domain\BusinessPermits\FixedBusinessFeePublicationController;
 use App\Http\Controllers\Domain\BusinessPermits\OfficeCoordinationController;
 use App\Http\Controllers\Domain\BusinessPermits\PaymentController;
+use App\Http\Controllers\Domain\BusinessPermits\PermitClassificationController;
 use App\Http\Controllers\Domain\BusinessPermits\PermitCommissioningController;
 use App\Http\Controllers\Domain\BusinessPermits\PermitDocumentController;
 use App\Http\Controllers\Domain\BusinessPermits\PermitInboxController;
@@ -54,6 +55,15 @@ Route::middleware([AuthenticateCustomer::class, NoCacheMiddleware::class])->grou
 });
 
 Route::prefix(config('app.admin_url'))->middleware(['admin', NoCacheMiddleware::class])->group(function () {
+    Route::prefix('permit-workflow/lines-of-business')->name('admin.permit-classifications.')->group(function () {
+        Route::get('/', [PermitClassificationController::class, 'index'])->name('index');
+        Route::post('/', [PermitClassificationController::class, 'store'])->name('store');
+        Route::get('/template', [PermitClassificationController::class, 'template'])->name('template');
+        Route::post('/preview', [PermitClassificationController::class, 'preview'])->name('preview');
+        Route::post('/import', [PermitClassificationController::class, 'import'])->name('import');
+        Route::put('/{code}', [PermitClassificationController::class, 'update'])->name('update');
+        Route::post('/{code}/retire', [PermitClassificationController::class, 'retire'])->name('retire');
+    });
     Route::get('/permit-workflow/offices', [PermitStaffMaintenanceController::class, 'offices'])->name('admin.permit-maintenance.offices');
     Route::post('/permit-workflow/offices', [PermitStaffMaintenanceController::class, 'createOffice'])->name('admin.permit-maintenance.offices.create');
     Route::put('/permit-workflow/offices/{office}/delegation', [PermitStaffMaintenanceController::class, 'saveDelegation'])->name('admin.permit-maintenance.offices.delegation');

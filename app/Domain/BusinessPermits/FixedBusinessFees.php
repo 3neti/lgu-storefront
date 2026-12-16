@@ -87,14 +87,18 @@ final class FixedBusinessFees
             return;
         }
 
+        if ($second !== null && ! $application->classification_selection) {
+            $this->require(! app(PermitClassifications::class)->retired($second), 'Choose an available second line of business.');
+        }
         $this->require(isset($options[$application->fee_sku])
             && ($second === null || ($second !== $application->fee_sku && isset($options[$second]))), 'Choose a different eligible line of business.');
         $this->require($application->status === ApplicationStatus::Draft, 'The submitted lines of business are frozen.');
         $skus = array_values(array_filter([$application->fee_sku, $second]));
-        $lines = $this->lines($this->calculator->calculateForBusinesses($draft, $skus));
+        $labels = ($application->classification_selection ?? []) + $options;
+        $lines = $this->lines($this->calculator->calculateForBusinesses($draft, $skus), $labels);
         $snapshot = json_encode([
             'sku' => $application->fee_sku, 'tasks' => [], 'businesses' => $skus,
-            'business_labels' => array_map(fn ($sku) => $options[$sku], $skus),
+            'business_labels' => array_map(fn ($sku) => $labels[$sku], $skus),
             'fixed_business_lines' => $lines,
         ], JSON_THROW_ON_ERROR);
         DB::table('permit_application_rule_pins')->insert([
@@ -154,11 +158,11 @@ final class FixedBusinessFees
         return json_decode($revision->rules, true, flags: JSON_THROW_ON_ERROR);
     }
 
-    private function lines(array $result): array
+    private function lines(array $result, array $labels = []): array
     {
         $this->require($result['status'] === 'complete' && $result['total_minor'] > 0, 'The selected businesses need a complete positive fixed-fee assessment.');
         $lines = [];
-        $names = app(PermitCommissioning::class)->classificationNames();
+        $names = $labels + app(PermitCommissioning::class)->classificationNames();
         foreach ($result['lines'] as $id => $line) {
             $this->require(in_array($line['outcome'], ['fixed', 'no_charge'], true) && strlen($id) <= 160, 'Only fixed and explicit no-charge rules are supported.');
             if ($line['amount_minor'] === 0) {

@@ -58,8 +58,13 @@ class PermitQuestionIntake
                 return;
             }
             $selection = $pending['classification_selection'] ?? null;
+            $register = app(PermitClassifications::class);
+            $active = $selection ? $register->names(activeOnly: true) : [];
+            if ($selection && array_diff_key($selection, $active)) {
+                throw ValidationException::withMessages(['configuration' => 'A selected activity has been retired. Start a new application and choose an available activity.']);
+            }
             $name = $selection
-                ? (app(PermitClassifications::class)->names()[$pending['sku']] ?? null)
+                ? ($active[$pending['sku']] ?? null)
                 : $this->product($pending['sku'])?->name;
             if ($name === null || $pending['channel'] !== core()->getCurrentChannel()->code) {
                 throw ValidationException::withMessages(['configuration' => 'This permit service is unavailable. Choose a classification from the catalogue.']);
@@ -77,6 +82,10 @@ class PermitQuestionIntake
 
     private function product(string $sku): ?object
     {
+        if (app(PermitClassifications::class)->retired($sku)) {
+            return null;
+        }
+
         return DB::table('product_flat')->where('sku', $sku)->where('sku', 'like', 'MAYOR-%')
             ->where('channel', core()->getCurrentChannel()->code)->where('locale', app()->getLocale())
             ->where('status', 1)->where('visible_individually', 1)->first();
