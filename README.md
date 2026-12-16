@@ -73,9 +73,10 @@ The disposable browser runner verifies Admin publication and workflow pinning wi
 PERMIT_RECORDING_PROFILE=development tests/e2e-pw/record-permit-scenario.sh
 PERMIT_RECORDING_PROFILE=commissioned tests/e2e-pw/record-permit-scenario.sh
 PERMIT_RECORDING_PROFILE=staff tests/e2e-pw/record-permit-scenario.sh
+PERMIT_RECORDING_PROFILE=staff-signed tests/e2e-pw/record-permit-scenario.sh
 ```
 
-The profiles exercise self-service, office coordination, and standard staff review respectively. Set `PERMIT_RECORDING_DIR` to retain available recordings and PDFs at a chosen location.
+The signed staff profile requires the Fresh Fish Retailer and Egg Dealer SKUs in the copied catalogue. It imports and publishes the question workbook, signs an Egg Dealer application, and captures the applicant, assessment staff, Treasury and release screens with simulated payment. Set `PERMIT_RECORDING_DIR` to retain available recordings and PDFs at a chosen location.
 
 For the regular local `lgu.test` storefront, configure the local simulator and test staff as described in the [pilot runbook](INSTANT-CHECKOUT-PILOT.md), apply all migrations, then run:
 
