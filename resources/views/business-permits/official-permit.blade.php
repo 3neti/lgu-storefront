@@ -10,7 +10,7 @@
     <div class="rule"></div>
     <p class="statement">{{ $template['statement'] }}</p>
     <div class="name">{{ $application->business_name }}</div><div class="name-label">Business name</div>
-    <table><tr><td><div class="label">Owner or representative</div><div class="value">{{ $application->owner_name }}</div></td><td><div class="label">Business classification</div><div class="value">{{ $application->fee_name }}</div></td></tr>
+    <table><tr><td><div class="label">Owner or representative</div><div class="value">{{ $application->owner_name }}</div></td><td><div class="label">Lines of business</div><div class="value">@foreach ($businessLines as $line)<div>{{ $line }}</div>@endforeach</div></td></tr>
     <tr><td><div class="label">Business address</div><div class="value">{{ $application->business_address }}</div></td><td><div class="label">Nature of business</div><div class="value">{{ $application->nature_of_business }}</div></td></tr>
     <tr><td><div class="label">Date issued</div><div class="value">{{ $details['issued_on'] }}</div></td><td><div class="label">Validity</div><div class="value">{{ $details['valid_from'] }} to {{ $details['valid_until'] }}</div></td></tr>
     <tr><td><div class="label">Official receipt</div><div class="value">@if (count($receipts) === 1){{ $receipt->receipt_number }} · {{ $receipt->receipt_date }}@else See receipt references below @endif</div></td><td><div class="label">Authorization reference</div><div class="value">{{ $authorization->authorization_reference }}</div></td></tr></table>

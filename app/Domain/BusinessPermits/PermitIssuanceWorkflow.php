@@ -59,7 +59,6 @@ class PermitIssuanceWorkflow
                     $template['background_hash'] = $selected->background_hash;
                     $template['field_map_hash'] = $selected->field_map_hash;
                     $application = $source['application'];
-                    $labels = app(PermitRulePin::class)->find($applicationId)['business_labels'] ?? [];
                     $pdf = $this->templates->render($selected, [
                         'heading' => $data['heading'], 'municipality' => $data['municipality'],
                         'permit_number' => $data['permit_number'], 'issued_on' => $data['issued_on'],
@@ -68,7 +67,7 @@ class PermitIssuanceWorkflow
                         'statement' => $data['statement'],
                         'business' => $application->business_name, 'owner' => $application->owner_name,
                         'address' => $application->business_address,
-                        'business_lines' => $labels ? implode("\n", $labels) : $application->fee_name,
+                        'business_lines' => implode("\n", $source['businessLines']),
                         'signatory' => $data['signatory_name']."\n".$data['signatory_title'],
                         'receipt_number' => $receiptReferences,
                         'receipt' => count($source['receipts']) === 1 ? $receiptReferences.' · '.$source['receipt']->receipt_date : $receiptReferences,

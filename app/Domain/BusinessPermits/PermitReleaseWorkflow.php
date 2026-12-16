@@ -102,6 +102,7 @@ class PermitReleaseWorkflow
 
             return [
                 'application' => $application,
+                'businessLines' => ($pin['business_labels'] ?? []) ?: [$application->fee_name],
                 'authorization' => $authorization,
                 'receipt' => $evidence['receipts'][0],
                 'receipts' => $evidence['receipts'],

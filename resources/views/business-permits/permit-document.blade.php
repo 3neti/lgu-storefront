@@ -30,7 +30,7 @@
     <div class="notice"><strong>{{ $authorization->released_at ? 'RECORD COPY' : 'PREVIEW - NOT ISSUED' }}</strong> · This document summarizes recorded information. It is not the signed municipal permit and does not establish permit validity.</div>
     <div class="panel"><div class="panel-label">Business name</div><div class="business">{{ $application->business_name }}</div></div>
     <h2>Business details</h2>
-    <table><tr><td><div class="label">Owner or representative</div><div class="value">{{ $application->owner_name }}</div></td><td><div class="label">Business classification</div><div class="value">{{ $application->fee_name }}</div></td></tr>
+    <table><tr><td><div class="label">Owner or representative</div><div class="value">{{ $application->owner_name }}</div></td><td><div class="label">Lines of business</div><div class="value">@foreach ($businessLines as $line)<div>{{ $line }}</div>@endforeach</div></td></tr>
     <tr><td><div class="label">Business address</div><div class="value">{{ $application->business_address }}</div></td><td><div class="label">Nature of business</div><div class="value">{{ $application->nature_of_business }}</div></td></tr></table>
     <h2>Municipal records</h2>
     <table><tr><td><div class="label">Permit number</div><div class="value">{{ $authorization->permit_number ?? 'Not yet recorded' }}</div></td><td><div class="label">Official receipt</div><div class="value">@if (count($receipts) === 1){{ $receipt->receipt_number }} · {{ $receipt->receipt_date }}@else See receipt references below @endif</div></td></tr>
