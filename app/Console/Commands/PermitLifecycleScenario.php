@@ -356,6 +356,7 @@ class PermitLifecycleScenario extends Command
                 $templates = app(PermitPdfTemplates::class);
                 $templateId = $templates->store('Scenario Ipil permit artwork', $ipil->artwork(), $approverId, $ipil->fieldMap());
                 DB::table('permit_pdf_templates')->where('id', $templateId)->update(['published_at' => now(), 'published_by' => $approverId]);
+                DB::table('permit_pdf_template_selection')->where('id', 1)->delete();
                 $templates->select($templateId, $approverId);
             }
             $issuanceId = $issuances->issue($applicationId, ['permit_number' => $permitNumber, 'issued_on' => $today, 'valid_from' => $today, 'valid_until' => now()->addYear()->toDateString(), 'municipality' => 'Scenario Municipality', 'signatory_name' => 'Scenario Mayor', 'signatory_title' => 'Municipal Mayor', 'heading' => 'Business Permit', 'statement' => 'Scenario permit statement.', 'issue_confirmed' => true], $approverId, 'Scenario Approver');

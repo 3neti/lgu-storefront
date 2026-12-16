@@ -91,8 +91,8 @@ class PermitPdfTemplates
         }
         $this->preview($record);
 
-        DB::table('permit_pdf_template_selection')->where('id', 1)->update([
-            'template_id' => $id, 'selected_by' => $actor, 'selected_at' => now(),
-        ]);
+        DB::table('permit_pdf_template_selection')->upsert([[
+            'id' => 1, 'template_id' => $id, 'selected_by' => $actor, 'selected_at' => now(),
+        ]], ['id'], ['template_id', 'selected_by', 'selected_at']);
     }
 }
