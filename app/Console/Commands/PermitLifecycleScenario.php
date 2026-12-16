@@ -9,10 +9,12 @@ use App\Domain\BusinessPermits\AssessmentWorkflow;
 use App\Domain\BusinessPermits\BusinessPermitApplication;
 use App\Domain\BusinessPermits\CommissioningRulePublication;
 use App\Domain\BusinessPermits\InstantCheckout;
+use App\Domain\BusinessPermits\IpilPermitMailMerge;
 use App\Domain\BusinessPermits\OfficeCoordination;
 use App\Domain\BusinessPermits\PaymentWorkflow;
 use App\Domain\BusinessPermits\PermitDocument;
 use App\Domain\BusinessPermits\PermitIssuanceWorkflow;
+use App\Domain\BusinessPermits\PermitPdfTemplates;
 use App\Domain\BusinessPermits\PermitReleaseWorkflow;
 use App\Domain\BusinessPermits\PermitRulePin;
 use App\Domain\BusinessPermits\PermitSystemActor;
@@ -21,6 +23,8 @@ use App\Domain\BusinessPermits\TreasuryWorkflow;
 use App\Domain\BusinessPermits\WorkflowDefinitionRepository;
 use App\Domain\BusinessPermits\XChangePartnerClient;
 use Illuminate\Console\Command;
+use Illuminate\Contracts\Http\Kernel as HttpKernel;
+use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
@@ -31,7 +35,7 @@ use Symfony\Component\Process\Process;
 
 class PermitLifecycleScenario extends Command
 {
-    protected $signature = 'permits:scenario {--office} {--instant} {--self-service} {--commissioned} {--receipt-groups : Allocate and verify two official receipt groups}';
+    protected $signature = 'permits:scenario {--office} {--instant} {--self-service} {--commissioned} {--receipt-groups : Allocate and verify two official receipt groups} {--merged-template : Verify the merged Ipil template and scan its verification QR}';
 
     protected $description = 'Run a synthetic permit lifecycle through release and roll back all records';
 
@@ -47,6 +51,15 @@ class PermitLifecycleScenario extends Command
         $pdfText = $grouped ? (new ExecutableFinder)->find('pdftotext') : null;
         if ($grouped && (! $pdfText || $this->option('instant') || $this->option('self-service') || $this->option('commissioned'))) {
             $this->error('Receipt-group verification requires pdftotext and a staff-reviewed or office scenario.');
+
+            return self::FAILURE;
+        }
+
+        $mergedTemplate = (bool) $this->option('merged-template');
+        $rasterizer = $mergedTemplate ? (new ExecutableFinder)->find('pdftoppm') : null;
+        $scanner = $mergedTemplate ? (new ExecutableFinder)->find('zbarimg') : null;
+        if ($mergedTemplate && (! $grouped || ! $rasterizer || ! $scanner)) {
+            $this->error('The merged template check requires --receipt-groups, pdftoppm, and zbarimg.');
 
             return self::FAILURE;
         }
@@ -278,8 +291,12 @@ class PermitLifecycleScenario extends Command
                 throw new RuntimeException('Treasury collection was duplicated.');
             }
             $today = now()->toDateString();
-            $receiptId = $treasury->recordReceipt($paymentId, '0000123', $today, $verifierId, 'Scenario Verifier');
-            if ($treasury->recordReceipt($paymentId, '0000123', $today, $verifierId, 'Scenario Verifier') !== $receiptId) {
+            $suffix = strtoupper(substr($token, 0, 8));
+            $firstNumber = $mergedTemplate ? 'TEST-GEN-'.$suffix : '0000123';
+            $secondNumber = $mergedTemplate ? 'TEST-OFFICE-'.$suffix : '0000124';
+            $permitNumber = $mergedTemplate ? 'TEST-'.$suffix : 'SCENARIO-001';
+            $receiptId = $treasury->recordReceipt($paymentId, $firstNumber, $today, $verifierId, 'Scenario Verifier');
+            if ($treasury->recordReceipt($paymentId, $firstNumber, $today, $verifierId, 'Scenario Verifier') !== $receiptId) {
                 throw new RuntimeException('Receipt was duplicated.');
             }
             if ($grouped) {
@@ -293,15 +310,15 @@ class PermitLifecycleScenario extends Command
                     }
                 }
                 try {
-                    $treasury->recordReceipt($paymentId, '0000123', $today, $verifierId, 'Scenario Verifier', group: $group);
+                    $treasury->recordReceipt($paymentId, $firstNumber, $today, $verifierId, 'Scenario Verifier', group: $group);
                     throw new RuntimeException('One OR number was reused across two groups.');
                 } catch (ValidationException $exception) {
                     if (! isset($exception->errors()['receipt_number'])) {
                         throw $exception;
                     }
                 }
-                $secondId = $treasury->recordReceipt($paymentId, '0000124', $today, $verifierId, 'Scenario Verifier', group: $group);
-                if ($treasury->recordReceipt($paymentId, '0000124', $today, $verifierId, 'Scenario Verifier', group: $group) !== $secondId
+                $secondId = $treasury->recordReceipt($paymentId, $secondNumber, $today, $verifierId, 'Scenario Verifier', group: $group);
+                if ($treasury->recordReceipt($paymentId, $secondNumber, $today, $verifierId, 'Scenario Verifier', group: $group) !== $secondId
                     || (int) DB::table('business_permit_receipts')->where('id', $secondId)->value('amount_minor') !== 10010
                     || (int) DB::table('business_permit_receipts')->where('id', $receiptId)->value('amount_minor') !== 20020) {
                     throw new RuntimeException('Receipt groups did not reconcile or retry safely.');
@@ -310,7 +327,7 @@ class PermitLifecycleScenario extends Command
             }
             $collection = DB::table('business_permit_collections')->find($collectionId);
             $receipt = DB::table('business_permit_receipts')->find($receiptId);
-            if ((int) $collection->amount_minor !== 30030 || $collection->assessment_hash !== $approved->approved_hash || $receipt->receipt_number !== '0000123' || (int) $receipt->collection_id !== $collectionId || $receipt->recorded_by !== $verifierId) {
+            if ((int) $collection->amount_minor !== 30030 || $collection->assessment_hash !== $approved->approved_hash || $receipt->receipt_number !== $firstNumber || (int) $receipt->collection_id !== $collectionId || $receipt->recorded_by !== $verifierId) {
                 throw new RuntimeException('Treasury collection or receipt does not match the scenario.');
             }
             $this->info('PASS: Treasury collection and manually numbered official receipt, with idempotent recording.');
@@ -333,16 +350,26 @@ class PermitLifecycleScenario extends Command
             if (! str_starts_with($documents->render($applicationId), '%PDF-')) {
                 throw new RuntimeException('Permit preview did not render as a PDF.');
             }
-            $issuanceId = $issuances->issue($applicationId, ['permit_number' => 'SCENARIO-001', 'issued_on' => $today, 'valid_from' => $today, 'valid_until' => now()->addYear()->toDateString(), 'municipality' => 'Scenario Municipality', 'signatory_name' => 'Scenario Mayor', 'signatory_title' => 'Municipal Mayor', 'heading' => 'Business Permit', 'statement' => 'Scenario permit statement.', 'issue_confirmed' => true], $approverId, 'Scenario Approver');
+            $templateId = null;
+            if ($mergedTemplate) {
+                $ipil = app(IpilPermitMailMerge::class);
+                $templates = app(PermitPdfTemplates::class);
+                $templateId = $templates->store('Scenario Ipil permit artwork', $ipil->artwork(), $approverId, $ipil->fieldMap());
+                DB::table('permit_pdf_templates')->where('id', $templateId)->update(['published_at' => now(), 'published_by' => $approverId]);
+                $templates->select($templateId, $approverId);
+            }
+            $issuanceId = $issuances->issue($applicationId, ['permit_number' => $permitNumber, 'issued_on' => $today, 'valid_from' => $today, 'valid_until' => now()->addYear()->toDateString(), 'municipality' => 'Scenario Municipality', 'signatory_name' => 'Scenario Mayor', 'signatory_title' => 'Municipal Mayor', 'heading' => 'Business Permit', 'statement' => 'Scenario permit statement.', 'issue_confirmed' => true], $approverId, 'Scenario Approver');
             $issuance = DB::table('business_permit_issuances')->find($issuanceId);
             $issuedPdf = $documents->render($applicationId);
-            if (! str_starts_with($issuedPdf, '%PDF-') || $issuance->pdf_hash !== hash('sha256', $issuedPdf) || $issuance->signatory_name !== 'Scenario Mayor' || $issuance->issued_on !== $today || $issuance->valid_from !== $today || json_decode($issuance->template_snapshot, true)['version'] !== 'municipal-permit-v2') {
+            $template = json_decode($issuance->template_snapshot, true, flags: JSON_THROW_ON_ERROR);
+            $expectedTemplate = $mergedTemplate ? 'merged-permit-v1' : 'municipal-permit-v2';
+            if (! str_starts_with($issuedPdf, '%PDF-') || $issuance->pdf_hash !== hash('sha256', $issuedPdf) || $issuance->signatory_name !== 'Scenario Mayor' || $issuance->issued_on !== $today || $issuance->valid_from !== $today || $template['version'] !== $expectedTemplate || ($mergedTemplate && (int) $template['admin_version_id'] !== $templateId)) {
                 throw new RuntimeException('Permit issuance did not preserve document details.');
             }
             if ($grouped) {
                 foreach ([$issuedPdf, app(\App\Domain\BusinessPermits\ReceiptDocument::class)->render($applicationId)] as $pdf) {
                     $text = (new Process([$pdfText, '-', '-'], input: $pdf))->mustRun()->getOutput();
-                    if (! str_contains($text, '0000123') || ! str_contains($text, '0000124')) {
+                    if (! str_contains($text, $firstNumber) || ! str_contains($text, $secondNumber)) {
                         throw new RuntimeException('A grouped official receipt number is missing from the PDF.');
                     }
                 }
@@ -351,10 +378,10 @@ class PermitLifecycleScenario extends Command
             if ($verification->find($issuance->verification_reference) !== null) {
                 throw new RuntimeException('An unreleased permit was publicly verifiable.');
             }
-            $permits->release($applicationId, 'SCENARIO-001', 'Scenario Applicant', $verifierId, 'Scenario Verifier');
-            $permits->release($applicationId, 'SCENARIO-001', 'Scenario Applicant', $verifierId, 'Scenario Verifier');
+            $permits->release($applicationId, $permitNumber, 'Scenario Applicant', $verifierId, 'Scenario Verifier');
+            $permits->release($applicationId, $permitNumber, 'Scenario Applicant', $verifierId, 'Scenario Verifier');
             $permit = DB::table('business_permit_authorizations')->find($authorizationId);
-            if ((int) $permit->receipt_id !== $receiptId || $permit->permit_number !== 'SCENARIO-001' || $permit->released_to !== 'Scenario Applicant' || (int) $permit->authorized_by !== $approverId || (int) $permit->released_by !== $verifierId || ! $permit->released_at) {
+            if ((int) $permit->receipt_id !== $receiptId || $permit->permit_number !== $permitNumber || $permit->released_to !== 'Scenario Applicant' || (int) $permit->authorized_by !== $approverId || (int) $permit->released_by !== $verifierId || ! $permit->released_at) {
                 throw new RuntimeException('Permit authorization or release did not match the scenario.');
             }
             $this->info('PASS: Receipt-backed authorization and idempotent permit release.');
@@ -363,10 +390,25 @@ class PermitLifecycleScenario extends Command
             }
             $this->info('PASS: Issued permit PDF, frozen template and release of the same document.');
             $public = $verification->find($issuance->verification_reference);
-            if (! $public || $public['permit_number'] !== 'SCENARIO-001' || $public['business_name'] !== 'Scenario Business' || $public['date_status'] !== 'within_dates' || $verification->find(str_repeat('0', 32)) !== null) {
+            if (! $public || $public['permit_number'] !== $permitNumber || $public['business_name'] !== 'Scenario Business' || $public['date_status'] !== 'within_dates' || $verification->find(str_repeat('0', 32)) !== null) {
                 throw new RuntimeException('Public permit verification failed.');
             }
             $this->info('PASS: Released permit public verification with limited facts.');
+            if ($mergedTemplate) {
+                $png = (new Process([$rasterizer, '-f', '1', '-l', '1', '-r', '200', '-png', '-singlefile', '-'], input: $issuedPdf))->mustRun()->getOutput();
+                $url = trim((new Process([$scanner, '--quiet', '--raw', '-'], input: $png))->mustRun()->getOutput());
+                $expectedUrl = rtrim((string) config('app.url'), '/').route('permits.verify', ['reference' => $issuance->verification_reference], false);
+                if ($url !== $expectedUrl) {
+                    throw new RuntimeException('The scanned QR does not match the released permit verification URL.');
+                }
+                $response = app(HttpKernel::class)->handle(Request::create($url));
+                if ($response->getStatusCode() !== 200 || ! str_contains($response->getContent(), $permitNumber)
+                    || ! str_contains($response->getContent(), 'Within recorded dates')) {
+                    throw new RuntimeException('The scanned verification URL did not show the released permit.');
+                }
+                $this->info('PASS: The selected Ipil template printed '.$firstNumber.' and '.$secondNumber.'.');
+                $this->info('PASS: Scanned QR opened '.$url.' and displayed '.$permitNumber.' without sign-in.');
+            }
 
             $run = DB::table('permit_workflow_runs')->where('application_id', $applicationId)->first();
             $tasks = DB::table('permit_workflow_tasks')->where('application_id', $applicationId)->orderBy('sequence')->get();
