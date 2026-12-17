@@ -15,6 +15,19 @@ class LocalPermitSimulation extends XChangePartnerClient
             && parse_url((string) config('app.url'), PHP_URL_HOST) === 'lgu.test';
     }
 
+    public static function renewalCheckoutEnabled(object $assessment): bool
+    {
+        if (! self::enabledForLocalStorefront() || (int) $assessment->id !== (int) config('permit-workflow.simulation.renewal_assessment_id')
+            || $assessment->currency !== 'PHP' || $assessment->submitted_total !== '14535.00'
+            || app(PilotActivation::class)->current() !== null) {
+            return false;
+        }
+
+        $pin = app(PermitRulePin::class)->find($assessment->application_id);
+
+        return isset($pin['renewal']) && $pin['pilot_activation_id'] === null && $pin['sku'] === 'MAYOR-FRESH-FISH-RETAILER';
+    }
+
     public static function checkoutPolicy(int $revisionId, string $sku): ?array
     {
         $amounts = ['MAYOR-MANUFACTURER-1' => '5.00', 'MAYOR-MANUFACTURER-2' => '7.50'];
@@ -96,6 +109,12 @@ class LocalPermitSimulation extends XChangePartnerClient
 
     private function reference(object $payment): string
     {
+        $assessment = DB::table('business_permit_assessments')->find($payment->assessment_id);
+        if ($assessment && self::renewalCheckoutEnabled($assessment)
+            && $payment->currency === 'PHP' && (int) $payment->amount_minor === 1_453_500) {
+            return 'SIM-RENEWAL-'.$payment->id;
+        }
+
         $application = DB::table('business_permit_assessments as assessment')
             ->join('business_permit_applications as application', 'application.id', '=', 'assessment.application_id')
             ->leftJoin('permit_application_rule_pins as pin', 'pin.application_id', '=', 'assessment.application_id')

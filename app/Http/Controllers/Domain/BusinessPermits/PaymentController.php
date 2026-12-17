@@ -51,9 +51,9 @@ class PaymentController extends Controller
 
         $instantFulfilled = DB::table('permit_instant_checkouts')->where('payment_id', $payment)->whereNotNull('fulfilled_at')->exists();
 
-        $order = isset($assessmentDetails['fixed_business_fees']) ? app(PermitOrderWorkflow::class)->existing($assessment->id, $assessment->approved_hash) : null;
+        $order = app(PermitOrderWorkflow::class)->existing($assessment->id, $assessment->approved_hash);
 
-        return view('business-permits.payment', ['payment' => $record, 'qr' => $qr, 'enabled' => $client->enabled(), 'simulated' => $client instanceof LocalPermitSimulation, 'collection' => $collection, 'recordedReceipts' => $recordedReceipts, 'receiptAvailable' => $receipts->available($assessment->application_id), 'instantFulfilled' => $instantFulfilled, 'assessmentDetails' => $assessmentDetails, 'order' => $order]);
+        return view('business-permits.payment', ['payment' => $record, 'qr' => $qr, 'enabled' => $client->enabled(), 'simulated' => $client instanceof LocalPermitSimulation || isset($assessmentDetails['renewal']), 'collection' => $collection, 'recordedReceipts' => $recordedReceipts, 'receiptAvailable' => $receipts->available($assessment->application_id), 'instantFulfilled' => $instantFulfilled, 'assessmentDetails' => $assessmentDetails, 'order' => $order]);
     }
 
     public function initiate(int $payment, PaymentWorkflow $workflow): RedirectResponse

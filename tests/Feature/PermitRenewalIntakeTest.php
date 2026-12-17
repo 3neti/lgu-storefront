@@ -4,17 +4,23 @@ use App\Domain\BusinessPermits\ApplicationStatus;
 use App\Domain\BusinessPermits\ApplicationWorkflow;
 use App\Domain\BusinessPermits\AssessmentWorkflow;
 use App\Domain\BusinessPermits\BusinessPermitApplication;
+use App\Domain\BusinessPermits\LocalPermitSimulation;
 use App\Domain\BusinessPermits\PaymentWorkflow;
 use App\Domain\BusinessPermits\PermitDeclaration;
 use App\Domain\BusinessPermits\PermitIssuanceWorkflow;
+use App\Domain\BusinessPermits\PermitOrderWorkflow;
 use App\Domain\BusinessPermits\PermitReleaseWorkflow;
+use App\Domain\BusinessPermits\PermitRulePin;
 use App\Domain\BusinessPermits\PilotActivation;
+use App\Domain\BusinessPermits\ReceiptDocument;
 use App\Domain\BusinessPermits\TreasuryWorkflow;
 use App\Domain\BusinessPermits\WorkflowDefinitionRepository;
+use App\Domain\BusinessPermits\XChangePartnerClient;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 use Tests\TestCase;
 use Webkul\Customer\Models\Customer;
+use Webkul\Product\Models\Product;
 use Webkul\User\Models\Admin;
 
 uses(TestCase::class);
@@ -142,4 +148,59 @@ test('an issued Fresh Fish Retailer permit carries forward into a signed renewal
         ->and(DB::table('business_permit_assessments')->find($sourceAssessmentId)->approved_hash)->toBe($sourceHash)
         ->and(DB::table('business_permit_issuances')->find($issued->id)->pdf_hash)->toBe($issued->pdf_hash)
         ->and(app(PilotActivation::class)->current())->toBeNull();
+
+    $checkout = app(PermitOrderWorkflow::class);
+    $pin = app(PermitRulePin::class)->find($draft->id);
+    foreach ($checkout->assessmentFees($pin) as $line) {
+        Product::factory()->virtual()->create(['sku' => $line['product_sku']]);
+    }
+
+    config([
+        'app.url' => 'http://lgu.test',
+        'permit-workflow.simulation.enabled' => true,
+        'permit-workflow.simulation.renewal_assessment_id' => $assessmentId,
+    ]);
+    $this->app->instance(XChangePartnerClient::class, new LocalPermitSimulation);
+    $payments = app(PaymentWorkflow::class);
+    expect(fn () => $payments->prepare($assessmentId, $preparer->id))->toThrow(ValidationException::class, 'Online payment is unavailable');
+
+    $this->app->instance('env', 'local');
+    try {
+        $renewalPayment = $payments->prepare($assessmentId, $preparer->id);
+        expect($payments->prepare($assessmentId, $preparer->id))->toBe($renewalPayment);
+        $order = $checkout->existing($assessmentId, $approved->approved_hash);
+        expect($order->invoices()->count())->toBe(0);
+        $payments->initiate($renewalPayment, $customer->id);
+        config(['permit-workflow.simulation.renewal_assessment_id' => null]);
+        expect(fn () => $payments->check($renewalPayment, $customer->id))->toThrow(ValidationException::class, 'Online payment is unavailable');
+        config(['permit-workflow.simulation.renewal_assessment_id' => $assessmentId]);
+        $payments->check($renewalPayment, $customer->id);
+        $payments->check($renewalPayment, $customer->id);
+        $confirmed = DB::table('business_permit_payment_requests')->find($renewalPayment);
+        expect($confirmed->attempt_reference)->toBe('SIM-RENEWAL-'.$renewalPayment)
+            ->and($confirmed->status)->toBe('provider_confirmed')
+            ->and((int) $confirmed->provider_collected_minor)->toBe(1_453_500)
+            ->and($order->items)->toHaveCount(7)
+            ->and((float) $order->grand_total)->toBe(14_535.0);
+
+        $invoice = $order->invoices()->sole();
+        expect($invoice->state)->toBe('paid')
+            ->and((float) $invoice->grand_total)->toBe(14_535.0)
+            ->and($invoice->items)->toHaveCount(7);
+        foreach ($snapshot['lines'] as $line) {
+            $item = $order->items->sole(fn ($item) => (string) $item->additional['permit_assessment_line_id'] === $line['id']);
+            $invoiceItem = $invoice->items->sole('order_item_id', $item->id);
+            expect($item->name)->toBe($line['description'])
+                ->and((float) $item->total)->toBe((float) $line['amount'])
+                ->and($invoiceItem->name)->toBe($line['description'])
+                ->and((float) $invoiceItem->total)->toBe((float) $line['amount']);
+        }
+        $treasury->recordCollection($renewalPayment, $preparer->id, $preparer->name);
+        $receipt = $treasury->recordReceipt($renewalPayment, 'TEST-RENEWAL-OR', now()->toDateString(), $preparer->id, $preparer->name);
+        expect((int) DB::table('business_permit_receipts')->find($receipt)->amount_minor)->toBe(1_453_500)
+            ->and(app(ReceiptDocument::class)->render($draft->id))->toStartWith('%PDF-')
+            ->and(app(PilotActivation::class)->current())->toBeNull();
+    } finally {
+        $this->app->instance('env', 'testing');
+    }
 });

@@ -99,7 +99,7 @@ In a development database with migrations applied, run `php artisan permits:publ
 
 In **My applications**, open a released Fresh Fish Retailer permit and choose **Renew this permit**. The renewal opens a separate draft with the issued business details and activities. Enter the receipts year and declared gross receipts, save, then review and sign. The signed declaration and selected schedule are pinned at submission. Staff review, prepare, verify, and approve the itemized assessment. The applicant can then see the approved amount in the renewal application.
 
-The development calculation uses declared gross receipts as the assessment basis and supports a single configured activity. Signed corrections, multi-activity calculation, and renewal checkout are outside this slice. This setup does not activate the pilot.
+The development calculation uses declared gross receipts as the assessment basis and supports a single configured activity. Signed corrections, multi-activity calculation, and live renewal checkout are outside this slice. A local simulation can use `PERMIT_LOCAL_SIMULATION_RENEWAL_ASSESSMENT` to select one approved ₱14,535.00 Fresh Fish Retailer assessment on `lgu.test`. It uses the seven mapped virtual `DEV-RENEWAL-*` products and the local QR Ph simulator while the live pilot is inactive. This setup does not activate the pilot.
 
 Run the Fresh Fish Retailer renewal rehearsal with Chromium:
 

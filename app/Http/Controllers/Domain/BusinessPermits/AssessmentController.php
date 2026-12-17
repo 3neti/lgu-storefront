@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Domain\BusinessPermits;
 
 use App\Domain\BusinessPermits\ApplicationStatus;
 use App\Domain\BusinessPermits\AssessmentWorkflow;
+use App\Domain\BusinessPermits\LocalPermitSimulation;
 use App\Domain\BusinessPermits\PermitRulePin;
 use App\Http\Controllers\Controller;
 use Illuminate\Http\RedirectResponse;
@@ -45,6 +46,7 @@ class AssessmentController extends Controller
         $pin = app(PermitRulePin::class)->find($record->application_id);
         $correction = $pin['correction'] ?? null;
         $renewal = $pin['renewal'] ?? null;
+        $renewalSimulation = $renewal && LocalPermitSimulation::renewalCheckoutEnabled($record);
         $measuredFees = $pin['measured_fee_evidence'] ?? null;
         $lines = DB::table('business_permit_assessment_lines')->where('assessment_id', $assessment)->orderBy('id')->get();
         $total = DB::table('business_permit_assessment_lines')->where('assessment_id', $assessment)->whereNull('voided_at')->selectRaw('COALESCE(SUM(amount), 0) as total')->value('total');
@@ -52,7 +54,7 @@ class AssessmentController extends Controller
 
         $payment = DB::table('business_permit_payment_requests')->where('assessment_id', $assessment)->first();
 
-        return view('business-permits.assessments.show', compact('record', 'correction', 'lines', 'total', 'events', 'payment', 'measuredFees', 'renewal'));
+        return view('business-permits.assessments.show', compact('record', 'correction', 'lines', 'total', 'events', 'payment', 'measuredFees', 'renewal', 'renewalSimulation'));
     }
 
     public function addLine(Request $request, int $assessment, AssessmentWorkflow $workflow): RedirectResponse

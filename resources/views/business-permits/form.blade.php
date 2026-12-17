@@ -37,7 +37,9 @@
                         @endforeach
                     </dl>
                     <p><strong>Approved total ₱{{ number_format($renewalAssessment['total'], 2) }}</strong></p>
-                    <p>Online renewal payment is unavailable.</p>
+                    @unless ($paymentId ?? null)
+                        <p>Online renewal payment is unavailable.</p>
+                    @endunless
                 </section>
             @endif
             <div class="civic-application__grid">

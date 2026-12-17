@@ -15,6 +15,21 @@ use Webkul\Sales\Repositories\OrderRepository;
 
 final class PermitOrderWorkflow
 {
+    public function assessmentFees(?array $pin): ?array
+    {
+        if (isset($pin['renewal_lines'])) {
+            $products = [];
+            foreach ($pin['renewal_lines'] as $source => $line) {
+                $code = substr($source, strlen('Renewal fee / '));
+                $products[$source] = $line + ['product_sku' => 'DEV-RENEWAL-'.strtoupper($code)];
+            }
+
+            return $products;
+        }
+
+        return $pin['fixed_business_lines'] ?? null;
+    }
+
     public function prepare(object $assessment, array $fees): Order
     {
         // The caller holds the assessment lock across payment and order preparation.
@@ -30,7 +45,7 @@ final class PermitOrderWorkflow
         $lines = json_decode($assessment->snapshot_data, true, flags: JSON_THROW_ON_ERROR)['lines'];
         $items = [];
         foreach ($lines as $line) {
-            $sku = $fees[$line['source_reference']]['product_sku'];
+            $sku = $fees[$line['source_reference']]['product_sku'] ?? null;
             $product = Product::where('sku', $sku)->where('type', 'virtual')->first();
             if (! $product) {
                 throw ValidationException::withMessages(['payment' => 'An approved fee product is unavailable.']);
@@ -78,7 +93,7 @@ final class PermitOrderWorkflow
 
     public function checkBeforePayment(object $assessment): void
     {
-        if (! isset(app(PermitRulePin::class)->find($assessment->application_id)['fixed_business_lines'])) {
+        if ($this->assessmentFees(app(PermitRulePin::class)->find($assessment->application_id)) === null) {
             return;
         }
         $order = $this->existing($assessment->id, $assessment->approved_hash);
@@ -96,7 +111,7 @@ final class PermitOrderWorkflow
             return;
         }
         $assessment = DB::table('business_permit_assessments')->find($id);
-        if (! $assessment || ! isset(app(PermitRulePin::class)->find($assessment->application_id)['fixed_business_lines'])) {
+        if (! $assessment || $this->assessmentFees(app(PermitRulePin::class)->find($assessment->application_id)) === null) {
             return;
         }
         $order = Order::lockForUpdate()->findOrFail($order->id);
@@ -117,7 +132,7 @@ final class PermitOrderWorkflow
     public function invoiceIfLinked(object $payment): void
     {
         $assessment = DB::table('business_permit_assessments')->find($payment->assessment_id);
-        $fees = app(PermitRulePin::class)->find($assessment->application_id)['fixed_business_lines'] ?? null;
+        $fees = $this->assessmentFees(app(PermitRulePin::class)->find($assessment->application_id));
         if ($fees === null) {
             return;
         }

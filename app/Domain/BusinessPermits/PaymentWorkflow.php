@@ -28,11 +28,10 @@ class PaymentWorkflow
                 throw ValidationException::withMessages(['payment' => 'The approved amount must be positive.']);
             }
             $pin = app(PermitRulePin::class)->find($assessment->application_id);
-            if (isset($pin['renewal'])) {
-                throw ValidationException::withMessages(['payment' => 'Online payment is unavailable for renewal assessments.']);
-            }
-            if (isset($pin['fixed_business_lines'])) {
-                app(PermitOrderWorkflow::class)->prepare($assessment, $pin['fixed_business_lines']);
+            $this->requireRenewalSimulation($assessment, $pin);
+            $orders = app(PermitOrderWorkflow::class);
+            if (($fees = $orders->assessmentFees($pin)) !== null) {
+                $orders->prepare($assessment, $fees);
             }
             $existing = DB::table('business_permit_payment_requests')->where('assessment_id', $assessmentId)->first();
             if ($existing) {
@@ -60,7 +59,9 @@ class PaymentWorkflow
             if ($payment->status !== 'ready') {
                 throw ValidationException::withMessages(['payment' => 'A payment attempt already exists or requires review. Do not pay again.']);
             }
-            app(PermitOrderWorkflow::class)->checkBeforePayment(DB::table('business_permit_assessments')->find($payment->assessment_id));
+            $assessment = DB::table('business_permit_assessments')->find($payment->assessment_id);
+            $this->requireRenewalSimulation($assessment, app(PermitRulePin::class)->find($assessment->application_id));
+            app(PermitOrderWorkflow::class)->checkBeforePayment($assessment);
             if (! $this->client->enabled()) {
                 throw ValidationException::withMessages(['payment' => 'QR Ph payment is not configured.']);
             }
@@ -109,6 +110,9 @@ class PaymentWorkflow
             if ($payment->status !== 'awaiting_payment' || ! $payment->pay_code) {
                 throw ValidationException::withMessages(['payment' => 'Payment status is not available.']);
             }
+            $assessment = DB::table('business_permit_assessments')->find($payment->assessment_id);
+            $this->requireRenewalSimulation($assessment, app(PermitRulePin::class)->find($assessment->application_id));
+            app(PermitOrderWorkflow::class)->checkBeforePayment($assessment);
             try {
                 $collection = $this->client->inquiry($payment, Crypt::decryptString($payment->pay_code));
             } catch (UnexpectedValueException) {
@@ -175,6 +179,14 @@ class PaymentWorkflow
         abort_unless($assessment, 404);
         $this->assessments->assertApprovedSnapshot($assessment);
         $this->ensureMatches($payment, $assessment);
+    }
+
+    private function requireRenewalSimulation(object $assessment, ?array $pin): void
+    {
+        if (isset($pin['renewal']) && (! $this->client instanceof LocalPermitSimulation
+            || ! LocalPermitSimulation::renewalCheckoutEnabled($assessment))) {
+            throw ValidationException::withMessages(['payment' => 'Online payment is unavailable for renewal assessments.']);
+        }
     }
 
     private function ensureMatches(object $payment, object $assessment): void
