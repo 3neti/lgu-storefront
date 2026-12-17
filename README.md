@@ -101,6 +101,14 @@ PERMIT_RECORDING_PROFILE=riverglen tests/e2e-pw/record-permit-scenario.sh
 
 The first application retains its ₱425.00 fee snapshot and hash after Admin selects the ₱575.00 replacement revision. A second submission pins the new revision. The first application completes simulated checkout and downloads both PDFs. The run verifies the issued Riverglen artwork hash, the matching official receipt reference on both documents and the permit QR. The profile leaves the live pilot inactive and writes its evidence to the local recording directory.
 
+For the [operator handoff rehearsal](tests/Fixtures/blank-store-commissioning/operator-handoff/manifest.json), run:
+
+```sh
+PERMIT_RECORDING_PROFILE=operator-handoff tests/e2e-pw/record-permit-scenario.sh
+```
+
+From the commissioning guide, the profile uploads a classification workbook with an invalid status on row 2, verifies that the register stays empty, then previews and imports all 60 classifications using the corrected workbook. It checks fee, question and template publication and selection, and compares draft and published workflow settings. The profile stops after commissioning with the live pilot inactive. Screenshots and the recording stay in the local recording directory.
+
 For the regular local `lgu.test` storefront, configure the local simulator and test staff as described in the [pilot runbook](INSTANT-CHECKOUT-PILOT.md), apply all migrations, then run:
 
 ```sh

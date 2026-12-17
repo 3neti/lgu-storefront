@@ -5,10 +5,13 @@ const {execFileSync} = require('node:child_process');
 const fs = require('node:fs/promises');
 const path = require('node:path');
 const publishWorkflow = require('./workflow-publication.cjs');
-const riverglen = process.env.PERMIT_RECORDING_PROFILE === 'riverglen';
+const profile = process.env.PERMIT_RECORDING_PROFILE;
+const handoff = profile === 'operator-handoff';
+const riverglen = handoff || profile === 'riverglen';
 const manifest = {
     ...require('../Fixtures/blank-store-commissioning/manifest.json'),
     ...(riverglen ? require('../Fixtures/blank-store-commissioning/riverglen/manifest.json') : {}),
+    ...(handoff ? require('../Fixtures/blank-store-commissioning/operator-handoff/manifest.json') : {}),
 };
 const municipality = manifest.municipalityKey || 'browser-test';
 const templateName = manifest.templateName || 'Ipil reference design · Reviewer rehearsal';
@@ -104,9 +107,15 @@ async function publishFeeRevision(page, fixture, name, captureDirectory) {
     await button(page, 'Publish fixed-fee revision').click();
     const published = page.getByText(/Published fixed-fee revision #\d+\./);
     const revision = (await published.textContent()).match(/#(\d+)/)[1];
-    await page.locator('select[name="revision"]').selectOption(revision);
+    const selection = page.locator('select[name="revision"]');
+    if (handoff) {
+        assert.equal(await selection.inputValue(), '');
+        await page.screenshot({ path: path.join(output, 'Fee revision published before selection.png') });
+    }
+    await selection.selectOption(revision);
     await button(page, 'Use for new applications').click();
     await page.getByText(`Fixed-fee revision #${revision} selected for new staff-reviewed applications.`, { exact: true }).first().waitFor();
+    if (handoff) assert.equal(await selection.inputValue(), revision);
     if (captureDirectory) await page.screenshot({ path: path.join(captureDirectory, '00d Fee revision selected.png') });
 }
 
@@ -151,7 +160,8 @@ async function verifyReplacementRevision(preparer, browser, id, submitApplicant)
     for (const key of ['catalogueSource', 'catalogue', 'classifications', 'officeAndRoleTemplates', 'questions', 'feeRules', 'workflow', 'permitArtwork', 'permitFieldMap']) {
         await fs.access(input(key));
     }
-    if (riverglen) await fs.access(input('replacementFeeRules'));
+    if (riverglen && !handoff) await fs.access(input('replacementFeeRules'));
+    if (handoff) await fs.access(input('invalidWorkbook'));
     const publishedV3 = await fs.readFile(input('workflow'), 'utf8');
     assert.equal(crypto.createHash('sha256').update(publishedV3).digest('hex'), manifest.workflowSha256);
     await fs.mkdir(output, { recursive: true });
@@ -196,7 +206,18 @@ async function verifyReplacementRevision(preparer, browser, id, submitApplicant)
         await preparer.waitForLoadState();
         await preparer.screenshot({path: output + '/00bb Starter offices and roles.png'});
 
-        await preparer.goto(base + '/admin/permit-workflow/lines-of-business');
+        if (handoff) {
+            await preparer.goto(base + '/admin/permit-workflow/guide');
+            await link(preparer, 'Lines of Business').click();
+            await preparer.locator('[name="workbook"]').setInputFiles(input('invalidWorkbook'));
+            await button(preparer, 'Preview workbook').click();
+            await preparer.getByRole('alert').getByText(/Row 2 .*status/).waitFor();
+            await preparer.getByText('No classifications have been added.', { exact: true }).waitFor();
+            assert.equal(await button(preparer, 'Apply reviewed import').count(), 0);
+            await preparer.screenshot({ path: output + '/Invalid workbook rejected.png' });
+        } else {
+            await preparer.goto(base + '/admin/permit-workflow/lines-of-business');
+        }
         await preparer.locator('[name="workbook"]').setInputFiles(input('classifications'));
         await button(preparer, 'Preview workbook').click();
         await preparer.getByRole('heading', {name:'Review proposed changes'}).waitFor();
@@ -222,6 +243,12 @@ async function verifyReplacementRevision(preparer, browser, id, submitApplicant)
             await preparer.locator('#ipil-layout-name').fill(templateName);
             await button(preparer, 'Save layout as draft').click();
         }
+        const templateRow = preparer.getByRole('row').filter({ hasText: templateName });
+        if (handoff) {
+            await templateRow.getByRole('cell', { name: 'Draft', exact: true }).waitFor();
+            await preparer.getByText('Issuance uses the built-in permit layout.', { exact: true }).waitFor();
+            await preparer.screenshot({ path: path.join(output, 'Permit template draft.png') });
+        }
         const specimen = link(preparer, /Open specimen PDF/).first();
         const preview = await preparer.context().request.get(new URL(await specimen.getAttribute('href'), base).href);
         assert.equal(preview.status(), 200);
@@ -229,7 +256,13 @@ async function verifyReplacementRevision(preparer, browser, id, submitApplicant)
         await preparer.locator('#app[data-v-app]').waitFor({state:'attached'});
         await preparer.locator('[name="reviewed"]').check();
         await button(preparer, /^Publish$/).click();
+        if (handoff) {
+            await templateRow.getByRole('cell', { name: 'Published', exact: true }).waitFor();
+            await preparer.getByText('Issuance uses the built-in permit layout.', { exact: true }).waitFor();
+            await preparer.screenshot({ path: path.join(output, 'Permit template published before selection.png') });
+        }
         await button(preparer, /Use for issuance/).click();
+        if (handoff) await templateRow.getByRole('cell', { name: 'Selected', exact: true }).waitFor();
         await preparer.getByText('Template selected for new permit issuance.').waitFor();
         await preparer.getByText(/Version #\d+ is selected for issuance/).waitFor();
         await preparer.screenshot({path: output + '/01a Permit template commissioned.png'});
@@ -239,18 +272,27 @@ async function verifyReplacementRevision(preparer, browser, id, submitApplicant)
         await fill(preparer, 'name', 'Staff recording questions');
         await button(preparer, 'Import as draft').click();
         await preparer.locator('#app[data-v-app]').waitFor({state:'attached'});
+        const questionRow = preparer.getByRole('listitem').filter({ hasText: 'Staff recording questions' });
+        if (handoff) await questionRow.getByText('Draft', { exact: true }).waitFor();
         await preparer.locator('[name="reviewed"]').check();
         await preparer.screenshot({ path: output + '/01b Review imported application questions.png' });
         await button(preparer, 'Publish question revision').click();
+        if (handoff) {
+            await questionRow.getByText('Published', { exact: true }).waitFor();
+            await preparer.getByText('Choose a published revision to display questions on the storefront.', { exact: true }).waitFor();
+            await preparer.screenshot({ path: path.join(output, 'Questions published before selection.png') });
+        }
         try { await button(preparer, 'Use on storefront').click({timeout:7000}); } catch (e) { throw new Error((await preparer.locator('main').first().innerText().catch(() => preparer.locator('body').innerText())).slice(0,3000), { cause:e }); }
 
         await preparer.getByText('Selected for the storefront.', {exact:true}).waitFor();
+        if (handoff) await questionRow.getByText('Selected', { exact: true }).waitFor();
         await preparer.goto(base + '/admin/permit-workflow');
         await preparer.locator('select[name="default[mode]"]').selectOption('multiple_officers');
         await preparer.locator('select[name="default[definition_id]"]').selectOption(String(publication.definition));
         await button(preparer, 'Review workflow settings').click();
         await link(preparer, 'Open commissioning guide').click();
         await preparer.getByRole('columnheader', { name: 'After publishing' }).waitFor();
+        if (handoff) await preparer.getByRole('cell', { name: 'No selection', exact: true }).waitFor();
         await preparer.getByRole('cell', { name: /Multiple officers · staff_permit v3/ }).waitFor();
         await preparer.getByText(/Question revision #\d+ is selected/).waitFor();
         await preparer.getByText(/Fixed-fee revision #\d+ is selected/).waitFor();
@@ -261,6 +303,19 @@ async function verifyReplacementRevision(preparer, browser, id, submitApplicant)
         await button(preparer, 'Publish for new applications').click();
         await status(preparer, /settings published for new applications/);
         await preparer.screenshot({ path: output + '/01 Published workflow.png' });
+        if (handoff) {
+            await link(preparer, 'Open commissioning guide').click();
+            await preparer.getByText('Showing the published staffing settings.', { exact: true }).waitFor();
+            assert.equal(await preparer.getByRole('columnheader', { name: 'After publishing' }).count(), 0);
+            await preparer.getByText('Live pilot inactive', { exact: true }).waitFor();
+            await preparer.screenshot({ path: path.join(output, 'Commissioning guide published.png') });
+            const video = preparer.video();
+            await preparer.context().close();
+            await fs.rename(await video.path(), path.join(output, 'Operator handoff.webm'));
+            console.log(`PASS: Invalid workbook blocked without writes; corrected workbook imported ${manifest.classificationCount} rows; draft, published and selected states verified.`);
+            console.log('Operator handoff evidence: ' + output);
+            return;
+        }
         await staffSignOut(preparer);
 
         async function submitApplicant(email, businessName, record) {
