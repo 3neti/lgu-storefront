@@ -7,6 +7,7 @@
             <div>
                 <h1>Permit Workflow</h1>
                 <p>Configure staffing, publish municipal rules, and check readiness for new permit applications.</p>
+                <a class="permit-admin__master" href="{{ route('admin.permit-commissioning.guide') }}">Open commissioning guide</a>
             </div>
         </div>
         @if (session('status'))
@@ -114,7 +115,7 @@
                 </section>
 
                 @if ($draft)
-                    <section class="permit-admin__card">
+                    <section id="review-workflow-settings" class="permit-admin__card permit-admin__stack">
                         <h2 class="font-semibold">Review draft</h2>
                         <p>Default: {{ $modes[$draft['default']['mode']] }} · Definition #{{ $draft['default']['definition_id'] }}</p>
                         <ul>
@@ -122,6 +123,7 @@
                                 <li>{{ $sku }} · {{ $modes[$selection['mode']] }} · Definition #{{ $selection['definition_id'] }}</li>
                             @endforeach
                         </ul>
+                        @include('business-permits.commissioning-selected-inputs')
                         @if ($readiness)
                             <p class="mt-3 font-medium">Resolve these items before publishing</p>
                             <ul class="list-disc pl-5">
@@ -139,7 +141,7 @@
                     </section>
                 @endif
 
-                <form class="permit-admin__card permit-admin__stack" method="POST" action="{{ route('admin.permit-commissioning.review') }}">
+                <form id="staffing-settings" class="permit-admin__card permit-admin__stack" method="POST" action="{{ route('admin.permit-commissioning.review') }}">
                     @csrf
                     <div>
                         <h2>Staffing settings</h2>

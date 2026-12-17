@@ -98,14 +98,12 @@ async function download(page, name, filename, role = 'link') {
     const browser = await chromium.launch({ slowMo: 130 });
     try {
         const preparer = await staff(browser, 'preparer', true);
+        await preparer.goto(base + '/admin/permit-workflow/guide');
+        await preparer.getByText('Live pilot inactive', { exact: true }).waitFor();
+        await preparer.getByText('Import the service catalogue into Bagisto.', { exact: true }).waitFor();
+        await preparer.getByText('No question revision selected.', { exact: true }).waitFor();
+        await preparer.screenshot({ path: output + '/Commissioning guide before setup.png' });
         const publication = await publishWorkflow(preparer, base, 'Staff review · Ipil rehearsal', 'staff_permit', 2, output, () => publishedV3.replaceAll('\r\n', '\n'));
-        await preparer.locator('select[name="default[mode]"]').selectOption('multiple_officers');
-        await preparer.locator('select[name="default[definition_id]"]').selectOption(String(publication.definition));
-        await button(preparer, 'Review workflow settings').click();
-        await button(preparer, 'Publish for new applications').click();
-        await status(preparer, /settings published for new applications/);
-
-        await preparer.screenshot({ path: output + '/01 Published workflow.png' });
         preparer.on('response', async response => {
             if (response.status() < 400 || !response.url().includes('data-transfer')) return;
             const error = await response.json().catch(() => ({}));
@@ -195,6 +193,22 @@ async function download(page, name, filename, role = 'link') {
         try { await button(preparer, 'Use on storefront').click({timeout:7000}); } catch (e) { throw new Error((await preparer.locator('main').first().innerText().catch(() => preparer.locator('body').innerText())).slice(0,3000), { cause:e }); }
 
         await preparer.getByText('Selected for the storefront.', {exact:true}).waitFor();
+        await preparer.goto(base + '/admin/permit-workflow');
+        await preparer.locator('select[name="default[mode]"]').selectOption('multiple_officers');
+        await preparer.locator('select[name="default[definition_id]"]').selectOption(String(publication.definition));
+        await button(preparer, 'Review workflow settings').click();
+        await link(preparer, 'Open commissioning guide').click();
+        await preparer.getByRole('columnheader', { name: 'After publishing' }).waitFor();
+        await preparer.getByRole('cell', { name: /Multiple officers · staff_permit v3/ }).waitFor();
+        await preparer.getByText(/Question revision #\d+ is selected/).waitFor();
+        await preparer.getByText(/Fixed-fee revision #\d+ is selected/).waitFor();
+        await preparer.getByText(/Ipil reference design · Reviewer rehearsal · Version #\d+/).waitFor();
+        await preparer.getByText('Live pilot inactive', { exact: true }).waitFor();
+        await preparer.screenshot({ path: output + '/Commissioning guide before publishing.png' });
+        await link(preparer, 'Open workflow review').click();
+        await button(preparer, 'Publish for new applications').click();
+        await status(preparer, /settings published for new applications/);
+        await preparer.screenshot({ path: output + '/01 Published workflow.png' });
         await staffSignOut(preparer);
 
         const owner = await openPage(browser, true);

@@ -31,6 +31,12 @@ test('commissioning requires review, blocks unsupported staffing and publishes e
     ])->assertRedirect();
     $commissioning = app(PermitCommissioning::class);
     $staleToken = $commissioning->settings()->review_token;
+    $this->get(route('admin.permit-commissioning.guide'))
+        ->assertOk()
+        ->assertSeeInOrder(['Service catalogue', 'Lines of business', 'Offices and roles', 'Application questions', 'Fee rules', 'Permit template', 'Workflow settings'])
+        ->assertSee('After publishing')
+        ->assertSee('Single-officer execution is unavailable')
+        ->assertDontSee('Activate pilot');
     $this->post(route('admin.permit-commissioning.publish'), ['review_token' => $staleToken])->assertSessionHasErrors('publish');
 
     $this->post(route('admin.permit-commissioning.review'), [
@@ -38,6 +44,11 @@ test('commissioning requires review, blocks unsupported staffing and publishes e
         'overrides' => [$sku => ['mode' => 'multiple_officers', 'definition_id' => $override]],
     ])->assertRedirect();
     $token = $commissioning->settings()->review_token;
+    $this->get(route('admin.permit-commissioning.guide'))
+        ->assertOk()
+        ->assertSee('Multiple officers · staff_permit v1 (#'.$default.')')
+        ->assertSee('Multiple officers · staff_permit v2 (#'.$override.')');
+    expect($commissioning->settings()->published)->toBeNull();
     $this->post(route('admin.permit-commissioning.publish'), ['review_token' => $staleToken])->assertSessionHasErrors('publish');
     $this->post(route('admin.permit-commissioning.publish'), ['review_token' => $token])->assertRedirect();
     expect($commissioning->selection($sku)['definition_id'])->toBe($override)

@@ -150,6 +150,18 @@
 .permit-admin__notice--warning { background: var(--permit-warning-bg); color: var(--permit-warning); }
 .permit-admin__notice--error { background: var(--permit-error-bg); color: var(--permit-error); }
 
+.permit-admin__commissioning-steps > li {
+    padding: 14px 0;
+    border-top: 1px solid var(--permit-border);
+    gap: 6px;
+}
+
+@media (min-width: 1060px) {
+    .permit-admin__commissioning-layout {
+        grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    }
+}
+
 .permit-admin__pill {
     display: inline-block;
     width: fit-content;
@@ -255,6 +267,14 @@
 .permit-admin__table tbody tr:first-child td { border-top: 0; }
 .permit-admin__table td:last-child { white-space: nowrap; }
 .permit-admin__table td a { color: var(--permit-accent); font-weight: 650; }
+
+.permit-admin__commissioning-layout .permit-admin__table th,
+.permit-admin__commissioning-layout .permit-admin__table td {
+    padding: 10px;
+    white-space: normal;
+    overflow-wrap: anywhere;
+    vertical-align: top;
+}
 
 .permit-admin__empty { padding: 28px 18px; text-align: center; color: var(--permit-muted); }
 

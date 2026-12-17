@@ -1,0 +1,103 @@
+<x-admin::layouts>
+    <x-slot:title>Commissioning guide</x-slot:title>
+
+    <div class="permit-admin">
+        @include('business-permits.admin-nav')
+
+        <div class="permit-admin__heading">
+            <div>
+                <h1>Commissioning guide</h1>
+                <p>Set up the New Business Permit service and review what applicants will use before publishing workflow settings.</p>
+            </div>
+            <span class="permit-admin__pill {{ $activePilot ? 'permit-admin__pill--warning' : '' }}">Live pilot {{ $activePilot ? 'active' : 'inactive' }}</span>
+        </div>
+
+        @php
+            $steps = [
+                ['Service catalogue', $productCount > 0, $productCount." products in Bagisto. Check the New Business Permit entry after import.", 'Import the service catalogue into Bagisto.', 'Catalogue imports', 'admin.settings.data_transfer.imports.index', 'settings.data_transfer.imports'],
+                ['Lines of business', count($activeClassifications) > 0, count($activeClassifications)." active classifications.", 'Preview and apply a classification workbook.', 'Lines of Business', 'admin.permit-classifications.index', null],
+                ['Offices and roles', $officeCount > 0 && $roleCount > 0, "{$officeCount} active offices and {$roleCount} imported role templates. Assign staff for any reviewed workflow.", "{$officeCount} active offices and {$roleCount} imported role templates. Preview the starter import or review your existing setup.", 'Starter offices and roles', 'admin.permit-starters.show', 'settings.roles.create'],
+                ['Application questions', $questionRevision && ! $questionError, 'Question revision #'.($questionRevision->id ?? '').' is selected.', $questionError ?? 'Import the workbook, review and publish it, then select the revision.', 'Application questions', 'admin.permit-commissioning.questions.show', null],
+                ['Fee rules', $feeRevision && ! $feeError, "Fixed-fee revision #{$feeRevision} is selected. Review coverage for the classifications you plan to offer.", $feeError ?? 'Preview and select a fixed-fee revision where you want staff-reviewed applications to use configured prices.', 'Fee rules editor', 'admin.permit-commissioning.fees.edit', null],
+                ['Permit template', $permitTemplate !== null, 'Version #'.($permitTemplate->id ?? '').' is selected for staff issuance.', 'The built-in layout is available. Preview, publish and select a template to use municipal artwork.', 'Permit templates', 'admin.permit-commissioning.templates.index', null],
+                ['Workflow settings', $published && ! $draft && ! $readiness, 'Staffing settings are published.', $draft ? 'A draft is ready to inspect below.' : ($published ? 'Review the staffing readiness issues below.' : 'Publish a workflow definition, then save your staffing choices for review.'), 'Workflow definitions', 'admin.permit-commissioning.definitions.index', null],
+            ];
+        @endphp
+
+        <div class="permit-admin__layout permit-admin__commissioning-layout">
+            <section class="permit-admin__card permit-admin__stack" aria-labelledby="setup-steps">
+                <h2 id="setup-steps">Setup order</h2>
+                <ol class="permit-admin__commissioning-steps">
+                    @foreach ($steps as [$title, $configured, $done, $missing, $label, $route, $permission])
+                        <li class="permit-admin__stack">
+                            <div class="permit-admin__card-head">
+                                <h3 class="font-semibold">{{ $loop->iteration }}. {{ $title }}</h3>
+                                <span class="permit-admin__pill {{ $configured ? 'permit-admin__pill--success' : 'permit-admin__pill--warning' }}">{{ $configured ? 'Configured' : 'Review needed' }}</span>
+                            </div>
+                            <p>{{ $configured ? $done : $missing }}</p>
+                            @if (! $permission || bouncer()->hasPermission($permission))
+                                <a class="permit-admin__master" href="{{ route($route) }}">{{ $label }}</a>
+                            @endif
+                            @if ($route === 'admin.permit-starters.show' && bouncer()->hasPermission('permit-maintenance'))
+                                <a class="permit-admin__master" href="{{ route('admin.permit-maintenance.assignments') }}">Staff assignments</a>
+                                <p class="permit-admin__muted">{{ $staffReady ? 'Three active accounts can cover independent assessment.' : 'Independent assessment staff are missing for the staff-reviewed path.' }}</p>
+                            @endif
+                        </li>
+                    @endforeach
+                </ol>
+            </section>
+
+            <section class="permit-admin__card permit-admin__stack" aria-labelledby="commissioning-preview">
+                <h2 id="commissioning-preview">Preview before publishing workflow settings</h2>
+                @if ($draft || $published)
+                    <p>{{ $draft ? 'The After publishing column shows the saved staffing draft.' : 'Showing the published staffing settings.' }}</p>
+                    @php
+                        $overrides = array_keys(($draft['overrides'] ?? []) + ($published['overrides'] ?? []));
+                        $describe = function (?array $selection) use ($definitions) {
+                            if (! $selection) {
+                                return 'No selection';
+                            }
+                            $definition = $definitions->get($selection['definition_id']);
+                            $mode = \App\Domain\BusinessPermits\PermitCommissioning::MODES[$selection['mode']] ?? $selection['mode'];
+
+                            return $definition
+                                ? "{$mode} · {$definition->workflow} v{$definition->version} (#{$definition->id})"
+                                : "{$mode} · Select a published definition";
+                        };
+                    @endphp
+                    <div class="permit-admin__table">
+                        <table>
+                            <thead><tr><th scope="col">Classification</th><th scope="col">Published</th>@if ($draft)<th scope="col">After publishing</th>@endif</tr></thead>
+                            <tbody>
+                                <tr><th scope="row">Default</th><td>{{ $describe($published['default'] ?? null) }}</td>@if ($draft)<td>{{ $describe($draft['default']) }}</td>@endif</tr>
+                                @foreach ($overrides as $sku)
+                                    <tr>
+                                        <th scope="row">{{ $activeClassifications[$sku] ?? $sku }}</th>
+                                        <td>{{ $describe($published['overrides'][$sku] ?? $published['default'] ?? null) }}</td>
+                                        @if ($draft)<td>{{ $describe($draft['overrides'][$sku] ?? $draft['default']) }}</td>@endif
+                                    </tr>
+                                @endforeach
+                            </tbody>
+                        </table>
+                    </div>
+                @else
+                    <p>Save staffing settings for review to preview the default workflow and classification overrides here.</p>
+                @endif
+
+                @include('business-permits.commissioning-selected-inputs')
+
+                @if ($readiness)
+                    <details class="permit-admin__disclosure" open>
+                        <summary>Workflow readiness issues ({{ count($readiness) }})</summary>
+                        <ul class="list-disc pl-5">
+                            @foreach ($readiness as $item)<li>{{ $item }}</li>@endforeach
+                        </ul>
+                    </details>
+                @endif
+                <div>
+                    <a class="secondary-button" href="{{ route('admin.permit-commissioning.show') }}#{{ $draft ? 'review-workflow-settings' : 'staffing-settings' }}">{{ $draft ? 'Open workflow review' : 'Edit staffing settings' }}</a>
+                </div>
+            </section>
+        </div>
+    </div>
+</x-admin::layouts>

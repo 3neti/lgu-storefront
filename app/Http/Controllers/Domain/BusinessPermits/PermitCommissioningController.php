@@ -6,9 +6,12 @@ use App\Domain\BusinessPermits\CommissioningFeeForm;
 use App\Domain\BusinessPermits\CommissioningRulePreview;
 use App\Domain\BusinessPermits\CommissioningRulePublication;
 use App\Domain\BusinessPermits\FixedBusinessFees;
+use App\Domain\BusinessPermits\PermitClassifications;
 use App\Domain\BusinessPermits\PermitCommissioning;
 use App\Domain\BusinessPermits\PermitFeePreviewDraft;
+use App\Domain\BusinessPermits\PermitPdfTemplates;
 use App\Domain\BusinessPermits\PermitPricingCalculator;
+use App\Domain\BusinessPermits\PermitQuestionRevisions;
 use App\Domain\BusinessPermits\PilotActivation;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -21,6 +24,56 @@ use Symfony\Component\Yaml\Yaml;
 
 class PermitCommissioningController
 {
+    public function guide(
+        PermitCommissioning $commissioning,
+        PermitClassifications $classifications,
+        PilotActivation $pilot,
+    ): View {
+        $settings = $commissioning->settings();
+        $draft = $settings?->draft ? json_decode($settings->draft, true, flags: JSON_THROW_ON_ERROR) : null;
+        $published = $settings?->published ? json_decode($settings->published, true, flags: JSON_THROW_ON_ERROR) : null;
+        $definitions = DB::table('permit_workflow_definitions')->whereNotNull('published_at')
+            ->get(['id', 'workflow', 'version'])->keyBy('id');
+        $activeClassifications = $classifications->names(activeOnly: true);
+        $productCount = DB::table('products')->count();
+        $officeCount = DB::table('permit_offices')->where('active', true)->count();
+        $roleCount = DB::table('permit_starter_roles')->join('roles', 'roles.id', '=', 'permit_starter_roles.role_id')->count();
+        $staffReady = $commissioning->hasIndependentAssessmentActors();
+        $readiness = $draft || $published ? $commissioning->readiness($draft ?? $published) : [];
+        $activePilot = $pilot->current();
+
+        return view('business-permits.commissioning-guide', compact(
+            'draft', 'published', 'definitions', 'activeClassifications', 'productCount', 'officeCount',
+            'roleCount', 'staffReady', 'readiness', 'activePilot'
+        ) + $this->selectedCommissioningInputs());
+    }
+
+    private function selectedCommissioningInputs(): array
+    {
+        $fees = app(FixedBusinessFees::class);
+        $feeRevision = $fees->selectedId();
+        $feeError = null;
+        try {
+            $feeClassifications = $fees->eligibleClassifications();
+        } catch (ValidationException $exception) {
+            $feeClassifications = [];
+            $feeError = $exception->validator->errors()->first();
+        }
+
+        $questions = app(PermitQuestionRevisions::class);
+        $questionRevision = $questions->selected();
+        $questionError = null;
+        try {
+            $questionClassifications = $questionRevision ? array_keys($questions->read($questionRevision)) : [];
+        } catch (ValidationException $exception) {
+            $questionClassifications = [];
+            $questionError = $exception->validator->errors()->first();
+        }
+
+        return compact('feeRevision', 'feeClassifications', 'feeError', 'questionRevision', 'questionClassifications', 'questionError')
+            + ['permitTemplate' => app(PermitPdfTemplates::class)->active()];
+    }
+
     public function show(Request $request, PermitCommissioning $commissioning, PilotActivation $pilot): View
     {
         $row = $commissioning->settings();
@@ -52,7 +105,7 @@ class PermitCommissioningController
         return view('business-permits.commissioning', compact(
             'row', 'published', 'draft', 'readiness', 'skus', 'definitions', 'modes',
             'revisions', 'activePilot', 'pilotRevision', 'pilotDefinition', 'pilotReview'
-        ));
+        ) + ($draft ? $this->selectedCommissioningInputs() : []));
     }
 
     public function activatePilot(Request $request, PilotActivation $pilot): RedirectResponse

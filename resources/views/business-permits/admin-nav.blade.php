@@ -10,6 +10,7 @@
         ['Treasury', 'admin.permit-treasury.index', 'admin.permit-treasury.*', 'permit-treasury'],
         ['Issuance & release', 'admin.permit-release.index', 'admin.permit-release.*', 'permit-release'],
         ['Workflow definitions', 'admin.permit-commissioning.definitions.index', 'admin.permit-commissioning.definitions.*', 'permit-commissioning'],
+        ['Commissioning guide', 'admin.permit-commissioning.guide', 'admin.permit-commissioning.guide', 'permit-commissioning'],
         ['Permit Workflow', 'admin.permit-commissioning.show', 'admin.permit-commissioning.show', 'permit-commissioning'],
         ['Offices & staff', 'admin.permit-maintenance.offices', 'admin.permit-maintenance.*', 'permit-maintenance'],
     ];
