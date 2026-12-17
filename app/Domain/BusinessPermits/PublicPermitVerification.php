@@ -37,7 +37,7 @@ class PublicPermitVerification
         if (! is_string($pdf) || ! str_starts_with($pdf, '%PDF-') || ! hash_equals($issuance->pdf_hash, hash('sha256', $pdf))) {
             return null;
         }
-        $facts = self::facts($source['application'], $issuance, $issuance->evidence_hash, $reference);
+        $facts = self::facts($source['application'], $issuance, $issuance->evidence_hash, $reference, $source['priorPermitNumber']);
         if (! hash_equals($issuance->verification_hash, self::fingerprint($facts))) {
             return null;
         }
@@ -45,14 +45,16 @@ class PublicPermitVerification
         $status = $today < $issuance->valid_from ? 'not_yet_started' : ($today > $issuance->valid_until ? 'expired' : 'within_dates');
 
         return ['business_name' => $facts['business_name'], 'classification' => $facts['classification'], 'permit_number' => $facts['permit_number'], 'municipality' => $facts['municipality'],
-            'issued_on' => $facts['issued_on'], 'valid_from' => $facts['valid_from'], 'valid_until' => $facts['valid_until'], 'date_status' => $status];
+            'issued_on' => $facts['issued_on'], 'valid_from' => $facts['valid_from'], 'valid_until' => $facts['valid_until'], 'date_status' => $status]
+            + array_intersect_key($facts, ['prior_permit_number' => true]);
     }
 
     /** @return array<string, string> */
-    public static function facts(object $application, object $issuance, string $evidenceHash, string $reference): array
+    public static function facts(object $application, object $issuance, string $evidenceHash, string $reference, ?string $priorPermitNumber): array
     {
         return ['reference' => $reference, 'business_name' => $application->business_name, 'classification' => $application->fee_name,
             'permit_number' => $issuance->permit_number, 'municipality' => $issuance->municipality, 'issued_on' => $issuance->issued_on,
-            'valid_from' => $issuance->valid_from, 'valid_until' => $issuance->valid_until, 'evidence_hash' => $evidenceHash, 'pdf_hash' => $issuance->pdf_hash];
+            'valid_from' => $issuance->valid_from, 'valid_until' => $issuance->valid_until, 'evidence_hash' => $evidenceHash, 'pdf_hash' => $issuance->pdf_hash]
+            + ($priorPermitNumber === null ? [] : ['prior_permit_number' => $priorPermitNumber]);
     }
 }

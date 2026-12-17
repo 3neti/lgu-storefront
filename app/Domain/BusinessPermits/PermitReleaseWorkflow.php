@@ -83,7 +83,7 @@ class PermitReleaseWorkflow
         }
     }
 
-    /** @return array{application: object, authorization: object, receipt: object, receipts: array} */
+    /** @return array{application: object, authorization: object, receipt: object, receipts: array, priorPermitNumber: ?string} */
     public function documentData(int $applicationId): array
     {
         return DB::transaction(function () use ($applicationId) {
@@ -106,11 +106,12 @@ class PermitReleaseWorkflow
                 'authorization' => $authorization,
                 'receipt' => $evidence['receipts'][0],
                 'receipts' => $evidence['receipts'],
+                'priorPermitNumber' => $evidence['prior_permit_number'],
             ];
         });
     }
 
-    /** @return array{receipt_id: int, hash: string, receipts: array} */
+    /** @return array{receipt_id: int, hash: string, receipts: array, prior_permit_number: ?string} */
     private function evidence(int $applicationId): array
     {
         $application = DB::table('business_permit_applications')->where('id', $applicationId)->lockForUpdate()->first();
@@ -141,6 +142,28 @@ class PermitReleaseWorkflow
             ])->all();
         }
 
-        return ['receipt_id' => (int) $receipt->id, 'hash' => hash('sha256', json_encode($snapshot, JSON_THROW_ON_ERROR)), 'receipts' => $receipts->all()];
+        $priorPermitNumber = null;
+        $pin = app(PermitRulePin::class)->find($applicationId);
+        if ($application->renews_issuance_id || isset($pin['renewal'])) {
+            $renewal = $pin['renewal'] ?? [];
+            $prior = DB::table('business_permit_issuances as issuance')
+                ->join('business_permit_authorizations as authorization', 'authorization.id', '=', 'issuance.authorization_id')
+                ->join('business_permit_applications as prior_application', 'prior_application.id', '=', 'authorization.application_id')
+                ->where('issuance.id', $application->renews_issuance_id)->whereNotNull('authorization.released_at')
+                ->where('prior_application.customer_id', $application->customer_id)
+                ->whereColumn('authorization.permit_number', 'issuance.permit_number')
+                ->first(['issuance.id', 'issuance.permit_number']);
+            if (! $prior || (int) $prior->id !== ($renewal['issuance_id'] ?? null)
+                || $prior->permit_number !== ($renewal['permit_number'] ?? null)) {
+                throw ValidationException::withMessages(['authorization' => 'The prior permit does not match the signed renewal.']);
+            }
+            $priorPermitNumber = $prior->permit_number;
+            $snapshot[] = ['prior_issuance_id' => (int) $prior->id, 'prior_permit_number' => $priorPermitNumber];
+        }
+
+        return [
+            'receipt_id' => (int) $receipt->id, 'hash' => hash('sha256', json_encode($snapshot, JSON_THROW_ON_ERROR)),
+            'receipts' => $receipts->all(), 'prior_permit_number' => $priorPermitNumber,
+        ];
     }
 }

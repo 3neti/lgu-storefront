@@ -66,7 +66,11 @@ class PermitPdfTemplates
         }
 
         $layout = json_decode($version->field_map, true, flags: JSON_THROW_ON_ERROR);
+        $priorPermitNumber = $facts['prior_permit_number'] ?? null;
         if ($layout['version'] === 'ipil-reference-v1') {
+            if ($priorPermitNumber !== null) {
+                $facts['conditions'] = "Prior permit: {$priorPermitNumber}\nValid from: {$facts['valid_from']}";
+            }
             $facts += [
                 'grant' => $facts['statement'],
                 'business_name' => $facts['business'],
@@ -78,6 +82,10 @@ class PermitPdfTemplates
             ];
 
             return $this->merge->render($background, $version->field_map, $facts, $verificationUrl, IpilPermitMailMerge::SAMPLE_SIGNATURE);
+        }
+
+        if ($priorPermitNumber !== null) {
+            $facts['statement'] = "Prior permit: {$priorPermitNumber}\n".$facts['statement'];
         }
 
         return $this->merge->render($background, $version->field_map, $facts, $verificationUrl);

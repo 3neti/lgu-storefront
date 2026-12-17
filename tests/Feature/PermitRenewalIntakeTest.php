@@ -200,6 +200,28 @@ test('an issued Fresh Fish Retailer permit carries forward into a signed renewal
         expect((int) DB::table('business_permit_receipts')->find($receipt)->amount_minor)->toBe(1_453_500)
             ->and(app(ReceiptDocument::class)->render($draft->id))->toStartWith('%PDF-')
             ->and(app(PilotActivation::class)->current())->toBeNull();
+
+        $issuedOn = now()->toDateString();
+        $validFrom = now()->addYear()->addDay()->toDateString();
+        $validUntil = now()->addYears(2)->toDateString();
+        $renewedNumber = 'TEST-RENEWED-PERMIT';
+        $authorization = $release->authorize($draft->id, 'TEST-RENEWAL-AUTH', true, $approver->id, $approver->name);
+        $renewedId = app(PermitIssuanceWorkflow::class)->issue($draft->id, [
+            'permit_number' => $renewedNumber, 'issued_on' => $issuedOn,
+            'valid_from' => $validFrom, 'valid_until' => $validUntil, 'municipality' => 'Test Municipality',
+            'signatory_name' => 'Test Mayor', 'signatory_title' => 'Mayor', 'heading' => 'Test Renewal',
+            'statement' => 'Test statement', 'issue_confirmed' => true,
+        ], $approver->id, $approver->name);
+        $renewed = DB::table('business_permit_issuances')->find($renewedId);
+        $verificationUrl = route('permits.verify', ['reference' => $renewed->verification_reference]);
+        $this->get($verificationUrl)->assertNotFound();
+        $release->release($draft->id, $renewedNumber, $draft->owner_name, $approver->id, $approver->name);
+        $this->get($verificationUrl)->assertOk()->assertSee($renewedNumber)->assertSee($number)
+            ->assertSee($issuedOn)->assertSee($validFrom.' to '.$validUntil)->assertSee('Validity has not started');
+        $this->get(route('business-permits.document', $draft))->assertOk()->assertHeader('Content-Type', 'application/pdf');
+        expect((int) DB::table('business_permit_authorizations')->find($authorization)->receipt_id)->toBe($receipt)
+            ->and(DB::table('permit_workflow_runs')->where('application_id', $draft->id)->value('completed_at'))->not->toBeNull()
+            ->and(DB::table('business_permit_issuances')->find($issued->id)->pdf_hash)->toBe($issued->pdf_hash);
     } finally {
         $this->app->instance('env', 'testing');
     }

@@ -6,6 +6,9 @@
             <div class="civic-fee-card"><span class="civic-label">RECORDED DATE RANGE</span><h2>{{ match ($permit['date_status']) { 'within_dates' => 'Within recorded dates', 'not_yet_started' => 'Validity has not started', default => 'Recorded validity has ended' } }}</h2>
                 <p>This result compares today with the recorded dates. It does not check revocation, other municipal conditions, or the handwritten signature.</p>
                 <div class="civic-fee-card__rule"></div><p><strong>Business:</strong> {{ $permit['business_name'] }}</p><p><strong>Classification:</strong> {{ $permit['classification'] }}</p><p><strong>Municipality:</strong> {{ $permit['municipality'] }}</p><p><strong>Permit number:</strong> {{ $permit['permit_number'] }}</p><p><strong>Issued:</strong> {{ $permit['issued_on'] }}</p><p><strong>Recorded validity:</strong> {{ $permit['valid_from'] }} to {{ $permit['valid_until'] }}</p>
+                @isset($permit['prior_permit_number'])
+                    <p><strong>Prior permit number:</strong> {{ $permit['prior_permit_number'] }}</p>
+                @endisset
             </div>
         </div></main>
     </div>

@@ -52,6 +52,10 @@ class PermitIssuanceWorkflow
                 $receiptReferences = IpilPermitMailMerge::receiptReferences(array_map(fn ($receipt) => [
                     'number' => $receipt->receipt_number,
                 ] + ($receipt->receipt_group === ReceiptGroups::GENERAL ? [] : ['group' => ReceiptGroups::label($receipt->receipt_group)]), $source['receipts']));
+                $priorPermitNumber = $source['priorPermitNumber'];
+                if ($priorPermitNumber !== null) {
+                    $template['prior_permit_number'] = $priorPermitNumber;
+                }
                 $selected = $this->templates->active();
                 if ($selected) {
                     $template['version'] = 'merged-permit-v1';
@@ -65,6 +69,8 @@ class PermitIssuanceWorkflow
                         'valid_until' => $data['valid_until'],
                         'validity' => $data['valid_from'].' to '.$data['valid_until'],
                         'statement' => $data['statement'],
+                        'prior_permit_number' => $priorPermitNumber,
+                        'valid_from' => $data['valid_from'],
                         'business' => $application->business_name, 'owner' => $application->owner_name,
                         'address' => $application->business_address,
                         'business_lines' => implode("\n", $source['businessLines']),
@@ -82,7 +88,7 @@ class PermitIssuanceWorkflow
                     throw new \RuntimeException('The permit PDF could not be generated.');
                 }
 
-                $verificationFacts = PublicPermitVerification::facts($source['application'], (object) [...$data, 'pdf_hash' => hash('sha256', $pdf)], $authorization->evidence_hash, $reference);
+                $verificationFacts = PublicPermitVerification::facts($source['application'], (object) [...$data, 'pdf_hash' => hash('sha256', $pdf)], $authorization->evidence_hash, $reference, $priorPermitNumber);
 
                 $id = DB::table('business_permit_issuances')->insertGetId([
                     'authorization_id' => $authorization->id, 'permit_number' => $data['permit_number'], 'issued_on' => $data['issued_on'],
