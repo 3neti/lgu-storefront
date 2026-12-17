@@ -1,5 +1,6 @@
 const { chromium } = require(process.env.PERMIT_PLAYWRIGHT_MODULE || 'playwright');
 const assert = require('node:assert/strict');
+const { execFileSync } = require('node:child_process');
 const fs = require('node:fs');
 const path = require('node:path');
 const base = process.env.PERMIT_RECORDING_URL;
@@ -37,6 +38,133 @@ const evidence = {
     'solid-waste': '2500.00',
     'weights-and-measures': '100.00',
 };
+async function downloadPdf(page, name, filename) {
+    const link = page.getByRole('link', { name, exact: true });
+    await link.waitFor();
+    const response = await page.request.get(new URL(await link.getAttribute('href'), base).href);
+    assert.equal(response.status(), 200);
+    const bytes = await response.body();
+    assert.equal(bytes.subarray(0, 5).toString(), '%PDF-');
+    const file = path.join(output, filename);
+    fs.writeFileSync(file, bytes);
+    return file;
+}
+
+async function payAndVerifyInvoice(owner, approver, edit) {
+    await button(approver, 'Prepare payment request').click();
+    await approver.getByText('Payment request prepared for the approved assessment.').waitFor();
+    await owner.goto(edit);
+    await owner.getByRole('link', { name: /Review assessment and payment/ }).click();
+    await owner.getByText('Development simulation. No money will be collected.').waitFor();
+    const payment = Number(new URL(owner.url()).pathname.split('/').at(-1));
+    assert.ok(payment > 0);
+    await button(owner, /Generate QR Ph/).click();
+    await owner.getByRole('img', { name: 'QR Ph payment instructions' }).waitFor();
+    await owner.screenshot({ path: path.join(output, '05-simulated-qr.png'), fullPage: true });
+    await button(owner, /Check payment status/).click();
+    await owner.getByText(/Payment confirmed by the provider/).waitFor();
+
+    const orderLink = owner.getByRole('link', { name: 'View Bagisto order' });
+    const orderId = new URL(await orderLink.getAttribute('href'), base).pathname.split('/').at(-1);
+    assert.ok(Number(orderId) > 0);
+    await approver.goto(base + '/admin/sales/orders/view/' + orderId);
+    await approver
+        .getByText(/₱\s*14,535\.00/)
+        .first()
+        .waitFor();
+    const invoiceLink = approver.locator('a[href*="/sales/invoices/view/"]');
+    if (!(await invoiceLink.isVisible())) {
+        await approver.getByText(/Invoices\s*\(1\)/i).click();
+    }
+    await invoiceLink.click();
+    await approver
+        .getByText(/₱\s*14,535\.00/)
+        .first()
+        .waitFor();
+    for (const code of Object.keys(evidence)) {
+        await approver.getByText('SKU - DEV-RENEWAL-' + code.toUpperCase(), { exact: true }).waitFor();
+    }
+    await approver.screenshot({ path: path.join(output, '06-paid-bagisto-invoice.png'), fullPage: true });
+    console.log('Verified exact simulated QR Ph and opened the seven-line Bagisto invoice.');
+    return payment;
+}
+
+async function receiptAndRelease(browser, owner, approver, edit, application, payment) {
+    const receipt = 'TEST-RENEWAL-OR';
+    const permit = 'TEST-RENEWED-PERMIT';
+    const { today, validFrom, validUntil } = fixture;
+    await approver.goto(base + '/admin/permit-treasury/' + payment);
+    await button(approver, 'Record collection').click();
+    await field(approver, 'receipt_number').fill(receipt);
+    await field(approver, 'receipt_date').fill(today);
+    await button(approver, 'Record receipt details').click();
+    await approver.getByText('Receipt ' + receipt + ' · ' + today).waitFor();
+    await owner.goto(edit);
+    await owner.getByText('Waiting for municipal authorization.').waitFor();
+    const receiptFile = await downloadPdf(owner, 'Download official receipt', 'Treasury receipt.pdf');
+    const receiptText = execFileSync('pdftotext', ['-layout', receiptFile, '-'], { encoding: 'utf8' });
+    assert.ok(receiptText.includes(receipt) && receiptText.includes('PHP 14535.00'));
+    assert.equal(await owner.getByRole('link', { name: 'Download permit PDF' }).count(), 0);
+
+    await approver.goto(base + '/admin/permit-release/' + application);
+    await field(approver, 'authorization_reference').fill('TEST-RENEWAL-AUTH');
+    await field(approver, 'requirements_confirmed').check();
+    await button(approver, 'Record authorization').click();
+    const fields = {
+        permit_number: permit,
+        municipality: 'Development Rehearsal',
+        signatory_name: 'TEST ONLY',
+        signatory_title: 'Development only',
+        heading: 'TEST BUSINESS PERMIT RENEWAL',
+        issued_on: today,
+        valid_from: validFrom,
+        valid_until: validUntil,
+        statement: 'REHEARSAL ONLY - NOT VALID FOR USE.',
+    };
+    for (const [name, value] of Object.entries(fields)) {
+        await field(approver, name).fill(value);
+    }
+    await field(approver, 'issue_confirmed').check();
+    await button(approver, 'Issue permit PDF').click();
+    await field(approver, 'released_to').fill(fixture.details.owner_name);
+    await field(approver, 'handover_confirmed').check();
+    await button(approver, 'Record release').click();
+    const publicLink = await approver.getByRole('link', { name: 'View public verification' }).getAttribute('href');
+    await owner.goto(edit);
+    const permitFile = await downloadPdf(owner, 'Download permit PDF', 'Renewed business permit.pdf');
+    const permitText = execFileSync('pdftotext', ['-layout', permitFile, '-'], { encoding: 'utf8' });
+    for (const value of [
+        permit,
+        fixture.permit,
+        'Fresh Fish Retailer',
+        receipt,
+        today,
+        validFrom + ' to ' + validUntil,
+    ]) {
+        assert.ok(permitText.includes(value), 'Released permit is missing ' + value);
+    }
+    const qrImage = path.join(output, 'Permit QR check');
+    execFileSync('pdftoppm', ['-r', '220', '-png', '-f', '1', '-l', '1', '-singlefile', permitFile, qrImage]);
+    const qr = execFileSync('zbarimg', ['--quiet', '--raw', qrImage + '.png'], { encoding: 'utf8' }).trim();
+    const verification = new URL(qr);
+    assert.equal(verification.origin, base);
+    assert.match(verification.pathname, /^\/permits\/verify\/[a-f0-9]{32}$/);
+    assert.equal(qr, publicLink);
+    const anonymous = await browser.newPage();
+    await anonymous.route('**/*', (route) =>
+        new URL(route.request().url()).origin === base ? route.continue() : route.abort()
+    );
+    assert.equal((await anonymous.goto(qr)).status(), 200);
+    const card = anonymous.locator('.civic-fee-card');
+    await card.getByText('Validity has not started').waitFor();
+    for (const value of [permit, fixture.permit, today, validFrom + ' to ' + validUntil]) {
+        await card.getByText(value, { exact: false }).waitFor();
+    }
+    await anonymous.screenshot({ path: path.join(output, '07-public-verification.png'), fullPage: true });
+    console.log('Verified the Treasury receipt, released permit, prior permit, dates, and anonymous QR lookup.');
+    return { receipt, permit, validFrom, validUntil, qr };
+}
+
 (async () => {
     const browser = await chromium.launch();
     try {
@@ -115,14 +243,21 @@ const evidence = {
             .waitFor();
         await approver.getByText(/Submitted total:\s*₱14535\.00/).waitFor();
         await approver.getByRole('heading', { name: 'Signed renewal evidence' }).waitFor();
-        assert.equal(await button(approver, 'Prepare payment request').count(), 0);
         await approver.screenshot({ path: path.join(output, '03-staff-approved.png'), fullPage: true });
         await owner.goto(edit);
         await owner.getByText('Approved total ₱14,535.00', { exact: true }).waitFor();
         await owner.screenshot({ path: path.join(output, '04-applicant-assessment.png'), fullPage: true });
+        const payment = await payAndVerifyInvoice(owner, approver, edit);
+        const release = await receiptAndRelease(browser, owner, approver, edit, application, payment);
         fs.writeFileSync(
             path.join(output, 'renewal-result.json'),
-            JSON.stringify({ application, assessment, evidence })
+            JSON.stringify({
+                application,
+                assessment,
+                evidence,
+                payment,
+                ...release,
+            })
         );
         console.log(
             'Seven lines approved on assessment #' +

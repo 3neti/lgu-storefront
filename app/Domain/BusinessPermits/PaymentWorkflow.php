@@ -184,7 +184,7 @@ class PaymentWorkflow
     private function requireRenewalSimulation(object $assessment, ?array $pin): void
     {
         if (isset($pin['renewal']) && (! $this->client instanceof LocalPermitSimulation
-            || ! LocalPermitSimulation::renewalCheckoutEnabled($assessment))) {
+            || ! $this->client->renewalCheckoutEnabled($assessment))) {
             throw ValidationException::withMessages(['payment' => 'Online payment is unavailable for renewal assessments.']);
         }
     }

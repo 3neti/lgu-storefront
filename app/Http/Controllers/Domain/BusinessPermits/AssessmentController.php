@@ -6,6 +6,7 @@ use App\Domain\BusinessPermits\ApplicationStatus;
 use App\Domain\BusinessPermits\AssessmentWorkflow;
 use App\Domain\BusinessPermits\LocalPermitSimulation;
 use App\Domain\BusinessPermits\PermitRulePin;
+use App\Domain\BusinessPermits\XChangePartnerClient;
 use App\Http\Controllers\Controller;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -46,7 +47,8 @@ class AssessmentController extends Controller
         $pin = app(PermitRulePin::class)->find($record->application_id);
         $correction = $pin['correction'] ?? null;
         $renewal = $pin['renewal'] ?? null;
-        $renewalSimulation = $renewal && LocalPermitSimulation::renewalCheckoutEnabled($record);
+        $client = $renewal ? app(XChangePartnerClient::class) : null;
+        $renewalSimulation = $client instanceof LocalPermitSimulation && $client->renewalCheckoutEnabled($record);
         $measuredFees = $pin['measured_fee_evidence'] ?? null;
         $lines = DB::table('business_permit_assessment_lines')->where('assessment_id', $assessment)->orderBy('id')->get();
         $total = DB::table('business_permit_assessment_lines')->where('assessment_id', $assessment)->whereNull('voided_at')->selectRaw('COALESCE(SUM(amount), 0) as total')->value('total');

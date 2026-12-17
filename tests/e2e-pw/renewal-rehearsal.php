@@ -4,16 +4,20 @@ use App\Domain\BusinessPermits\AssessmentWorkflow;
 use App\Domain\BusinessPermits\BusinessPermitApplication;
 use App\Domain\BusinessPermits\PaymentWorkflow;
 use App\Domain\BusinessPermits\PermitIssuanceWorkflow;
+use App\Domain\BusinessPermits\PermitOrderWorkflow;
 use App\Domain\BusinessPermits\PermitReleaseWorkflow;
 use App\Domain\BusinessPermits\PilotActivation;
+use App\Domain\BusinessPermits\PublicPermitVerification;
 use App\Domain\BusinessPermits\TreasuryWorkflow;
 use App\Domain\BusinessPermits\WorkflowDefinitionRepository;
 use Illuminate\Contracts\Console\Kernel;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Http;
 use Webkul\Customer\Models\Customer;
+use Webkul\Product\Models\Product;
 use Webkul\User\Models\Admin;
 
 require __DIR__.'/../../vendor/autoload.php';
@@ -95,7 +99,17 @@ if ($mode === 'setup') {
         abort_unless($exit === 0, 409);
         $revision = DB::table('permit_rule_revisions')->where('municipality_key', $municipality)->sole()->id;
 
+        foreach (['BUSINESS-TAX', 'HEALTH', 'LAMINATED-ID', 'MAYORS-PERMIT', 'OCCUPATION', 'SOLID-WASTE', 'WEIGHTS-AND-MEASURES'] as $code) {
+            $sku = 'DEV-RENEWAL-'.$code;
+            if (! Product::query()->where('sku', $sku)->where('type', 'virtual')->exists()) {
+                Product::factory()->virtual()->create(['sku' => $sku]);
+            }
+        }
+
         return [
+            'today' => now()->toDateString(),
+            'validFrom' => Carbon::parse($issued->valid_until)->addDay()->toDateString(),
+            'validUntil' => Carbon::parse($issued->valid_until)->addDay()->addYearNoOverflow()->subDay()->toDateString(),
             'customer' => $customer->email, 'staff' => $staff->map->only(['id', 'email'])->all(),
             'source' => $original->id, 'sourceAssessmentId' => $sourceAssessmentId, 'sourceHash' => $sourceHash,
             'permit' => $issued->permit_number, 'issuance' => $issued->id, 'pdfHash' => $issued->pdf_hash,
@@ -125,6 +139,23 @@ foreach ($result['evidence'] as $code => $amount) {
     $expected['Renewal fee / '.$code] = $amount;
 }
 $png = base64_decode($signed->signature_png, true);
+$payment = DB::table('business_permit_payment_requests')->where('assessment_id', $record->id)->sole();
+$order = app(PermitOrderWorkflow::class)->existing($record->id, $record->approved_hash);
+$invoice = $order->invoices()->sole();
+$collection = DB::table('business_permit_collections')->where('payment_id', $payment->id)->sole();
+$receipt = DB::table('business_permit_receipts')->where('collection_id', $collection->id)->sole();
+$authorization = DB::table('business_permit_authorizations')->where('application_id', $draft->id)->sole();
+$issuance = DB::table('business_permit_issuances')->where('authorization_id', $authorization->id)->sole();
+$publicFacts = app(PublicPermitVerification::class)->find($issuance->verification_reference);
+foreach ($snapshot['lines'] as $line) {
+    $orderItem = $order->items->sole(fn ($item) => (string) $item->additional['permit_assessment_line_id'] === $line['id']);
+    $invoiceItem = $invoice->items->sole('order_item_id', $orderItem->id);
+    if ($orderItem->name !== $line['description'] || $invoiceItem->name !== $line['description']
+        || (float) $orderItem->total !== (float) $line['amount'] || (float) $invoiceItem->total !== (float) $line['amount']
+        || (int) $orderItem->qty_ordered !== 1 || (int) $invoiceItem->qty !== 1) {
+        throw new RuntimeException('The Bagisto order or invoice differs from '.$line['source_reference'].'.');
+    }
+}
 $checks = [
     'renewal links to the released permit' => (int) $draft->renews_issuance_id === (int) $fixture['issuance'],
     'signed declaration preserves the details and classification' => $declaration['details'] === $fixture['details']
@@ -143,7 +174,22 @@ $checks = [
         && (int) $run->definition_id === $fixture['definition'],
     'original assessment and permit remain intact' => DB::table('business_permit_assessments')->find($fixture['sourceAssessmentId'])->approved_hash === $fixture['sourceHash']
         && DB::table('business_permit_issuances')->find($fixture['issuance'])->pdf_hash === $fixture['pdfHash'],
-    'no renewal payment exists' => ! DB::table('business_permit_payment_requests')->where('assessment_id', $record->id)->exists(),
+    'simulated QR matches the approved amount' => $payment->attempt_reference === 'SIM-RENEWAL-'.$payment->id
+        && $payment->assessment_hash === $record->approved_hash && $payment->status === 'provider_confirmed'
+        && (int) $payment->amount_minor === 1_453_500 && (int) $payment->provider_target_minor === 1_453_500
+        && (int) $payment->provider_collected_minor === 1_453_500,
+    'native order and paid invoice each contain all seven lines' => $order->items->count() === 7 && $invoice->items->count() === 7
+        && $invoice->state === 'paid' && (float) $order->grand_total === 14_535.0 && (float) $invoice->grand_total === 14_535.0,
+    'Treasury receipt matches the collection' => $receipt->receipt_number === $result['receipt']
+        && (int) $receipt->amount_minor === 1_453_500 && $collection->receipt_completed_at !== null,
+    'the permit was issued and released against the receipt' => (int) $authorization->receipt_id === (int) $receipt->id
+        && $authorization->released_at !== null && $run->completed_at !== null,
+    'released public facts match the printed permit' => $publicFacts
+        && $publicFacts['permit_number'] === $result['permit'] && $publicFacts['prior_permit_number'] === $fixture['permit']
+        && $publicFacts['issued_on'] === $fixture['today']
+        && $publicFacts['valid_from'] === $result['validFrom'] && $publicFacts['valid_until'] === $result['validUntil']
+        && $publicFacts['date_status'] === 'not_yet_started'
+        && $result['qr'] === route('permits.verify', ['reference' => $issuance->verification_reference]),
     'the live pilot is inactive' => app(PilotActivation::class)->current() === null,
 ];
 foreach ($checks as $name => $passed) {
@@ -151,4 +197,4 @@ foreach ($checks as $name => $passed) {
         throw new RuntimeException("Renewal verification failed: {$name}.");
     }
 }
-echo "Verified signed evidence, all seven charges, distinct staff, pinned revision, original permit integrity, and inactive pilot.\n";
+echo "Verified signed evidence, all seven charges, distinct staff, pinned revision, receipt, release, public verification, and inactive pilot.\n";

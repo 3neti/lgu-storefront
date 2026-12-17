@@ -1,6 +1,7 @@
 <?php
 
 use App\Domain\BusinessPermits\CommissioningRulePublication;
+use App\Domain\BusinessPermits\LocalPermitSimulation;
 use App\Domain\BusinessPermits\WorkflowDefinitionRepository;
 use App\Domain\BusinessPermits\XChangePartnerClient;
 use Illuminate\Contracts\Console\Kernel;
@@ -59,6 +60,26 @@ $app->singleton(XChangePartnerClient::class, fn () => new class extends XChangeP
 });
 Http::preventStrayRequests();
 $profile = getenv('PERMIT_RECORDING_PROFILE');
+if ($profile === 'fresh-fish-renewal') {
+    $revision = (int) config('permit-workflow.renewal_revision_id');
+    $assessment = DB::table('business_permit_assessments as assessment')
+        ->join('permit_application_rule_pins as pin', 'pin.application_id', '=', 'assessment.application_id')
+        ->where('pin.revision_id', $revision)->where('assessment.status', 'approved')->pluck('assessment.id');
+    config(['permit-workflow.simulation.renewal_assessment_id' => $assessment->count() === 1 ? (int) $assessment->sole() : null]);
+    $app->singleton(XChangePartnerClient::class, fn () => new class extends LocalPermitSimulation
+    {
+        public function enabled(): bool
+        {
+            return $this->renewalEnvironmentEnabled();
+        }
+
+        protected function renewalEnvironmentEnabled(): bool
+        {
+            // This router has already verified the testing environment and disposable database.
+            return (int) config('permit-workflow.simulation.renewal_assessment_id') > 0;
+        }
+    });
+}
 $commissioned = $profile === 'commissioned';
 $development = $profile === 'development';
 if (in_array($profile, ['instant', 'commissioned', 'development'], true)) {

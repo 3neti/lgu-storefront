@@ -107,7 +107,7 @@ Run the Fresh Fish Retailer renewal rehearsal with Chromium:
 PERMIT_RECORDING_PROFILE=fresh-fish-renewal tests/e2e-pw/record-permit-scenario.sh
 ```
 
-The profile starts with a released permit in a disposable MySQL database. Chromium checks the carried-forward business details and activity, signs the renewal for ₱1,300,000.00 in gross receipts, and uses three staff accounts to approve the seven-line ₱14,535.00 assessment. It verifies the applicant can see the total and checks the stored signature, pinned revision, and original permit. The runner leaves the live pilot inactive and saves screenshots and the result locally in `PERMIT_RECORDING_DIR` or a new temporary folder.
+The profile starts with a released permit in a disposable MySQL database. Chromium checks the carried-forward business details and activity, signs the renewal for ₱1,300,000.00 in gross receipts, and uses three staff accounts to approve the seven-line ₱14,535.00 assessment. The applicant pays with simulated QR Ph, and the rehearsal verifies each approved line on the native Bagisto order and paid invoice. Treasury records a test receipt, then staff authorize, issue, and release the renewed permit. The applicant downloads both PDFs. The runner uses Poppler (`pdftotext` and `pdftoppm`) and ZBar (`zbarimg`) to check the prior permit number, receipt reference, and validity dates and to open the QR verification page without signing in. The live pilot stays inactive. Screenshots, PDFs, and the result stay in `PERMIT_RECORDING_DIR` or a new temporary folder.
 
 ## Browser rehearsals
 
