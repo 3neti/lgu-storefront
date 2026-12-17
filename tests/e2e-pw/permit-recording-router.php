@@ -61,7 +61,7 @@ $app->singleton(XChangePartnerClient::class, fn () => new class extends XChangeP
 });
 Http::preventStrayRequests();
 $profile = getenv('PERMIT_RECORDING_PROFILE');
-if (in_array($profile, ['fresh-fish-renewal', 'egg-dealer-renewal-band', 'egg-dealer-renewal-formula', 'paired-renewal', 'renewal-fee-editor', 'renewal-correction', 'renewal-supplemental-receipt'], true)) {
+if (in_array($profile, ['fresh-fish-renewal', 'egg-dealer-renewal-band', 'egg-dealer-renewal-formula', 'paired-renewal', 'renewal-fee-editor', 'renewal-correction', 'renewal-supplemental-receipt', 'renewal-issued-qr'], true)) {
     $revision = app(PermitRenewals::class)->selectedRevisionId();
     $assessment = DB::table('business_permit_assessments as assessment')
         ->join('permit_application_rule_pins as pin', 'pin.application_id', '=', 'assessment.application_id')
@@ -69,6 +69,16 @@ if (in_array($profile, ['fresh-fish-renewal', 'egg-dealer-renewal-band', 'egg-de
         ->whereNotNull('application.renews_issuance_id')
         ->when($profile !== 'renewal-correction', fn ($query) => $query->where('pin.revision_id', $revision))->where('assessment.status', 'approved')->pluck('assessment.id');
     config(['permit-workflow.simulation.renewal_assessment_id' => $assessment->count() === 1 ? (int) $assessment->sole() : null]);
+    if ($profile === 'renewal-issued-qr') {
+        $revisionNumber = $assessment->count() === 1
+            ? DB::table('business_permit_assessments')->where('id', $assessment->sole())->value('revision')
+            : null;
+        $outcome = getenv('PERMIT_RECORDING_RENEWAL_OUTCOME');
+        if (! in_array($outcome, ['confirmed', 'final_unpaid', 'pending'], true)) {
+            throw new RuntimeException('Choose a supported issued QR rehearsal outcome.');
+        }
+        config(['permit-workflow.simulation.renewal_inquiry' => (int) $revisionNumber === 1 ? $outcome : 'confirmed']);
+    }
     $app->singleton(XChangePartnerClient::class, fn () => new class extends LocalPermitSimulation
     {
         public function enabled(): bool

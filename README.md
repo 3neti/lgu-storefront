@@ -147,6 +147,12 @@ On an approved renewal assessment, staff can enter a reason and choose **Return 
 When QR Ph instructions already exist, open **Permit Treasury** and choose **Reconcile original QR for correction**. The old QR is hidden from the applicant while Treasury checks it. A provider-confirmed payment proceeds to collection and official receipt. The correction can proceed to re-signing only after the provider explicitly confirms the original QR is closed and unpaid. Pending, partial, mismatched, or unavailable results keep replacement checkout blocked. The final-unpaid outcome is supported by the local simulator. The live client does not establish irreversible QR closure.
 
 ```sh
+PERMIT_RECORDING_PROFILE=renewal-issued-qr tests/e2e-pw/record-permit-scenario.sh
+```
+
+The Chromium rehearsal checks confirmed, final-unpaid, and pending outcomes in separate disposable stores. It repeats the Treasury check and verifies that only explicit unpaid closure permits a replacement checkout. Captures and result files stay in separate folders for each outcome.
+
+```sh
 PERMIT_RECORDING_PROFILE=renewal-correction tests/e2e-pw/record-permit-scenario.sh
 ```
 

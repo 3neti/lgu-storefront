@@ -32,8 +32,13 @@ async function login(browser, path, email) {
 const editor = process.env.PERMIT_RECORDING_PROFILE === 'renewal-fee-editor';
 const correction = process.env.PERMIT_RECORDING_PROFILE === 'renewal-correction';
 const supplemental = process.env.PERMIT_RECORDING_PROFILE === 'renewal-supplemental-receipt';
+const issuedQr = process.env.PERMIT_RECORDING_PROFILE === 'renewal-issued-qr';
 const scenario = require('../Fixtures/renewal-browser-cases.json')[
-    editor || correction ? 'paired-renewal' : supplemental ? 'fresh-fish-renewal' : process.env.PERMIT_RECORDING_PROFILE
+    editor || correction
+        ? 'paired-renewal'
+        : supplemental || issuedQr
+          ? 'fresh-fish-renewal'
+          : process.env.PERMIT_RECORDING_PROFILE
 ];
 const evidence = scenario.lines;
 const activities = Object.values(scenario.activities || { [scenario.sku]: scenario.classification });
@@ -54,8 +59,7 @@ async function downloadPdf(page, name, filename) {
     return file;
 }
 
-async function payAndVerifyInvoice(owner, approver, edit, expectedTotal = totalLabel) {
-    const invoiceTotal = new RegExp(expectedTotal.replace('.', '\\.'));
+async function issueQr(owner, approver, edit, capture = '05-simulated-qr.png') {
     await button(approver, 'Prepare payment request').click();
     await approver.getByText('Payment request prepared for the approved assessment.').waitFor();
     await owner.goto(edit);
@@ -65,10 +69,12 @@ async function payAndVerifyInvoice(owner, approver, edit, expectedTotal = totalL
     assert.ok(payment > 0);
     await button(owner, /Generate QR Ph/).click();
     await owner.getByRole('img', { name: 'QR Ph payment instructions' }).waitFor();
-    await owner.screenshot({ path: path.join(output, '05-simulated-qr.png'), fullPage: true });
-    await button(owner, /Check payment status/).click();
-    await owner.getByText(/Payment confirmed by the provider/).waitFor();
+    await owner.screenshot({ path: path.join(output, capture), fullPage: true });
+    return payment;
+}
 
+async function verifyInvoice(owner, approver, expectedTotal) {
+    const invoiceTotal = new RegExp(expectedTotal.replace('.', '\\.'));
     const orderLink = owner.getByRole('link', { name: 'View Bagisto order' });
     const orderId = new URL(await orderLink.getAttribute('href'), base).pathname.split('/').at(-1);
     assert.ok(Number(orderId) > 0);
@@ -88,6 +94,13 @@ async function payAndVerifyInvoice(owner, approver, edit, expectedTotal = totalL
     }
     await approver.screenshot({ path: path.join(output, '06-paid-bagisto-invoice.png'), fullPage: true });
     console.log('Verified exact simulated QR Ph and opened the native Bagisto invoice.');
+}
+
+async function payAndVerifyInvoice(owner, approver, edit, expectedTotal = totalLabel, capture) {
+    const payment = await issueQr(owner, approver, edit, capture);
+    await button(owner, /Check payment status/).click();
+    await owner.getByText(/Payment confirmed by the provider/).waitFor();
+    await verifyInvoice(owner, approver, expectedTotal);
     return payment;
 }
 
@@ -377,6 +390,83 @@ async function correctRenewal(browser, owner, approver, edit, application, asses
     return { application, assessment, oldPayment, revisedAssessment: revised.assessment, payment, replacementRevision };
 }
 
+async function reconcileIssuedQr(browser, owner, approver, edit, application, assessment) {
+    const outcome = process.env.PERMIT_RECORDING_RENEWAL_OUTCOME;
+    const assessmentUrl = approver.url();
+    const payment = await issueQr(owner, approver, edit);
+    const originalCheckout = owner.url();
+    const treasury = base + '/admin/permit-treasury/' + payment;
+    await approver.goto(treasury);
+    const form = approver.locator('form[action$="/renewal-payment/reconcile"]');
+    const endpoint = await form.getAttribute('action');
+    const token = await field(form, '_token').inputValue();
+    await button(form, 'Reconcile original QR for correction').click();
+    const message = {
+        confirmed: 'Original payment confirmed.',
+        final_unpaid: 'Provider closed the original request unpaid.',
+        pending: 'Original payment is pending or requires review.',
+    }[outcome];
+    assert.ok(message);
+    await approver.getByText(message, { exact: false }).waitFor();
+    const retry = await approver.request.post(endpoint, { form: { _token: token } });
+    assert.equal(retry.status(), 200);
+    assert.ok((await retry.text()).includes(message));
+    await approver.reload();
+    await approver.screenshot({ path: path.join(output, '06-treasury-reconciled.png'), fullPage: true });
+
+    await owner.goto(originalCheckout);
+    assert.equal(await owner.getByRole('img', { name: 'QR Ph payment instructions' }).count(), 0);
+    await approver.goto(assessmentUrl);
+
+    if (outcome === 'confirmed') {
+        await owner.getByText(/Payment confirmed by the provider/).waitFor();
+        assert.equal(await button(approver, 'Return renewal for correction').count(), 0);
+        await verifyInvoice(owner, approver, totalLabel);
+        const release = await receiptAndRelease(browser, owner, approver, edit, application, payment);
+        return { application, assessment, payment, ...release };
+    }
+    if (outcome === 'pending') {
+        await owner.getByText(/Treasury is reconciling this QR Ph request/).waitFor();
+        await owner.screenshot({ path: path.join(output, '07-applicant-payment-hold.png'), fullPage: true });
+        assert.equal(await button(approver, 'Return renewal for correction').count(), 0);
+        assert.equal(await button(approver, 'Prepare payment request').count(), 0);
+        // Try the action directly as a permitted officer while the payment is still pending.
+        const denied = await approver.request.post(assessmentUrl + '/renewal-correction', {
+            headers: { referer: assessmentUrl },
+            form: { _token: token, reason: 'Attempt correction while payment is pending.' },
+        });
+        assert.equal(denied.status(), 200);
+        assert.match(await denied.text(), /Treasury must reconcile any issued QR Ph/);
+        return { application, assessment, payment };
+    }
+
+    await owner.getByText(/original QR Ph request was closed unpaid/).waitFor();
+    await field(approver, 'reason').fill('Correct declared receipts after the provider closed the original QR unpaid.');
+    await button(approver, 'Return renewal for correction').click();
+    await approver.getByText(/Renewal returned for correction/).waitFor();
+    assert.equal((await owner.request.get(originalCheckout)).status(), 410);
+    await owner.goto(edit);
+    assert.equal(await owner.getByRole('link', { name: /Review assessment and payment/ }).count(), 0);
+    await signEdits(owner, fixture.permit, false, [[scenario.sku, 140000000]]);
+    const revised = await approveRenewal(browser, application, { ...evidence, 'business-tax': '11340.00' }, '15165.00');
+    const prepare = revised.approver.locator('form[action$="/payment"]');
+    const prepareUrl = await prepare.getAttribute('action');
+    const prepareToken = await field(prepare, '_token').inputValue();
+    const replacement = await payAndVerifyInvoice(owner, revised.approver, edit, '₱15,165.00', '07-replacement-qr.png');
+    const prepareRetry = await revised.approver.request.post(prepareUrl, { form: { _token: prepareToken } });
+    assert.equal(prepareRetry.status(), 200);
+    assert.match(await prepareRetry.text(), /Payment request prepared for the approved assessment/);
+    assert.notEqual(replacement, payment);
+    assert.equal((await owner.request.get(originalCheckout)).status(), 410);
+    return {
+        application,
+        assessment,
+        oldPayment: payment,
+        payment: replacement,
+        revisedAssessment: revised.assessment,
+    };
+}
+
 (async () => {
     const browser = await chromium.launch();
     try {
@@ -390,6 +480,11 @@ async function correctRenewal(browser, owner, approver, edit, application, asses
         await owner.goto(edit);
         await owner.getByText('Approved total ' + totalLabel, { exact: true }).waitFor();
         await owner.screenshot({ path: path.join(output, '04-applicant-assessment.png'), fullPage: true });
+        if (issuedQr) {
+            const result = await reconcileIssuedQr(browser, owner, approver, edit, application, assessment);
+            fs.writeFileSync(path.join(output, 'renewal-result.json'), JSON.stringify(result));
+            return;
+        }
         if (correction) {
             const result = await correctRenewal(browser, owner, approver, edit, application, assessment);
             fs.writeFileSync(path.join(output, 'renewal-result.json'), JSON.stringify(result));

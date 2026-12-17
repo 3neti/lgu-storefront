@@ -40,7 +40,8 @@ $cases = json_decode(file_get_contents(__DIR__.'/../Fixtures/renewal-browser-cas
 $editor = getenv('PERMIT_RECORDING_PROFILE') === 'renewal-fee-editor';
 $correction = getenv('PERMIT_RECORDING_PROFILE') === 'renewal-correction';
 $supplemental = getenv('PERMIT_RECORDING_PROFILE') === 'renewal-supplemental-receipt';
-$case = $cases[$editor || $correction ? 'paired-renewal' : ($supplemental ? 'fresh-fish-renewal' : getenv('PERMIT_RECORDING_PROFILE'))] ?? throw new RuntimeException('Unknown renewal rehearsal case.');
+$issuedQr = getenv('PERMIT_RECORDING_PROFILE') === 'renewal-issued-qr';
+$case = $cases[$editor || $correction ? 'paired-renewal' : ($supplemental || $issuedQr ? 'fresh-fish-renewal' : getenv('PERMIT_RECORDING_PROFILE'))] ?? throw new RuntimeException('Unknown renewal rehearsal case.');
 
 if ($mode === 'setup') {
     $migrations = [
@@ -204,6 +205,60 @@ if ($correction) {
     echo "Verified both signatures, pinned fees, canceled checkout, and the corrected ₱20,829.75 invoice.\n";
 
     return;
+}
+
+if ($issuedQr) {
+    $outcome = getenv('PERMIT_RECORDING_RENEWAL_OUTCOME');
+    $applicationPayments = DB::table('business_permit_payment_requests as payment')
+        ->join('business_permit_assessments as assessment', 'assessment.id', '=', 'payment.assessment_id')
+        ->where('assessment.application_id', $result['application'])->get(['payment.*']);
+    $original = $applicationPayments->sole('id', $result['oldPayment'] ?? $result['payment']);
+    $previousOrder = app(PermitOrderWorkflow::class)->existing($original->assessment_id, $original->assessment_hash);
+    $events = DB::table('business_permit_payment_events')->where('payment_id', $original->id)->pluck('action')->countBy();
+    $checks = [
+        'one Treasury check opened' => $original->renewal_correction_started_at !== null
+            && $events->get('renewal_correction_check_started') === 1,
+        'old QR is hidden' => $original->qr_image === null,
+        'renewal payment count matches the outcome' => $applicationPayments->count() === ($outcome === 'final_unpaid' ? 2 : 1),
+    ];
+    if ($outcome === 'pending') {
+        $checks += [
+            'pending was checked twice' => $original->status === 'awaiting_payment'
+                && $events->get('provider_pending') === 2 && (int) $original->provider_collected_minor === 0,
+            'no invoice, collection or replacement was created' => ! $previousOrder->invoices()->exists()
+                && ! DB::table('business_permit_collections')->where('payment_id', $original->id)->exists()
+                && DB::table('business_permit_applications')->find($result['application'])->status === 'reviewed',
+        ];
+    } elseif ($outcome === 'final_unpaid') {
+        $replacement = $applicationPayments->sole('id', $result['payment']);
+        $revised = DB::table('business_permit_assessments')->find($result['revisedAssessment']);
+        $revision = DB::table('permit_application_rule_pins')->where('application_id', $result['application'])->sole();
+        $invoice = app(PermitOrderWorkflow::class)->existing($revised->id, $revised->approved_hash)->invoices()->sole();
+        app(AssessmentWorkflow::class)->assertApprovedSnapshot($revised);
+        $checks += [
+            'one definitive unpaid result and no old invoice or collection' => $original->status === 'superseded'
+                && $events->get('provider_closed_unpaid') === 1 && (int) $original->provider_collected_minor === 0
+                && $previousOrder->status === 'canceled' && ! $previousOrder->invoices()->exists()
+                && ! DB::table('business_permit_collections')->where('payment_id', $original->id)->exists(),
+            'one replacement after re-signing under the pinned rules' => (int) $revision->revision_id === $fixture['revision']
+                && (int) $revised->revision === 2 && DB::table('permit_declarations')->where('application_id', $result['application'])->count() === 2
+                && (int) $replacement->assessment_id === (int) $revised->id && $replacement->status === 'provider_confirmed'
+                && $replacement->assessment_hash === $revised->approved_hash && (int) $replacement->provider_collected_minor === 1_516_500
+                && $invoice->state === 'paid' && (int) round($invoice->grand_total * 100) === 1_516_500,
+        ];
+    } else {
+        $checks['the original payment was confirmed exactly once'] = $original->status === 'provider_confirmed'
+            && $events->get('provider_confirmed') === 1 && $previousOrder->invoices()->count() === 1;
+    }
+    foreach ($checks as $name => $passed) {
+        if (! $passed) {
+            throw new RuntimeException("Issued QR rehearsal failed: {$name}.");
+        }
+    }
+    echo "Verified issued QR outcome {$outcome}, safe retries, and replacement checkout policy.\n";
+    if ($outcome !== 'confirmed') {
+        return;
+    }
 }
 
 $draft = DB::table('business_permit_applications')->find($result['application']);
