@@ -1,0 +1,33 @@
+# Source schedule IPIL-LEGACY-7146A5128168182B (Egg Dealer mapping in bpls-runtime).
+# First minimum preserved. Later bands start one centavo above the previous maximum.
+code: IPIL-LEGACY-7146A5128168182B
+rounding: half_up
+bands:
+  - { min_minor: 100, max_minor: 100000, base_minor: 1133 }
+  - { min_minor: 100001, max_minor: 200000, base_minor: 2076 }
+  - { min_minor: 200001, max_minor: 300000, base_minor: 3148 }
+  - { min_minor: 300001, max_minor: 400000, base_minor: 4532 }
+  - { min_minor: 400001, max_minor: 500000, base_minor: 6295 }
+  - { min_minor: 500001, max_minor: 600000, base_minor: 7645 }
+  - { min_minor: 600001, max_minor: 700000, base_minor: 9002 }
+  - { min_minor: 700001, max_minor: 800000, base_minor: 11645 }
+  - { min_minor: 800001, max_minor: 1000000, base_minor: 11771 }
+  - { min_minor: 1000001, max_minor: 1500000, base_minor: 13848 }
+  - { min_minor: 1500001, max_minor: 2000000, base_minor: 17311 }
+  - { min_minor: 2000001, max_minor: 3000000, base_minor: 20773 }
+  - { min_minor: 3000001, max_minor: 4000000, base_minor: 27697 }
+  - { min_minor: 4000001, max_minor: 5000000, base_minor: 41545 }
+  - { min_minor: 5000001, max_minor: 7500000, base_minor: 62318 }
+  - { min_minor: 7500001, max_minor: 10000000, base_minor: 83090 }
+  - { min_minor: 10000001, max_minor: 15000000, base_minor: 117712 }
+  - { min_minor: 15000001, max_minor: 20000000, base_minor: 152333 }
+  - { min_minor: 20000001, max_minor: 30000000, base_minor: 207727 }
+  - { min_minor: 30000001, max_minor: 50000000, base_minor: 276969 }
+  - { min_minor: 50000001, max_minor: 75000000, base_minor: 415454 }
+  - { min_minor: 75000001, max_minor: 100000000, base_minor: 553938 }
+  - { min_minor: 100000001, max_minor: 200000000, base_minor: 629475 }
+  # PHP 6,294.75 plus 0.28875% of gross receipts exceeding PHP 2,000,000.
+  - min_minor: 200000001
+    max_minor: null
+    base_minor: 629475
+    rate: { numerator: 231, denominator: 80000, excess_over_minor: 200000000 }

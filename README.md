@@ -87,6 +87,12 @@ PERMIT_RECORDING_PROFILE=paired-measured-fees tests/e2e-pw/record-permit-scenari
 
 Each application signs one employee count of two and one shared floor area. The run checks two activity charges, one shared occupation fee and one shared premises fee. The assessment, simulated QR Ph payment and paid Bagisto invoice must agree at ₱7.50 for 100.00 m² and ₱8.50 for 100.01 m². The captures stay local and the live pilot stays inactive.
 
+## Renewal calculator
+
+The renewal calculator uses the adopted gross receipts for one activity and returns an itemized tax and fee estimate in centavos. The [Fresh Fish Retailer fixture](tests/Fixtures/renewal-fresh-fish.yaml) reproduces historical assessment CAL-2026-001 at ₱14,535.00, including ₱10,710.00 in business tax and ₱3,825.00 in other fees. The [Egg Dealer fixture](tests/Fixtures/renewal-egg-dealer.yaml) preserves the 23 fixed amounts and the final base-plus-rate formula from the legacy catalogue.
+
+For these development schedules, band bounds are inclusive, and each next band begins one centavo above the preceding maximum. The Egg Dealer schedule retains the source minimum of ₱1.00 and reports smaller bases as uncovered. The calculator uses exact rational arithmetic and rounds the completed tax line once, to the nearest centavo with halves rounded up. These boundary and rounding choices are explicit in the development fixtures. The calculator has no checkout or pilot activation entry point.
+
 ## Browser rehearsals
 
 Install the JavaScript dependencies and Chromium for Playwright:

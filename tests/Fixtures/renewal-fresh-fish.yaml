@@ -1,0 +1,22 @@
+# Historical regression CAL-2026-001. The centavo boundary and half-up rule are development choices.
+schedule:
+  code: IPIL-LEGACY-4509EE7784DE9AA0
+  rounding: half_up
+  bands:
+    # 2.52% × 50% through PHP 400,000.00.
+    - min_minor: 0
+      max_minor: 40000000
+      base_minor: 0
+      rate: { numerator: 63, denominator: 5000, excess_over_minor: 0 }
+    # PHP 5,040 plus 1.26% × 50% of receipts over PHP 400,000, from the next centavo.
+    - min_minor: 40000001
+      max_minor: null
+      base_minor: 504000
+      rate: { numerator: 63, denominator: 10000, excess_over_minor: 40000000 }
+other_fees:
+  health: { label: Health Certificate, amount_minor: 10000 }
+  laminated-id: { label: Laminated ID, amount_minor: 2500 }
+  mayors-permit: { label: Renewal Mayor’s Permit Fee, amount_minor: 100000 }
+  occupation: { label: Occupation Fee, amount_minor: 10000 }
+  solid-waste: { label: Solid Waste Management, amount_minor: 250000 }
+  weights-and-measures: { label: Weight & Measure, amount_minor: 10000 }
