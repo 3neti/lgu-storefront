@@ -47,6 +47,7 @@ if ($mode === 'setup') {
         'database/migrations/2026_12_18_100000_add_per_activity_renewal_receipts.php',
         'database/migrations/2026_12_18_110000_select_renewal_fee_revision.php',
         'database/migrations/2026_12_18_120000_version_renewal_assessments.php',
+        'database/migrations/2026_12_18_130000_create_renewal_treasury_adjustments.php',
     ];
     if (Artisan::call('migrate', ['--path' => $migrations, '--force' => true]) !== 0) {
         throw new RuntimeException(Artisan::output());

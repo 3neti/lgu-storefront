@@ -2,7 +2,10 @@
 
 namespace App\Http\Controllers\Domain\BusinessPermits;
 
+use App\Domain\BusinessPermits\BusinessPermitApplication;
+use App\Domain\BusinessPermits\PilotActivation;
 use App\Domain\BusinessPermits\ReceiptGroups;
+use App\Domain\BusinessPermits\RenewalTreasuryAdjustments;
 use App\Domain\BusinessPermits\TreasuryWorkflow;
 use App\Http\Controllers\Controller;
 use Illuminate\Http\RedirectResponse;
@@ -18,26 +21,38 @@ class TreasuryController extends Controller
             ->join('business_permit_assessments as assessments', 'assessments.id', '=', 'payments.assessment_id')
             ->join('business_permit_applications as applications', 'applications.id', '=', 'assessments.application_id')
             ->leftJoin('business_permit_collections as collections', 'collections.payment_id', '=', 'payments.id')
+            ->leftJoin('permit_renewal_treasury_adjustments as adjustments', 'adjustments.payment_id', '=', 'payments.id')
             ->where('payments.status', 'provider_confirmed')
-            ->select('payments.id', 'payments.amount_minor', 'payments.provider_confirmed_at', 'applications.business_name', 'applications.fee_name', 'collections.recorded_at as collection_recorded_at', 'collections.receipt_completed_at')
+            ->select('payments.id', 'payments.amount_minor', 'payments.provider_confirmed_at', 'applications.business_name', 'applications.fee_name', 'collections.recorded_at as collection_recorded_at', 'collections.receipt_completed_at', 'adjustments.status as adjustment_status')
+            ->orderByRaw("CASE WHEN adjustments.status = 'treasury_review' THEN 0 WHEN adjustments.id IS NOT NULL THEN 1 ELSE 2 END")
             ->orderByDesc('payments.id')->paginate(20);
 
         return view('business-permits.treasury-index', compact('payments'));
     }
 
-    public function show(int $payment): View
+    public function show(int $payment, RenewalTreasuryAdjustments $adjustments): View
     {
         $record = DB::table('business_permit_payment_requests as payments')
             ->join('business_permit_assessments as assessments', 'assessments.id', '=', 'payments.assessment_id')
             ->join('business_permit_applications as applications', 'applications.id', '=', 'assessments.application_id')
             ->where('payments.id', $payment)->where('payments.status', 'provider_confirmed')
-            ->select('payments.*', 'applications.business_name', 'applications.owner_name', 'applications.fee_name')->first();
+            ->select('payments.*', 'applications.id as application_id', 'applications.renews_issuance_id', 'applications.business_name', 'applications.owner_name', 'applications.fee_name')->first();
         abort_unless($record, 404);
         $collection = DB::table('business_permit_collections')->where('payment_id', $payment)->first();
         $receipts = $collection ? ReceiptGroups::receipts($collection) : collect();
         $allocations = $collection ? ReceiptGroups::forCollection($collection) : [];
 
-        return view('business-permits.treasury-show', compact('record', 'collection', 'receipts', 'allocations'));
+        $adjustment = $record->renews_issuance_id
+            ? DB::table('permit_renewal_treasury_adjustments')->where('payment_id', $payment)->first()
+            : null;
+        $activities = $record->renews_issuance_id && $collection?->receipt_completed_at
+            && app()->environment('local', 'testing') && ! app(PilotActivation::class)->current()
+            && ! DB::table('business_permit_authorizations')->where('application_id', $record->application_id)->exists()
+            ? BusinessPermitApplication::findOrFail($record->application_id)->renewalActivities()
+            : [];
+        $supplementalQr = $adjustments->qr($adjustment);
+
+        return view('business-permits.treasury-show', compact('record', 'collection', 'receipts', 'allocations', 'adjustment', 'activities', 'supplementalQr'));
     }
 
     public function collect(int $payment, TreasuryWorkflow $workflow): RedirectResponse
@@ -55,5 +70,33 @@ class TreasuryController extends Controller
         $workflow->recordReceipt($payment, $data['receipt_number'], $data['receipt_date'], $actor->id, $actor->name, group: $data['receipt_group'] ?? ReceiptGroups::GENERAL);
 
         return redirect()->route('admin.permit-treasury.show', $payment)->with('status', 'Official receipt details recorded.');
+    }
+
+    public function correctRenewal(Request $request, int $payment, RenewalTreasuryAdjustments $adjustments): RedirectResponse
+    {
+        $input = $request->validate([
+            'activity' => 'required|string|max:80',
+            'gross_receipts' => ['required', 'string', 'regex:/\A[0-9]{1,10}(?:\.[0-9]{1,2})?\z/'],
+            'reason' => 'required|string|max:1000',
+        ]);
+        [$pesos, $centavos] = array_pad(explode('.', $input['gross_receipts'], 2), 2, '0');
+        $actor = auth('admin')->user();
+        $adjustments->record($payment, $input['activity'], (int) $pesos * 100 + (int) str_pad($centavos, 2, '0'), $input['reason'], $actor->id, $actor->name);
+
+        return redirect()->route('admin.permit-treasury.show', $payment)->with('status', 'Renewal correction recorded. Permit release is on hold.');
+    }
+
+    public function generateSupplement(int $payment, RenewalTreasuryAdjustments $adjustments): RedirectResponse
+    {
+        $adjustments->generateQr($payment, auth('admin')->id());
+
+        return redirect()->route('admin.permit-treasury.show', $payment)->with('status', 'Supplemental simulation QR generated.');
+    }
+
+    public function reconcileSupplement(int $payment, RenewalTreasuryAdjustments $adjustments): RedirectResponse
+    {
+        $adjustments->reconcile($payment, auth('admin')->id());
+
+        return redirect()->route('admin.permit-treasury.show', $payment)->with('status', 'Supplemental simulated payment confirmed. The release hold remains in place.');
     }
 }

@@ -116,6 +116,9 @@ class PermitReleaseWorkflow
     {
         $application = DB::table('business_permit_applications')->where('id', $applicationId)->lockForUpdate()->first();
         abort_unless($application, 404);
+        if ($application->renews_issuance_id && app(RenewalTreasuryAdjustments::class)->holdsRelease($applicationId)) {
+            throw ValidationException::withMessages(['authorization' => 'Permit release is on hold for a Treasury renewal correction.']);
+        }
         if ($application->status !== 'reviewed') {
             throw ValidationException::withMessages(['authorization' => 'A reviewed application is required.']);
         }

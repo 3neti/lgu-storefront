@@ -105,6 +105,28 @@ class LocalPermitSimulation extends XChangePartnerClient
         ];
     }
 
+    public function renewalSupplementReference(object $adjustment): string
+    {
+        if (! $this->enabled() || (int) $adjustment->delta_minor <= 0) {
+            throw new RuntimeException('The adjustment is outside the local permit simulation.');
+        }
+
+        return 'SIM-RENEWAL-SUPPLEMENT-'.$adjustment->id;
+    }
+
+    public function checkRenewalSupplement(object $adjustment): array
+    {
+        if ($adjustment->simulation_reference !== $this->renewalSupplementReference($adjustment)) {
+            throw new RuntimeException('The supplemental payment reference does not match.');
+        }
+
+        return [
+            'target_amount_minor' => (int) $adjustment->delta_minor,
+            'collected_total_minor' => (int) $adjustment->delta_minor,
+            'is_fully_collected' => true,
+        ];
+    }
+
     private function verifyReference(object $payment, string $code): void
     {
         if (! hash_equals($this->reference($payment), $code)) {

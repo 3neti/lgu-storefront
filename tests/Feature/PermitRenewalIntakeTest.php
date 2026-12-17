@@ -201,6 +201,71 @@ test('an issued Fresh Fish Retailer permit carries forward into a signed renewal
             ->and(app(ReceiptDocument::class)->render($draft->id))->toStartWith('%PDF-')
             ->and(app(PilotActivation::class)->current())->toBeNull();
 
+        $this->app->instance('env', 'testing');
+        $this->app->instance(XChangePartnerClient::class, new class extends LocalPermitSimulation
+        {
+            public function enabled(): bool
+            {
+                return app()->environment('testing');
+            }
+        });
+        $storefrontTheme = themes()->current()->code;
+        $originalReceipt = DB::table('business_permit_receipts')->find($receipt);
+        $originalCollection = DB::table('business_permit_collections')->where('payment_id', $renewalPayment)->sole();
+        $originalInvoice = $invoice->getAttributes();
+        $treasuryPage = route('admin.permit-treasury.show', $renewalPayment);
+        $generate = route('admin.permit-treasury.renewal-supplement.qr', $renewalPayment);
+        $reconcile = route('admin.permit-treasury.renewal-supplement.reconcile', $renewalPayment);
+        $this->actingAs($preparer, 'admin');
+        foreach (['1400000.00' => 63_000, '1200000.00' => -63_000] as $gross => $delta) {
+            DB::beginTransaction();
+            try {
+                $this->post(route('admin.permit-treasury.renewal-correction', $renewalPayment), [
+                    'activity' => $sku, 'gross_receipts' => $gross, 'reason' => 'Corrected gross receipts from Treasury review.',
+                ])->assertRedirect($treasuryPage)->assertSessionHasNoErrors();
+                if (! themes()->exists('municipal')) {
+                    themes()->loadThemes();
+                }
+                themes()->set('municipal');
+                $adjustment = DB::table('permit_renewal_treasury_adjustments')->where('payment_id', $renewalPayment)->sole();
+                expect((int) $adjustment->delta_minor)->toBe($delta)
+                    ->and((int) $adjustment->revised_minor)->toBe(1_453_500 + $delta)
+                    ->and((int) $adjustment->revision_id)->toBe($revisionId);
+                $authorize = fn () => $release->authorize($draft->id, 'TEST-BLOCKED-AUTH', true, $approver->id, $approver->name);
+                expect($authorize)->toThrow(ValidationException::class, 'Permit release is on hold');
+
+                if ($delta > 0) {
+                    $this->post($generate)->assertRedirect($treasuryPage)->assertSessionHasNoErrors();
+                    $this->post($generate)->assertRedirect($treasuryPage)->assertSessionHasNoErrors();
+                    $this->get($treasuryPage)->assertOk()->assertSee('Simulated supplemental QR Ph')->assertSee('₱630.00');
+                    $this->post($reconcile)->assertRedirect($treasuryPage)->assertSessionHasNoErrors();
+                    $this->post($reconcile)->assertRedirect($treasuryPage)->assertSessionHasNoErrors();
+                    $settled = DB::table('permit_renewal_treasury_adjustments')->find($adjustment->id);
+                    expect($settled->status)->toBe('supplement_confirmed')
+                        ->and((int) $settled->confirmed_minor)->toBe(63_000)
+                        ->and($settled->simulation_reference)->toBe('SIM-RENEWAL-SUPPLEMENT-'.$adjustment->id);
+                    $this->get($treasuryPage)->assertOk()->assertSee('Supplemental receipting is pending.');
+                } else {
+                    expect($adjustment->status)->toBe('treasury_review')->and($adjustment->simulation_reference)->toBeNull();
+                    $this->get(route('admin.permit-treasury.index'))->assertOk()->assertSee('Treasury review required');
+                    $this->get($treasuryPage)->assertOk()->assertSee('Awaiting Treasury decision on the overpayment.');
+                    $this->post($generate)->assertSessionHasErrors('treasury_correction');
+                }
+
+                expect($authorize)->toThrow(ValidationException::class, 'Permit release is on hold')
+                    ->and(DB::table('business_permit_assessments')->find($assessmentId))->toEqual($approved)
+                    ->and(DB::table('business_permit_payment_requests')->find($renewalPayment))->toEqual($confirmed)
+                    ->and(DB::table('business_permit_collections')->find($originalCollection->id))->toEqual($originalCollection)
+                    ->and(DB::table('business_permit_receipts')->find($receipt))->toEqual($originalReceipt)
+                    ->and($invoice->fresh()->getAttributes())->toEqual($originalInvoice)
+                    ->and(DB::table('business_permit_authorizations')->where('application_id', $draft->id)->exists())->toBeFalse();
+            } finally {
+                DB::rollBack();
+            }
+        }
+        themes()->set($storefrontTheme);
+        $this->actingAs($customer, 'customer');
+
         $issuedOn = now()->toDateString();
         $validFrom = now()->addYear()->addDay()->toDateString();
         $validUntil = now()->addYears(2)->toDateString();

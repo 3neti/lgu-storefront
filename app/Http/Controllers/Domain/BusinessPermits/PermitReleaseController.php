@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Domain\BusinessPermits;
 
 use App\Domain\BusinessPermits\PermitIssuanceWorkflow;
 use App\Domain\BusinessPermits\PermitReleaseWorkflow;
+use App\Domain\BusinessPermits\RenewalTreasuryAdjustments;
 use App\Http\Controllers\Controller;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -44,7 +45,9 @@ class PermitReleaseController extends Controller
 
         $receipts = DB::table('business_permit_receipts')->where('collection_id', $record->collection_id)->orderBy('id')->get();
 
-        return view('business-permits.release-show', compact('record', 'authorization', 'issuance', 'receipts'));
+        $treasuryHold = app(RenewalTreasuryAdjustments::class)->holdsRelease($application);
+
+        return view('business-permits.release-show', compact('record', 'authorization', 'issuance', 'receipts', 'treasuryHold'));
     }
 
     public function issue(Request $request, int $application, PermitIssuanceWorkflow $workflow): RedirectResponse

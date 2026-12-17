@@ -152,6 +152,12 @@ PERMIT_RECORDING_PROFILE=renewal-correction tests/e2e-pw/record-permit-scenario.
 
 The Chromium case corrects Egg Dealer receipts from ₱2.1 million to ₱2 million after a replacement fee revision is published for new renewals. It checks that the original shared fee still applies and that the simulated payment and new Bagisto invoice equal ₱20,829.75.
 
+### Correct a paid and receipted renewal in Treasury
+
+In **Permit Treasury**, open a receipted renewal before permit authorization and record the corrected receipts for one activity with a reason. The correction uses the original pinned fee revision and records the revised calculation separately from the original assessment, payment, invoice, collection, and official receipt.
+
+An increase can be confirmed through supplemental simulated QR Ph in the local store. A decrease goes to the Treasury review queue. Both cases keep permit release on hold. An increase awaits supplemental receipting, and a decrease awaits an explicit Treasury decision. This development flow makes no live payment or refund.
+
 ## Browser rehearsals
 
 Install the JavaScript dependencies and Chromium for Playwright:

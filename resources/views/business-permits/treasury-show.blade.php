@@ -36,5 +36,55 @@
                 @endforeach
             @else<p class="mt-3 text-sm">Record the treasury collection first.</p>@endif
         </section>
+        @if ($adjustment)
+            @php($money = fn ($minor) => '₱'.number_format($minor / 100, 2))
+            <section class="permit-admin__card">
+                <h2 class="text-lg font-semibold">Treasury renewal correction</h2>
+                <p role="status">Permit release is on hold.</p>
+                <dl class="mt-3">
+                    <dt>Original amount</dt><dd>{{ $money($adjustment->original_minor) }}</dd>
+                    <dt>Revised amount</dt><dd>{{ $money($adjustment->revised_minor) }}</dd>
+                    <dt>{{ $adjustment->delta_minor > 0 ? 'Additional amount' : 'Overpayment for review' }}</dt>
+                    <dd>{{ $money(abs($adjustment->delta_minor)) }}</dd>
+                    <dt>Reason</dt><dd>{{ $adjustment->reason }}</dd>
+                </dl>
+                @if ($adjustment->status === 'treasury_review')
+                    <p>Awaiting Treasury decision on the overpayment.</p>
+                @elseif ($adjustment->status === 'supplement_confirmed')
+                    <p>Supplemental simulated payment confirmed. Supplemental receipting is pending.</p>
+                @elseif ($supplementalQr)
+                    <p>Development simulation. No money will be collected.</p>
+                    <img width="240" height="240" alt="Simulated supplemental QR Ph" src="data:image/png;base64,{{ $supplementalQr }}">
+                    <form method="POST" action="{{ route('admin.permit-treasury.renewal-supplement.reconcile', $record->id) }}">
+                        @csrf
+                        <button class="primary-button" type="submit">Check supplemental payment</button>
+                    </form>
+                @elseif ($adjustment->status === 'supplement_due' && $activities)
+                    <form method="POST" action="{{ route('admin.permit-treasury.renewal-supplement.qr', $record->id) }}">
+                        @csrf
+                        <button class="primary-button" type="submit">Generate supplemental simulated QR Ph</button>
+                    </form>
+                @endif
+            </section>
+        @elseif ($activities)
+            <section class="permit-admin__card">
+                <h2 class="text-lg font-semibold">Correct a receipted renewal</h2>
+                <p>Record a Treasury correction before permit authorization. The original assessment, invoice, and receipt stay intact.</p>
+                <form class="mt-3 flex max-w-xl flex-col gap-2" method="POST" action="{{ route('admin.permit-treasury.renewal-correction', $record->id) }}">
+                    @csrf
+                    <label for="treasury-activity">Activity</label>
+                    <select id="treasury-activity" class="rounded border p-2" name="activity">
+                        @foreach ($activities as $sku => $label)
+                            <option value="{{ $sku }}" @selected(old('activity') === $sku)>{{ $label }}</option>
+                        @endforeach
+                    </select>
+                    <label for="treasury-gross">Corrected gross receipts in pesos</label>
+                    <input id="treasury-gross" class="rounded border p-2" name="gross_receipts" inputmode="decimal" maxlength="13" value="{{ old('gross_receipts') }}" required>
+                    <label for="treasury-reason">Reason for correction</label>
+                    <textarea id="treasury-reason" class="rounded border p-2" name="reason" maxlength="1000" required>{{ old('reason') }}</textarea>
+                    <button class="primary-button self-start" type="submit">Record Treasury correction</button>
+                </form>
+            </section>
+        @endif
     </div>
 </x-admin::layouts>

@@ -14,6 +14,7 @@ use App\Domain\BusinessPermits\PermitQuestionIntake;
 use App\Domain\BusinessPermits\PermitRenewals;
 use App\Domain\BusinessPermits\PermitRulePin;
 use App\Domain\BusinessPermits\ReceiptDocument;
+use App\Domain\BusinessPermits\RenewalTreasuryAdjustments;
 use App\Domain\BusinessPermits\StaffWorkflowExecution;
 use App\Http\Requests\SaveBusinessPermitApplicationRequest;
 use Illuminate\Http\RedirectResponse;
@@ -116,6 +117,10 @@ class BusinessPermitApplicationController extends Controller
                     $permitPending = 'Waiting for post-payment certification from '.$offices->join(', ', ' and ').'.';
                 }
             }
+        }
+
+        if ($businessPermit->renews_issuance_id && app(RenewalTreasuryAdjustments::class)->holdsRelease($businessPermit->id)) {
+            $permitPending = 'Permit release is on hold for a Treasury renewal correction.';
         }
 
         $officeTask = DB::table('permit_office_work as work')

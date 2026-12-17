@@ -157,7 +157,7 @@ class AppServiceProvider extends ServiceProvider
         ]]));
 
         config()->set('acl', array_merge(config('acl', []), [[
-            'key' => 'permit-treasury', 'name' => 'Permit treasury', 'route' => ['admin.permit-treasury.index', 'admin.permit-treasury.show', 'admin.permit-treasury.collect', 'admin.permit-treasury.receipt'], 'sort' => 5,
+            'key' => 'permit-treasury', 'name' => 'Permit treasury', 'route' => ['admin.permit-treasury.index', 'admin.permit-treasury.show', 'admin.permit-treasury.collect', 'admin.permit-treasury.receipt', 'admin.permit-treasury.renewal-correction', 'admin.permit-treasury.renewal-supplement.qr', 'admin.permit-treasury.renewal-supplement.reconcile'], 'sort' => 5,
         ]]));
 
         config()->set('acl', array_merge(config('acl', []), [
