@@ -8,6 +8,7 @@ return [
         'enabled' => env('PERMIT_LOCAL_SIMULATION', false),
         'revision_id' => env('PERMIT_LOCAL_SIMULATION_REVISION'),
         'instant_definition_id' => env('PERMIT_LOCAL_SIMULATION_DEFINITION'),
+        'renewal_inquiry' => env('PERMIT_LOCAL_SIMULATION_RENEWAL_INQUIRY', 'confirmed'),
         'renewal_assessment_id' => env('PERMIT_LOCAL_SIMULATION_RENEWAL_ASSESSMENT'),
         'staff_customer_id' => env('PERMIT_LOCAL_SIMULATION_STAFF_CUSTOMER'),
         'staff_definition_id' => env('PERMIT_LOCAL_SIMULATION_STAFF_DEFINITION'),

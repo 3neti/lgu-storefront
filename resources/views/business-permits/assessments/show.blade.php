@@ -38,7 +38,7 @@
         @if ($record->status === 'submitted' && bouncer()->hasPermission('permit-assessments.verify'))<section class="permit-admin__card"><h2 class="text-lg font-semibold">Verify assessment</h2><p class="mt-2 text-sm text-gray-500">Confirm the charges and their legal references. The verifier must not have prepared or submitted this assessment.</p><form class="mt-4" method="POST" action="{{ route('admin.permit-assessments.verify', $record->id) }}">@csrf<button class="primary-button" type="submit">Verify snapshot</button></form></section>@endif
         @if ($record->status === 'verified' && bouncer()->hasPermission('permit-assessments.approve'))<section class="permit-admin__card"><h2 class="text-lg font-semibold">Approve assessment</h2><p class="mt-2 text-sm text-gray-500">The approver must be different from the preparer, submitter, and verifier. Approval applies only to this verified snapshot.</p><form class="mt-4" method="POST" action="{{ route('admin.permit-assessments.approve', $record->id) }}">@csrf<button class="primary-button" type="submit">Approve assessment</button></form></section>@endif
         @if ($renewal && $record->status === 'approved' && bouncer()->hasPermission('permit-assessments')
-            && (! $payment || ($payment->status === 'ready' && ! $payment->pay_code && ! $payment->attempt_reference)))
+            && (! $payment || $payment->status === 'closed_unpaid' || ($payment->status === 'ready' && ! $payment->pay_code && ! $payment->attempt_reference)))
             <section class="permit-admin__card">
                 <h2 class="text-lg font-semibold">Return signed renewal for correction</h2>
                 <p>Returning the renewal cancels the unpaid checkout and asks the applicant to sign again.</p>
@@ -48,6 +48,12 @@
                     <textarea id="correction-reason" name="reason" class="rounded border p-2" maxlength="1000" required>{{ old('reason') }}</textarea>
                     <button type="submit" class="secondary-button self-start">Return renewal for correction</button>
                 </form>
+            </section>
+        @endif
+        @if ($renewal && $payment?->attempt_reference && in_array($payment->status, ['awaiting_payment', 'review_required'], true) && bouncer()->hasPermission('permit-treasury'))
+            <section class="permit-admin__card">
+                <h2 class="text-lg font-semibold">Reconcile an issued QR before correction</h2>
+                <a href="{{ route('admin.permit-treasury.show', $payment->id) }}">Open Treasury reconciliation</a>
             </section>
         @endif
         @if ($renewal)

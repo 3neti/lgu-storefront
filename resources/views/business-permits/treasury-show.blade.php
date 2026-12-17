@@ -6,6 +6,27 @@
         <div><a class="permit-admin__back" href="{{ route('admin.permit-treasury.index') }}">← Permit treasury</a><h1 class="mt-3 permit-admin__title">{{ $record->business_name }}</h1><p class="mt-2 permit-admin__muted">{{ $record->fee_name }} · {{ $record->owner_name }}</p></div>
         @if (session('status'))<p role="status" class="permit-admin__notice permit-admin__notice--success">{{ session('status') }}</p>@endif
         @if ($errors->any())<div role="alert" class="permit-admin__notice permit-admin__notice--error">@foreach ($errors->all() as $error)<p>{{ $error }}</p>@endforeach</div>@endif
+        @if ($record->status !== 'provider_confirmed')
+            <section class="permit-admin__card">
+                <h2 class="text-lg font-semibold">Original renewal QR Ph</h2>
+                <p>Amount ₱{{ number_format($record->amount_minor / 100, 2) }} · {{ $record->attempt_reference }}</p>
+                @if ($record->status === 'closed_unpaid')
+                    <p>The original request is final and unpaid. Return the renewal from its assessment before opening a new checkout.</p>
+                    <a href="{{ route('admin.permit-assessments.show', $record->assessment_id) }}">Open renewal assessment</a>
+                @else
+                    <p>Replacement checkout stays blocked until Treasury reconciles this request.</p>
+                    @if ($record->provider_checked_at)
+                        <p>Last checked {{ $record->provider_checked_at }} UTC · Provider amount ₱{{ number_format($record->provider_collected_minor / 100, 2) }}</p>
+                    @endif
+                    @if (app()->environment('local', 'testing') && ! app(\App\Domain\BusinessPermits\PilotActivation::class)->current())
+                        <form method="POST" action="{{ route('admin.permit-treasury.renewal-payment.reconcile', $record->id) }}">
+                            @csrf
+                            <button class="primary-button" type="submit">Reconcile original QR for correction</button>
+                        </form>
+                    @endif
+                @endif
+            </section>
+        @else
         <section class="permit-admin__card"><h2 class="text-lg font-semibold">Provider-confirmed payment</h2><p class="mt-3">Amount: ₱{{ intdiv($record->amount_minor, 100) }}.{{ str_pad((string) ($record->amount_minor % 100), 2, '0', STR_PAD_LEFT) }}</p><p class="mt-2 text-sm">Reference: {{ $record->external_reference }}</p><p class="mt-2 text-sm">Provider confirmed: {{ $record->provider_confirmed_at }} UTC</p></section>
         <section class="permit-admin__card"><h2 class="text-lg font-semibold">Treasury collection</h2>
             @if ($collection)<p class="mt-3">Recorded by {{ $collection->recorded_by_name }} · {{ $collection->recorded_at }} UTC</p>
@@ -116,6 +137,7 @@
                     <button class="primary-button self-start" type="submit">Record Treasury correction</button>
                 </form>
             </section>
+        @endif
         @endif
     </div>
 </x-admin::layouts>

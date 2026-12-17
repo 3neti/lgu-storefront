@@ -10,6 +10,7 @@ use App\Domain\BusinessPermits\PermitDeclaration;
 use App\Domain\BusinessPermits\PermitIssuanceWorkflow;
 use App\Domain\BusinessPermits\PermitOrderWorkflow;
 use App\Domain\BusinessPermits\PermitReleaseWorkflow;
+use App\Domain\BusinessPermits\PermitRenewals;
 use App\Domain\BusinessPermits\PermitRulePin;
 use App\Domain\BusinessPermits\PilotActivation;
 use App\Domain\BusinessPermits\PublicPermitVerification;
@@ -19,6 +20,7 @@ use App\Domain\BusinessPermits\WorkflowDefinitionRepository;
 use App\Domain\BusinessPermits\XChangePartnerClient;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
+use Symfony\Component\HttpKernel\Exception\HttpException;
 use Tests\TestCase;
 use Webkul\Customer\Models\Customer;
 use Webkul\Product\Models\Product;
@@ -175,8 +177,108 @@ test('an issued Fresh Fish Retailer permit carries forward into a signed renewal
         config(['permit-workflow.simulation.renewal_assessment_id' => null]);
         expect(fn () => $payments->check($renewalPayment, $customer->id))->toThrow(ValidationException::class, 'Online payment is unavailable');
         config(['permit-workflow.simulation.renewal_assessment_id' => $assessmentId]);
-        $payments->check($renewalPayment, $customer->id);
-        $payments->check($renewalPayment, $customer->id);
+        $returnForCorrection = fn () => $workflow->requestRenewalCorrection($assessmentId, $preparer->id, $preparer->name, 'Correct receipts.');
+        expect($returnForCorrection)->toThrow(ValidationException::class, 'Treasury must reconcile');
+
+        DB::beginTransaction();
+        try {
+            config(['permit-workflow.simulation.renewal_inquiry' => 'pending']);
+            $this->app->instance('env', 'testing');
+            $this->app->instance(XChangePartnerClient::class, new class extends LocalPermitSimulation
+            {
+                protected function renewalEnvironmentEnabled(): bool
+                {
+                    return app()->environment('testing');
+                }
+            });
+            $theme = themes()->current()->code;
+            $this->actingAs($preparer, 'admin');
+            $reconciliation = route('admin.permit-treasury.renewal-payment.reconcile', $renewalPayment);
+            $treasuryPayment = route('admin.permit-treasury.show', $renewalPayment);
+            $this->post($reconciliation)->assertRedirect($treasuryPayment)->assertSessionHasNoErrors();
+            $this->post($reconciliation)->assertRedirect($treasuryPayment)->assertSessionHasNoErrors();
+            if (! themes()->exists('municipal')) {
+                themes()->loadThemes();
+            }
+            themes()->set('municipal');
+            $this->get($treasuryPayment)->assertOk()->assertSee('Replacement checkout stays blocked');
+            themes()->set($theme);
+            $this->actingAs($customer, 'customer')->get(route('business-permits.payment.show', $renewalPayment))
+                ->assertOk()->assertSee('Treasury is reconciling')->assertDontSee('QR Ph payment instructions');
+            $this->app->instance('env', 'local');
+            $pending = DB::table('business_permit_payment_requests')->find($renewalPayment);
+            expect($pending->status)->toBe('awaiting_payment')->and($pending->qr_image)->toBeNull()
+                ->and($pending->renewal_correction_started_at)->not->toBeNull()
+                ->and($payments->prepare($assessmentId, $preparer->id))->toBe($renewalPayment)
+                ->and($order->invoices()->count())->toBe(0)
+                ->and($returnForCorrection)->toThrow(ValidationException::class, 'Treasury must reconcile');
+            expect(DB::table('business_permit_payment_events')->where('payment_id', $renewalPayment)
+                ->where('action', 'renewal_correction_check_started')->count())->toBe(1);
+
+            $uncertain = new PaymentWorkflow($assessments, new class extends LocalPermitSimulation
+            {
+                public function inquiry(object $payment, string $code): array
+                {
+                    return [
+                        'target_amount_minor' => (int) $payment->amount_minor, 'collected_total_minor' => 0,
+                        'is_fully_collected' => false, 'is_terminal' => true,
+                    ];
+                }
+            });
+            $uncertain->reconcileRenewalCorrection($renewalPayment, $preparer->id);
+            expect(DB::table('business_permit_payment_requests')->find($renewalPayment)->status)->toBe('review_required')
+                ->and($returnForCorrection)->toThrow(ValidationException::class, 'Treasury must reconcile');
+
+            config(['permit-workflow.simulation.renewal_inquiry' => 'final_unpaid']);
+            $payments->reconcileRenewalCorrection($renewalPayment, $preparer->id);
+            $payments->reconcileRenewalCorrection($renewalPayment, $preparer->id);
+            expect(DB::table('business_permit_payment_requests')->find($renewalPayment)->status)->toBe('closed_unpaid')
+                ->and(DB::table('business_permit_payment_events')->where('payment_id', $renewalPayment)
+                    ->where('action', 'provider_closed_unpaid')->count())->toBe(1);
+
+            $returnForCorrection();
+            expect($order->fresh()->status)->toBe('canceled')
+                ->and($order->invoices()->count())->toBe(0)
+                ->and(DB::table('business_permit_payment_requests')->find($renewalPayment)->status)->toBe('superseded')
+                ->and(fn () => $payments->initiate($renewalPayment, $customer->id))
+                ->toThrow(HttpException::class, 'This payment request was replaced');
+            $workflow->saveDraft($draft->id, $customer->id, ['renewal_receipts' => '1400000.00']);
+            $signedRenewal = app(PermitDeclaration::class);
+            $correctedDeclaration = $signedRenewal->prepare($draft->fresh(), []);
+            $signedRenewal->record($correctedDeclaration, [
+                'review_token' => $signedRenewal->reviewToken($correctedDeclaration), 'signature' => $signature, 'undertaking' => '1',
+            ]);
+            app(PermitRenewals::class)->pin($draft->fresh(), $correctedDeclaration);
+            $workflow->submit($draft->id, $customer->id, $customer->first_name);
+            $workflow->review($draft->id, ApplicationStatus::UnderReview, $preparer->id, $preparer->name, null);
+            $workflow->review($draft->id, ApplicationStatus::Reviewed, $preparer->id, $preparer->name, null);
+            $revisedId = $assessments->start($draft->id, $preparer->id, $preparer->name);
+            $assessments->submit($revisedId, $preparer->id, $preparer->name);
+            $assessments->verify($revisedId, $verifier->id, $verifier->name);
+            $assessments->approve($revisedId, $approver->id, $approver->name);
+            config([
+                'permit-workflow.simulation.renewal_assessment_id' => $revisedId,
+                'permit-workflow.simulation.renewal_inquiry' => 'confirmed',
+            ]);
+            $replacement = $payments->prepare($revisedId, $preparer->id);
+            expect($replacement)->not->toBe($renewalPayment)
+                ->and($payments->prepare($revisedId, $preparer->id))->toBe($replacement)
+                ->and((int) DB::table('business_permit_payment_requests')->find($replacement)->amount_minor)->toBe(1_516_500);
+        } finally {
+            DB::rollBack();
+            $this->app->instance('env', 'local');
+            $this->app->instance(XChangePartnerClient::class, new LocalPermitSimulation);
+            config([
+                'permit-workflow.simulation.renewal_assessment_id' => $assessmentId,
+                'permit-workflow.simulation.renewal_inquiry' => 'confirmed',
+            ]);
+        }
+
+        $payments->reconcileRenewalCorrection($renewalPayment, $preparer->id);
+        $payments->reconcileRenewalCorrection($renewalPayment, $preparer->id);
+        expect($returnForCorrection)->toThrow(ValidationException::class, 'Treasury must reconcile')
+            ->and(DB::table('business_permit_payment_events')->where('payment_id', $renewalPayment)
+                ->where('action', 'provider_confirmed')->count())->toBe(1);
         $confirmed = DB::table('business_permit_payment_requests')->find($renewalPayment);
         expect($confirmed->attempt_reference)->toBe('SIM-RENEWAL-'.$renewalPayment)
             ->and($confirmed->status)->toBe('provider_confirmed')

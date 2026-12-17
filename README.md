@@ -144,7 +144,7 @@ The Chromium profile previews and publishes the ₱21,118.50 paired revision, ta
 
 On an approved renewal assessment, staff can enter a reason and choose **Return renewal for correction**. The applicant reviews the change and signs again. The original signature and assessment stay in the record, the earlier unpaid Bagisto order is canceled, and its payment link returns HTTP 410. Staff review, verify, and approve the corrected assessment against the original fee revision before opening a new checkout.
 
-This path is available before QR Ph instructions are issued. Payments with issued instructions require a separate reconciliation or adjustment process.
+When QR Ph instructions already exist, open **Permit Treasury** and choose **Reconcile original QR for correction**. The old QR is hidden from the applicant while Treasury checks it. A provider-confirmed payment proceeds to collection and official receipt. The correction can proceed to re-signing only after the provider explicitly confirms the original QR is closed and unpaid. Pending, partial, mismatched, or unavailable results keep replacement checkout blocked. The final-unpaid outcome is supported by the local simulator. The live client does not establish irreversible QR closure.
 
 ```sh
 PERMIT_RECORDING_PROFILE=renewal-correction tests/e2e-pw/record-permit-scenario.sh

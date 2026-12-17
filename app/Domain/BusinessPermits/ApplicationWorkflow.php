@@ -107,8 +107,13 @@ class ApplicationWorkflow
                         throw ValidationException::withMessages(['correction' => 'Payment is being processed. Retry after it finishes.']);
                     }
                     $paymentLock = $lock;
-                    if ($payment->status !== 'ready' || $payment->pay_code || $payment->attempt_reference) {
-                        throw ValidationException::withMessages(['correction' => 'A renewal can be returned only before payment instructions have been issued.']);
+                    $unused = $payment->status === 'ready' && ! $payment->pay_code && ! $payment->attempt_reference;
+                    $closedUnpaid = $payment->status === 'closed_unpaid' && $payment->renewal_correction_started_at
+                        && $payment->provider_checked_at && ! $payment->provider_confirmed_at
+                        && (int) $payment->provider_target_minor === (int) $payment->amount_minor
+                        && $payment->provider_collected_minor !== null && (int) $payment->provider_collected_minor === 0;
+                    if (! $unused && ! $closedUnpaid) {
+                        throw ValidationException::withMessages(['correction' => 'Treasury must reconcile any issued QR Ph and confirm it is closed unpaid before returning the renewal.']);
                     }
                     $order = app(PermitOrderWorkflow::class)->existing($assessmentId, $assessment->approved_hash);
                     if (! $order || $order->invoices()->exists() || ! app(OrderRepository::class)->cancel($order)) {

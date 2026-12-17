@@ -97,22 +97,45 @@ class PaymentWorkflow
         $this->reconcile($paymentId, $staffId === PermitSystemActor::ID ? 'system' : 'admin', $staffId);
     }
 
-    private function reconcile(int $paymentId, string $actorType, int $actorId): void
+    public function reconcileRenewalCorrection(int $paymentId, int $staffId): void
     {
-        Cache::lock('permit-payment:'.$paymentId, 120)->block(5, function () use ($paymentId, $actorType, $actorId) {
+        abort_unless(app()->environment('local', 'testing'), 404);
+        abort_if(app(PilotActivation::class)->current(), 409);
+        $this->reconcile($paymentId, 'admin', $staffId, forCorrection: true);
+    }
+
+    private function reconcile(int $paymentId, string $actorType, int $actorId, bool $forCorrection = false): void
+    {
+        Cache::lock('permit-payment:'.$paymentId, 120)->block(5, function () use ($paymentId, $actorType, $actorId, $forCorrection) {
             $payment = $this->paymentForActor($paymentId, $actorType, $actorId);
             $this->validateCurrent($payment);
+            $assessment = DB::table('business_permit_assessments')->find($payment->assessment_id);
+            $pin = app(PermitRulePin::class)->find($assessment->application_id);
+            if ($forCorrection) {
+                abort_unless(isset($pin['renewal']) && $payment->attempt_reference && $payment->pay_code, 404);
+            }
             if ($payment->status === 'provider_confirmed') {
                 app(PermitOrderWorkflow::class)->invoiceIfLinked($payment);
 
                 return;
             }
-            if ($payment->status !== 'awaiting_payment' || ! $payment->pay_code) {
+            if ($forCorrection && $payment->status === 'closed_unpaid') {
+                return;
+            }
+            if ((! $forCorrection && $payment->status !== 'awaiting_payment')
+                || ($forCorrection && ! in_array($payment->status, ['awaiting_payment', 'review_required'], true)) || ! $payment->pay_code) {
                 throw ValidationException::withMessages(['payment' => 'Payment status is not available.']);
             }
-            $assessment = DB::table('business_permit_assessments')->find($payment->assessment_id);
-            $this->requireRenewalSimulation($assessment, app(PermitRulePin::class)->find($assessment->application_id));
+            $this->requireRenewalSimulation($assessment, $pin);
             app(PermitOrderWorkflow::class)->checkBeforePayment($assessment);
+            if ($forCorrection && ! $payment->renewal_correction_started_at) {
+                DB::transaction(function () use ($paymentId, $actorId) {
+                    DB::table('business_permit_payment_requests')->where('id', $paymentId)->update([
+                        'renewal_correction_started_at' => now(), 'qr_image' => null, 'updated_at' => now(),
+                    ]);
+                    $this->record($paymentId, 'renewal_correction_check_started', 'admin', $actorId);
+                });
+            }
             try {
                 $collection = $this->client->inquiry($payment, Crypt::decryptString($payment->pay_code));
             } catch (UnexpectedValueException) {
@@ -122,6 +145,19 @@ class PaymentWorkflow
             $target = $collection['target_amount_minor'];
             $received = $collection['collected_total_minor'];
             $full = $collection['is_fully_collected'];
+            // A terminal flag or a locally expired QR alone does not prove the provider has closed the payment.
+            if ($forCorrection && $target === (int) $payment->amount_minor && $received === 0 && ! $full
+                && $collection['is_terminal'] && ($collection['cannot_accept_payment'] ?? false) === true) {
+                DB::transaction(function () use ($paymentId, $actorId, $target) {
+                    DB::table('business_permit_payment_requests')->where('id', $paymentId)->update([
+                        'status' => 'closed_unpaid', 'qr_image' => null, 'provider_target_minor' => $target,
+                        'provider_collected_minor' => 0, 'provider_checked_at' => now(), 'updated_at' => now(),
+                    ]);
+                    $this->record($paymentId, 'provider_closed_unpaid', 'admin', $actorId);
+                });
+
+                return;
+            }
             if ($target !== (int) $payment->amount_minor || $received < 0 || $received > $target || ($full && $received !== $target) || (! $full && ($received > 0 || $collection['is_terminal']))) {
                 DB::transaction(function () use ($paymentId, $actorType, $actorId, $target, $received) {
                     DB::table('business_permit_payment_requests')->where('id', $paymentId)->update(['status' => 'review_required', 'qr_image' => null, 'provider_target_minor' => $target, 'provider_collected_minor' => $received, 'provider_checked_at' => now(), 'updated_at' => now()]);
@@ -133,8 +169,8 @@ class PaymentWorkflow
             if ($full) {
                 $payment = $this->paymentForActor($paymentId, $actorType, $actorId);
                 $this->validateCurrent($payment);
-                DB::transaction(function () use ($paymentId, $actorType, $actorId, $target, $received) {
-                    DB::table('business_permit_payment_requests')->where('id', $paymentId)->where('status', 'awaiting_payment')->update(['status' => 'provider_confirmed', 'qr_image' => null, 'provider_target_minor' => $target, 'provider_collected_minor' => $received, 'provider_checked_at' => now(), 'provider_confirmed_at' => now(), 'updated_at' => now()]);
+                DB::transaction(function () use ($paymentId, $actorType, $actorId, $target, $received, $payment) {
+                    DB::table('business_permit_payment_requests')->where('id', $paymentId)->where('status', $payment->status)->update(['status' => 'provider_confirmed', 'qr_image' => null, 'provider_target_minor' => $target, 'provider_collected_minor' => $received, 'provider_checked_at' => now(), 'provider_confirmed_at' => now(), 'updated_at' => now()]);
                     $this->record($paymentId, 'provider_confirmed', $actorType, $actorId);
                     $applicationId = DB::table('business_permit_payment_requests as payments')
                         ->join('business_permit_assessments as assessments', 'assessments.id', '=', 'payments.assessment_id')
@@ -144,7 +180,7 @@ class PaymentWorkflow
                 app(PermitOrderWorkflow::class)->invoiceIfLinked($payment);
             } else {
                 DB::transaction(function () use ($paymentId, $actorType, $actorId, $target, $received) {
-                    DB::table('business_permit_payment_requests')->where('id', $paymentId)->where('status', 'awaiting_payment')->update(['provider_target_minor' => $target, 'provider_collected_minor' => $received, 'provider_checked_at' => now(), 'updated_at' => now()]);
+                    DB::table('business_permit_payment_requests')->where('id', $paymentId)->update(['provider_target_minor' => $target, 'provider_collected_minor' => $received, 'provider_checked_at' => now(), 'updated_at' => now()]);
                     $this->record($paymentId, 'provider_pending', $actorType, $actorId);
                 });
             }

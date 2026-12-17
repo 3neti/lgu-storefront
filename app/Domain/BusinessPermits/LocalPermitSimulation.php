@@ -97,6 +97,18 @@ class LocalPermitSimulation extends XChangePartnerClient
     {
         $this->verifyReference($payment, $code);
 
+        if (str_starts_with($code, 'SIM-RENEWAL-')) {
+            $outcome = config('permit-workflow.simulation.renewal_inquiry', 'confirmed');
+            if (in_array($outcome, ['pending', 'final_unpaid'], true)) {
+                return [
+                    'target_amount_minor' => (int) $payment->amount_minor,
+                    'collected_total_minor' => 0, 'is_fully_collected' => false,
+                    'is_terminal' => $outcome === 'final_unpaid',
+                    'cannot_accept_payment' => $outcome === 'final_unpaid',
+                ];
+            }
+        }
+
         return [
             'target_amount_minor' => (int) $payment->amount_minor,
             'collected_total_minor' => (int) $payment->amount_minor,
