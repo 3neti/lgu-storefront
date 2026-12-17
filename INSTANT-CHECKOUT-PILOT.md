@@ -116,6 +116,12 @@ The command refuses to start while a pilot is active. It creates a separate test
 
 The output directory contains browser recordings, both downloaded PDFs per workflow, and the completed workflow references. Set `PERMIT_RECORDING_DIR` to choose the parent directory and `PERMIT_PLAYWRIGHT_MODULE` if Node needs the path to an installed Playwright module.
 
+## Development acceptance
+
+Project maintainers can approve any classification for development exercises and act in the Treasury and permitting roles using test accounts. Use simulated QR Ph and test receipt and permit numbers. These decisions apply to the development environment. Each licensing LGU supplies its own commissioning approvals for live use.
+
+The pricing suite checks the 58-row development fee mapping and the paired Fresh Fish Retailer and Egg Dealer scenarios. It verifies the mapped amounts and confirms that unresolved determinations withhold the total. The browser rehearsal uses representative classifications to exercise self-service, office coordination, and staff review with a ₱5.00 simulated checkout and both PDF downloads. See the [rehearsal commands](README.md#browser-rehearsals).
+
 ## Go-live checklist for the first SKU
 
 Record the approvals and the supervised transaction results in the [Treasury and permitting office sign-off packet](INSTANT-CHECKOUT-PILOT-SIGN-OFF.md).

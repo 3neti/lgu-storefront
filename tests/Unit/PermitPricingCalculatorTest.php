@@ -2,6 +2,30 @@
 
 use App\Domain\BusinessPermits\CommissioningRulePreview;
 use App\Domain\BusinessPermits\PermitPricingCalculator;
+use Symfony\Component\Yaml\Yaml;
+
+dataset('development catalogue fee mapping', function () {
+    $report = file(__DIR__.'/../../resources/catalog/development-mayor-permit-fee-mapping-review.md', FILE_IGNORE_NEW_LINES);
+    foreach ($report as $row) {
+        if (! str_starts_with($row, '| MAYOR-')) {
+            continue;
+        }
+        [, $sku, , $price, $disposition] = array_map('trim', explode('|', $row));
+        yield $sku => [$sku, $disposition === 'Mapped to preview' ? (int) str_replace([',', '.'], '', $price) : null];
+    }
+});
+
+test('the development catalogue matches the separately recorded fee mapping', function (string $sku, ?int $expected) {
+    $draft = Yaml::parseFile(__DIR__.'/../../resources/catalog/development-mayor-permit-fees-58-classifications.yaml');
+    $result = (new PermitPricingCalculator(new CommissioningRulePreview))->calculate($draft, $sku, 1, '25.00', false);
+
+    expect(array_keys($result['lines']))->toBe(['component:mayors-permit'])
+        ->and($result['lines']['component:mayors-permit']['amount_minor'])->toBe($expected)
+        ->and($result['lines']['component:mayors-permit']['source'])->toBe('SKU: '.$sku)
+        ->and($result['total_minor'])->toBe($expected)
+        ->and($result['status'])->toBe($expected === null ? 'review_required' : 'complete')
+        ->and(array_column($result['tasks'], 'office'))->toBe($expected === null ? ['treasury'] : []);
+})->with('development catalogue fee mapping');
 
 function permitPricingDraft(): array
 {

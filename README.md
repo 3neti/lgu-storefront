@@ -90,6 +90,14 @@ node tests/e2e-pw/local-rehearsal.cjs all
 
 Choose `self-service`, `office`, or `staff` instead of `all` to run one workflow. Every run uses ₱5.00 in simulated payment and verifies both PDF downloads. The command requires an inactive pilot and scopes temporary checkout settings to the test applicant. Cleanup runs on success, failure, or interruption, with a ten-minute expiry as a fallback. Synthetic application and document records remain in the local database. The command prints the path to the recordings, PDFs, and workflow references.
 
+To replay the exact Admin-published Ipil staff workflow, run:
+
+```sh
+node tests/e2e-pw/local-rehearsal.cjs staff --ipil-v3
+```
+
+The municipality configured for local simulation must already have [the Ipil v3 YAML](app/Domain/BusinessPermits/Definitions/staff-permit.v3.yaml) published as `staff_permit` version 3. The run checks the published YAML against the repository copy and the recorded SHA-256, pins the test application to that definition, and verifies the version and hash through release. See `Result.json` alongside the two PDFs and recording. This staff rehearsal uses a test-applicant simulation scope and leaves the pilot inactive throughout.
+
 ## Code locations
 
 - `app/Domain/BusinessPermits/` contains the permit workflows and the versioned YAML definitions under `Definitions/`.

@@ -10,9 +10,11 @@ const base = 'http://lgu.test';
 const modes = ['self-service', 'office', 'staff'];
 const selected = process.argv[2] || 'all';
 const root = path.resolve(__dirname, '../..');
+const ipil = process.argv[3] === '--ipil-v3';
 
-if (process.argv.length > 3 || !['all', ...modes].includes(selected)) {
+if (process.argv.length > 4 || (process.argv[3] && (!ipil || selected !== 'staff')) || !['all', ...modes].includes(selected)) {
     console.error('Usage: node tests/e2e-pw/local-rehearsal.cjs [all|self-service|office|staff]');
+    console.error('       node tests/e2e-pw/local-rehearsal.cjs staff --ipil-v3');
     process.exit(1);
 }
 
@@ -53,7 +55,7 @@ async function rehearse(mode) {
         path.join(__dirname, 'local-rehearsal-state.php'), mode, action, ...(application ? [application] : []),
     ], {
         cwd: root, encoding: 'utf8',
-        env: { ...process.env, LGU_REHEARSAL_TOKEN: token, LGU_REHEARSAL_PASSWORD: password },
+        env: { ...process.env, LGU_REHEARSAL_TOKEN: token, LGU_REHEARSAL_PASSWORD: password, LGU_REHEARSAL_IPIL_V3: ipil ? '1' : '0' },
     }));
 
     let browser;

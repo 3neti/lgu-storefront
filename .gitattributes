@@ -1,5 +1,8 @@
 * text=auto eol=lf
 
+# Preserve the exact bytes of the Admin-published workflow.
+/app/Domain/BusinessPermits/Definitions/staff-permit.v3.yaml -text whitespace=cr-at-eol
+
 *.blade.php diff=html
 *.css diff=css
 *.html diff=html

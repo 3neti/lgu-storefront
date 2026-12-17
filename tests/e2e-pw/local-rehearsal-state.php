@@ -29,8 +29,9 @@ if (PHP_SAPI !== 'cli' || ! LocalPermitSimulation::enabledForLocalStorefront()) 
 
 $mode = $argv[1] ?? '';
 $action = $argv[2] ?? '';
+$ipil = getenv('LGU_REHEARSAL_IPIL_V3') === '1';
 $token = getenv('LGU_REHEARSAL_TOKEN') ?: '';
-if (! in_array($mode, ['self-service', 'office', 'staff'], true) || ! preg_match('/\A[a-f0-9]{24}\z/', $token)) {
+if (! in_array($mode, ['self-service', 'office', 'staff'], true) || ($ipil && $mode !== 'staff') || ! preg_match('/\A[a-f0-9]{24}\z/', $token)) {
     throw new RuntimeException('Invalid rehearsal request.');
 }
 
@@ -69,7 +70,7 @@ if ($action === 'start') {
         throw new RuntimeException('The rehearsal needs an inactive pilot and a fresh test applicant.');
     }
 
-    $state = DB::transaction(function () use ($cache, $key, $mode, $password, $token, $revision, $reference, $expires, $pilot) {
+    $state = DB::transaction(function () use ($cache, $key, $mode, $ipil, $password, $token, $revision, $reference, $expires, $pilot) {
         $municipality = DB::table('permit_rule_revisions')->where('id', $revision)->value('municipality_key');
         if (! $municipality) {
             throw new RuntimeException('Configure the local development rule revision before running a rehearsal.');
@@ -88,9 +89,22 @@ if ($action === 'start') {
             'status' => true, 'is_verified' => true,
         ]);
         $activation = null;
+        $expectedHash = null;
         if ($mode === 'staff') {
-            $definition = DB::table('permit_workflow_definitions')->where('municipality_key', $municipality)
-                ->where('workflow', 'staff_permit')->whereNotNull('published_at')->latest('version')->value('id');
+            $published = DB::table('permit_workflow_definitions')->where('municipality_key', $municipality)
+                ->where('workflow', 'staff_permit')->whereNotNull('published_at');
+            if ($ipil) {
+                $expectedHash = '8ae96d842a245b660e845b895f248feefc385142a83e95dcdea756d06a88cfba';
+                $source = app_path('Domain/BusinessPermits/Definitions/staff-permit.v3.yaml');
+                $record = $published->where('version', 3)->first();
+                if (! $record || ! is_file($source) || hash_file('sha256', $source) !== $expectedHash
+                    || $record->definition_hash !== $expectedHash || hash('sha256', $record->definition) !== $expectedHash) {
+                    throw new RuntimeException('The published Ipil staff workflow v3 must match the exact repository YAML and SHA-256.');
+                }
+                $definition = $record->id;
+            } else {
+                $definition = $published->latest('version')->value('id');
+            }
             if (! $definition) {
                 $repository = app(WorkflowDefinitionRepository::class);
                 $yaml = file_get_contents(app_path('Domain/BusinessPermits/Definitions/staff-permit.v1.yaml'));
@@ -114,7 +128,8 @@ if ($action === 'start') {
         }
 
         $state = ['email' => $email, 'customer' => $customer->id, 'activation' => $activation,
-            'definition' => (int) $definition, 'municipality' => $municipality, 'admin' => (int) $admin, 'mode' => $mode];
+            'definition' => (int) $definition, 'municipality' => $municipality, 'admin' => (int) $admin, 'mode' => $mode,
+            'expected_hash' => $expectedHash];
         $cache->put($key, $state, $expires);
 
         return $state;
@@ -137,7 +152,10 @@ $application = DB::table('business_permit_applications as application')
     ->where('application.id', $id)->where('application.customer_id', $state['customer'])->where('application.fee_sku', $sku)
     ->whereColumn('run.definition_hash', 'definition.definition_hash')->where('run.definition_id', $state['definition'])
     ->where('pin.pilot_activation_id', $state['activation'])
-    ->sole(['pin.premises_altered', 'pin.revision_id', 'run.completed_at', 'run.definition_hash']);
+    ->sole(['pin.premises_altered', 'pin.revision_id', 'run.completed_at', 'run.definition_hash', 'definition.version']);
+if ($ipil && ((int) $application->version !== 3 || $application->definition_hash !== $state['expected_hash'])) {
+    throw new RuntimeException('The application is not pinned to the exact published Ipil staff workflow v3.');
+}
 if ($state['activation'] && ((int) $application->revision_id !== $revision || (bool) $application->premises_altered !== ($mode === 'office'))) {
     throw new RuntimeException('The submitted application does not match the rehearsal rules.');
 }
@@ -152,7 +170,7 @@ if ($action === 'verify') {
     if (! $application->completed_at || $confirmed->status !== 'provider_confirmed' || (int) $confirmed->provider_collected_minor !== 500) {
         throw new RuntimeException('The pinned workflow did not complete with exactly PHP 5.00 collected.');
     }
-    $reply(['application' => $id, 'definition' => $state['definition'], 'hash' => $application->definition_hash]);
+    $reply(['application' => $id, 'definition' => $state['definition'], 'version' => (int) $application->version, 'hash' => $application->definition_hash]);
 
     return;
 }
