@@ -302,3 +302,38 @@
     font: 13px/1.6 ui-monospace, SFMono-Regular, Consolas, monospace;
     tab-size: 2;
 }
+
+.permit-workflow-studio {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    gap: 1rem;
+    align-items: start;
+    margin-bottom: 1rem;
+}
+
+.permit-workflow-studio textarea {
+    min-height: 32rem;
+}
+
+.permit-workflow-canvas {
+    max-height: 34rem;
+    overflow: auto;
+    border: 1px solid #dbe5ef;
+    border-radius: .65rem;
+    background: #f6f9fc;
+    color: #183650;
+}
+
+.permit-workflow-canvas:empty { display: none; }
+.permit-workflow-canvas svg { display: block; min-width: max-content; }
+.permit-workflow-canvas svg text { font: 12px system-ui, sans-serif; fill: currentColor; }
+.permit-workflow-canvas .workflow-node { fill: #fff; stroke: #aac0d3; }
+.permit-workflow-canvas .workflow-start { fill: #e2f2f0; stroke: #438279; }
+.permit-workflow-canvas .workflow-title { font-size: 14px; font-weight: 650; }
+.permit-workflow-canvas .workflow-edge { fill: none; stroke: #557992; stroke-width: 1.5; }
+.permit-workflow-canvas .workflow-branch { stroke: #82633e; }
+.permit-workflow-canvas .workflow-outcome { paint-order: stroke; stroke: #f6f9fc; stroke-width: 5px; stroke-linejoin: round; }
+
+@media (max-width: 1050px) {
+    .permit-workflow-studio { grid-template-columns: minmax(0, 1fr); }
+}

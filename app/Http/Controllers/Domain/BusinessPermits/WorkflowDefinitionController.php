@@ -6,6 +6,7 @@ use App\Domain\BusinessPermits\ConfigurableWorkflowDefinition;
 use App\Domain\BusinessPermits\StaffWorkflowEvidenceValidator;
 use App\Domain\BusinessPermits\WorkflowDefinitionRepository;
 use Illuminate\Database\UniqueConstraintViolationException;
+use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -18,6 +19,7 @@ class WorkflowDefinitionController
 {
     private const TEMPLATES = [
         'staff' => ['Staff review', 'staff-permit.v1.yaml'],
+        'ipil-rehearsal' => ['Staff review · Ipil rehearsal', 'staff-permit.v2.yaml'],
         'office' => ['Office coordination', 'office-permit.v1.yaml'],
         'instant' => ['Self-service with municipal system actor', 'instant-permit.v2.yaml'],
     ];
@@ -53,6 +55,25 @@ class WorkflowDefinitionController
             'template' => $template, 'templates' => array_map(fn ($item) => $item[0], self::TEMPLATES),
             'yaml' => $yaml, 'municipality' => $municipality, 'municipalities' => $municipalities, 'source' => $source,
         ]);
+    }
+
+    public function preview(Request $request, ConfigurableWorkflowDefinition $schema, StaffWorkflowEvidenceValidator $evidence): JsonResponse
+    {
+        $data = $request->validate(['yaml' => 'required|string|max:65536']);
+        try {
+            $workflow = $schema->validate($data['yaml']);
+        } catch (RuntimeException $exception) {
+            return response()->json(['message' => $exception->getMessage()], 422);
+        }
+
+        $error = null;
+        try {
+            $this->validateDefinition($data['yaml'], $evidence);
+        } catch (RuntimeException $exception) {
+            $error = $exception->getMessage();
+        }
+
+        return response()->json(['workflow' => $workflow, 'error' => $error]);
     }
 
     public function store(Request $request, WorkflowDefinitionRepository $repository, StaffWorkflowEvidenceValidator $evidence): RedirectResponse

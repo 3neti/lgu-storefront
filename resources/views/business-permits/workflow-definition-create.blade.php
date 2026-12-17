@@ -7,7 +7,7 @@
             <div>
                 <a class="permit-admin__back" href="{{ route('admin.permit-commissioning.definitions.index') }}">← Workflow definitions</a>
                 <h1>Create workflow draft</h1>
-                <p>Start from a template or paste YAML. Saved versions are immutable, so make edits before saving.</p>
+                <p>Define the steps, responsible roles, and outcomes for this workflow. Save a draft for review when it is ready.</p>
             </div>
         </div>
         @if ($errors->any())
@@ -16,7 +16,7 @@
             </ul>
         @endif
 
-        <div class="permit-admin__layout">
+        <div class="permit-workflow-studio">
             <form method="POST" action="{{ route('admin.permit-commissioning.definitions.store') }}" class="permit-admin__card permit-admin__stack">
                 @csrf
                 @if ($source)
@@ -35,8 +35,12 @@
                 <div><button class="primary-button">Save and review draft</button></div>
             </form>
 
-            <aside class="permit-admin__card permit-admin__stack" aria-label="Workflow templates">
-                <h2>Workflow templates</h2>
+            @include('business-permits.workflow-diagram')
+        </div>
+
+        <details class="permit-admin__card permit-admin__disclosure" @if (! $yaml) open @endif>
+            <summary>Workflow templates</summary>
+            <div class="permit-admin__stack mt-4">
                 <p class="permit-admin__muted">Open a template to load its starting YAML.</p>
                 <div class="permit-admin__links">
                     @foreach ($templates as $key => $label)
@@ -46,7 +50,7 @@
                         <a href="{{ route('admin.permit-maintenance.offices') }}">Manage municipality offices <span aria-hidden="true">→</span></a>
                     @endif
                 </div>
-            </aside>
-        </div>
+            </div>
+        </details>
     </div>
 </x-admin::layouts>

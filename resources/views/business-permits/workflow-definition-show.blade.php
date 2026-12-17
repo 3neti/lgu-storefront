@@ -24,6 +24,16 @@
             </div>
         @endif
 
+        @if ($workflow)
+            <div class="permit-workflow-studio">
+                <section class="permit-admin__card permit-admin__stack">
+                    <h2>Source YAML</h2>
+                    <pre class="permit-admin__yaml permit-workflow-canvas" dir="ltr">{{ $record->definition }}</pre>
+                </section>
+                @include('business-permits.workflow-diagram')
+            </div>
+        @endif
+
         <div class="permit-admin__layout">
             <div class="permit-admin__stack">
                 @if ($workflow)
@@ -54,10 +64,12 @@
                         </div>
                     </div>
                 @endif
-                <details class="permit-admin__card permit-admin__disclosure" @if (! $workflow) open @endif>
+                @unless ($workflow)
+                <details class="permit-admin__card permit-admin__disclosure" open>
                     <summary>View source YAML</summary>
                     <pre class="permit-admin__yaml" dir="ltr">{{ $record->definition }}</pre>
                 </details>
+                @endunless
             </div>
 
             <aside class="permit-admin__card permit-admin__stack" aria-label="Publication">

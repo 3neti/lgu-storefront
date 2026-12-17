@@ -9,7 +9,8 @@
         ['Assessments', 'admin.permit-assessments.index', 'admin.permit-assessments.*', 'permit-assessments'],
         ['Treasury', 'admin.permit-treasury.index', 'admin.permit-treasury.*', 'permit-treasury'],
         ['Issuance & release', 'admin.permit-release.index', 'admin.permit-release.*', 'permit-release'],
-        ['Permit Workflow', 'admin.permit-commissioning.show', 'admin.permit-commissioning.*', 'permit-commissioning'],
+        ['Workflow definitions', 'admin.permit-commissioning.definitions.index', 'admin.permit-commissioning.definitions.*', 'permit-commissioning'],
+        ['Permit Workflow', 'admin.permit-commissioning.show', 'admin.permit-commissioning.show', 'permit-commissioning'],
         ['Offices & staff', 'admin.permit-maintenance.offices', 'admin.permit-maintenance.*', 'permit-maintenance'],
     ];
 @endphp

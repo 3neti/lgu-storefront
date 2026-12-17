@@ -115,6 +115,7 @@ class AppServiceProvider extends ServiceProvider
                 'admin.permit-commissioning.definitions.index',
                 'admin.permit-commissioning.definitions.create',
                 'admin.permit-commissioning.definitions.store',
+                'admin.permit-commissioning.definitions.preview',
                 'admin.permit-commissioning.definitions.show',
                 'admin.permit-commissioning.definitions.publish',
                 'admin.permit-starters.show',

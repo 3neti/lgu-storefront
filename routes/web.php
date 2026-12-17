@@ -87,6 +87,7 @@ Route::prefix(config('app.admin_url'))->middleware(['admin', NoCacheMiddleware::
     Route::post('/permit-workflow/templates/{template}/select', [PermitPdfTemplateController::class, 'select'])->whereNumber('template')->name('admin.permit-commissioning.templates.select');
     Route::get('/permit-workflow/definitions', [WorkflowDefinitionController::class, 'index'])->name('admin.permit-commissioning.definitions.index');
     Route::get('/permit-workflow/definitions/create', [WorkflowDefinitionController::class, 'create'])->name('admin.permit-commissioning.definitions.create');
+    Route::post('/permit-workflow/definitions/preview', [WorkflowDefinitionController::class, 'preview'])->name('admin.permit-commissioning.definitions.preview');
     Route::post('/permit-workflow/definitions', [WorkflowDefinitionController::class, 'store'])->name('admin.permit-commissioning.definitions.store');
     Route::get('/permit-workflow/definitions/{definition}', [WorkflowDefinitionController::class, 'show'])->whereNumber('definition')->name('admin.permit-commissioning.definitions.show');
     Route::post('/permit-workflow/definitions/{definition}/publish', [WorkflowDefinitionController::class, 'publish'])->whereNumber('definition')->name('admin.permit-commissioning.definitions.publish');

@@ -49,3 +49,22 @@ test('permit reviewers without commissioning access cannot create workflow defin
 
     $this->actingAs($admin, 'admin')->post(route('admin.permit-commissioning.definitions.store'), [])->assertStatus(401);
 });
+
+test('the Ipil workflow editor previews live transitions without saving or publishing', function () {
+    $admin = Admin::factory()->create(['status' => true]);
+    $route = 'admin.permit-commissioning.definitions.';
+    $yaml = file_get_contents(app_path('Domain/BusinessPermits/Definitions/staff-permit.v2.yaml'));
+    $before = DB::table('permit_workflow_definitions')->count();
+
+    $this->actingAs($admin, 'admin')->get(route($route.'create', ['template' => 'ipil-rehearsal']))
+        ->assertOk()->assertSee('Workflow flowchart')->assertSee('version: 2');
+    $this->postJson(route($route.'preview'), ['yaml' => $yaml])->assertOk()
+        ->assertJsonPath('workflow.steps.review.transitions.changes_requested', 'amend')
+        ->assertJsonPath('workflow.steps.amend.transitions.resubmitted', 'review')
+        ->assertJsonPath('error', null);
+    $this->postJson(route($route.'preview'), ['yaml' => str_replace('changes_requested: amend', 'changes_requested: missing', $yaml)])
+        ->assertUnprocessable()->assertJsonPath('message', 'Invalid workflow transition.');
+    $this->postJson(route($route.'preview'), ['yaml' => 'steps: ['])
+        ->assertUnprocessable()->assertJsonPath('message', 'Invalid workflow YAML.');
+    expect(DB::table('permit_workflow_definitions')->count())->toBe($before);
+});
