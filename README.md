@@ -101,6 +101,14 @@ In **My applications**, open a released Fresh Fish Retailer permit and choose **
 
 The development calculation uses declared gross receipts as the assessment basis and supports a single configured activity. Signed corrections, multi-activity calculation, and renewal checkout are outside this slice. This setup does not activate the pilot.
 
+Run the Fresh Fish Retailer renewal rehearsal with Chromium:
+
+```sh
+PERMIT_RECORDING_PROFILE=fresh-fish-renewal tests/e2e-pw/record-permit-scenario.sh
+```
+
+The profile starts with a released permit in a disposable MySQL database. Chromium checks the carried-forward business details and activity, signs the renewal for ₱1,300,000.00 in gross receipts, and uses three staff accounts to approve the seven-line ₱14,535.00 assessment. It verifies the applicant can see the total and checks the stored signature, pinned revision, and original permit. The runner leaves the live pilot inactive and saves screenshots and the result locally in `PERMIT_RECORDING_DIR` or a new temporary folder.
+
 ## Browser rehearsals
 
 Install the JavaScript dependencies and Chromium for Playwright:

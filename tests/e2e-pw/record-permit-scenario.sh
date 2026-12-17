@@ -13,6 +13,11 @@ case "${PERMIT_RECORDING_PROFILE:-}" in
         export PERMIT_RECORDING_DIR="${PERMIT_RECORDING_DIR:-$(mktemp -d "${TMPDIR:-/tmp}/lgu-blank-store.XXXXXXXX")}"
         mkdir -p "$PERMIT_RECORDING_DIR"
         ;;
+    fresh-fish-renewal)
+        export LGU_RECORDING_DB="$database"
+        export PERMIT_RECORDING_DIR="${PERMIT_RECORDING_DIR:-$(mktemp -d "${TMPDIR:-/tmp}/lgu-renewal.XXXXXXXX")}"
+        mkdir -p "$PERMIT_RECORDING_DIR"
+        ;;
 esac
 export PERMIT_RECORDING_URL="http://${PERMIT_RECORDING_HOST:-127.0.0.1}:8765"
 created=0
@@ -35,6 +40,18 @@ trap 'exit 143' TERM
 
 php tests/e2e-pw/permit-recording-db.php create "$database"
 created=1
+renewal_rehearsal() {
+    APP_ENV=testing APP_URL="$PERMIT_RECORDING_URL" DB_CONNECTION=mysql DB_URL='' DB_DATABASE="$database" CACHE_STORE=array MAIL_MAILER=array \
+        php tests/e2e-pw/renewal-rehearsal.php "$@"
+}
+if [[ "${PERMIT_RECORDING_PROFILE:-}" == fresh-fish-renewal ]]; then
+    renewal_revision="$(renewal_rehearsal setup)"
+    if [[ ! "$renewal_revision" =~ ^[1-9][0-9]*$ ]]; then
+        echo 'Could not prepare the disposable renewal fixture.' >&2
+        exit 1
+    fi
+    export PERMIT_DEVELOPMENT_RENEWAL_REVISION_ID="$renewal_revision"
+fi
 APP_ENV=testing APP_DEBUG=false APP_URL="$PERMIT_RECORDING_URL" DB_CONNECTION=mysql DB_URL='' DB_DATABASE="$database" SESSION_DRIVER=database CACHE_STORE=array RESPONSE_CACHE_DRIVER=array MAIL_MAILER=log QUEUE_CONNECTION="$queue_connection" \
     php -S 127.0.0.1:8765 -t public tests/e2e-pw/permit-recording-router.php > /private/tmp/lgu-permit-recording-server.log 2>&1 &
 server_pid=$!
@@ -57,6 +74,11 @@ case "${PERMIT_RECORDING_PROFILE:-}" in
             php artisan queue:work database --sleep=1 --tries=1 --timeout=30 > "$PERMIT_RECORDING_DIR/Import worker.log" 2>&1 &
         worker_pid=$!
         node tests/e2e-pw/blank-store-commissioning.cjs
+        ;;
+    fresh-fish-renewal)
+        node tests/e2e-pw/fresh-fish-renewal.cjs
+        renewal_rehearsal verify
+        echo "Renewal captures saved in $PERMIT_RECORDING_DIR"
         ;;
     commerce) APP_ENV=testing APP_URL="$PERMIT_RECORDING_URL" DB_CONNECTION=mysql DB_URL='' DB_DATABASE="$database" CACHE_STORE=array MAIL_MAILER=array node tests/e2e-pw/permit-commerce.cjs ;;
     pricing) node tests/e2e-pw/pricing-calculator.cjs ;;
