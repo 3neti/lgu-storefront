@@ -1,0 +1,31 @@
+default:
+  authority: Riverglen development measured Micro industry fee
+  components:
+    mayor-permit:
+      label: Mayor's Permit fee
+      office: treasury
+      outcome: fixed
+      minor: 200
+      scope: per_lob
+      product_sku: TEST-MEASURED-BASE
+    occupation:
+      label: Occupation fee
+      office: treasury
+      outcome: per_employee
+      unit_minor: 75
+      scope: per_application
+      product_sku: TEST-MEASURED-OCCUPATION
+    floor-area:
+      label: Floor-area fee
+      office: treasury
+      outcome: area_band
+      bands:
+        - {min: '0.00', max: '100.00', minor: 200}
+        - {min: '100.01', max: null, minor: 400}
+      scope: per_premises
+      product_sku: TEST-MEASURED-AREA
+categories:
+  manufacturing: {}
+skus:
+  MAYOR-MANUFACTURER-1:
+    category: manufacturing

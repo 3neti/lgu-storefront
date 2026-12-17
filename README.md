@@ -62,17 +62,20 @@ This exercises the permit lifecycle with synthetic data and simulated payment, t
 
 Build the Bagisto Admin editor with `npm install` followed by `npm run build:workflow-editor`. The workflow screen loads these assets when available and provides the plain YAML field as a fallback. Both editors use the same server-side preview and save validation.
 
-## Development measured fees
+## Commission measured fees
 
-The development-only measured-fee path can be enabled for one SKU with `PERMIT_DEVELOPMENT_MEASURED_FEE_SKU`. The [test fee YAML](tests/Fixtures/measured-permit-fees.yaml) uses `MAYOR-MANUFACTURER-1` with a fixed base, a per-employee component, and two floor-area bands. Create the three virtual charge products referenced in the fixture and use a published question revision with the `employee_count` and `floor_area_m2` keys, and review, publish, and select the fee YAML through the fixed-fee revision screen. Signed answers and the calculated lines are frozen at submission and carried into the independently approved assessment. The development setting is honored in local and testing environments.
+In **Permit Workflow**, publish and select the application questions first. A per-employee charge requires a shared integer `employee_count` question. An area charge requires a shared decimal `floor_area_m2` question in m², with a positive minimum and two decimal places. Both must be marked required where their rules apply.
+
+In **Fee rules editor**, import the LGU’s fee YAML, review the draft, then publish and select the revision for new staff-reviewed applications. The review shows the selected question revision and sample calculations. It checks floor-area coverage against the allowed answers and checks the virtual Bagisto charge products. Signed answers, the applicable rules, and the calculated lines are frozen at submission and carried into the independently approved assessment.
 
 Run both cases in Chromium with the [measured-fee rehearsal profile](tests/Fixtures/blank-store-commissioning/measured-fees/manifest.json):
 
 ```sh
 PERMIT_RECORDING_PROFILE=measured-fees tests/e2e-pw/record-permit-scenario.sh
+PERMIT_RECORDING_PROFILE=measured-fees PERMIT_MEASURED_FEE_LGU=riverglen tests/e2e-pw/record-permit-scenario.sh
 ```
 
-The profile enables the development SKU in the disposable recording store, imports the catalogue and questions, signs both applications with two employees, and checks the frozen evidence against simulated QR Ph and the native Bagisto order and paid invoice. Expected totals are ₱5.00 at 100.00 m² and ₱6.00 at 100.01 m². Invoices, screenshots, recordings and JSON evidence stay in the local recording directory. The live pilot stays inactive.
+Each profile commissions the same development SKU through Admin in a disposable store. The [Ipil schedule](tests/Fixtures/measured-permit-fees.yaml) totals ₱5.00 and ₱6.00 at 100.00 m² and 100.01 m² with two employees. The [Riverglen schedule](tests/Fixtures/riverglen-measured-permit-fees.yaml) totals ₱5.50 and ₱7.50 for those same signed inputs. The profile verifies simulated QR Ph, the Bagisto order and the paid invoice. Screenshots, recordings and JSON evidence stay in the local recording directory. The live pilot stays inactive.
 
 ## Browser rehearsals
 

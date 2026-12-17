@@ -21,8 +21,7 @@ $require($app->environment('testing') && preg_match('/\Algu_recording_[a-f0-9]{1
 
 $id = (int) $argv[1];
 $scenario = json_decode($argv[2], true, flags: JSON_THROW_ON_ERROR);
-$manifest = json_decode(file_get_contents(__DIR__.'/../Fixtures/blank-store-commissioning/measured-fees/manifest.json'), true, flags: JSON_THROW_ON_ERROR);
-$requiredAnswers = ['employee_count' => $manifest['employeeCount'], 'floor_area_m2' => $scenario['area']];
+$requiredAnswers = ['employee_count' => $scenario['employeeCount'], 'floor_area_m2' => $scenario['area']];
 
 $declaration = DB::table('permit_declarations')->where('application_id', $id)->sole();
 $signed = json_decode($declaration->declaration, true, flags: JSON_THROW_ON_ERROR);
@@ -38,7 +37,7 @@ $require($pin['measured_fee_evidence'] === $evidence && $evidence['inputs'] === 
     && $evidence['question_fingerprint'] === $signed['question_fingerprint'], 'frozen signed inputs');
 $area = $evidence['calculations']['component:floor-area'];
 $require($area['band']['min'] === $scenario['bandMin'] && $area['amount_minor'] === $scenario['areaFeeMinor'], 'floor-area band and fee');
-$require($evidence['calculations']['component:occupation']['amount_minor'] === 100, 'employee fee');
+$require($evidence['calculations']['component:occupation']['amount_minor'] === $scenario['employeeFeeMinor'], 'employee fee');
 $require($assessment->status === 'approved' && $assessment->approved_hash === hash('sha256', $assessment->snapshot_data), 'approved assessment hash');
 
 $payment = DB::table('business_permit_payment_requests')->where('assessment_id', $assessment->id)->sole();

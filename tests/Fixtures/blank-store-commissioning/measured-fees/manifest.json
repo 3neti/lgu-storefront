@@ -5,7 +5,18 @@
   "sku": "MAYOR-MANUFACTURER-1",
   "employeeCount": "2",
   "cases": [
-    { "area": "100.00", "bandMin": "0.00", "areaFeeMinor": 200, "totalMinor": 500 },
-    { "area": "100.01", "bandMin": "100.01", "areaFeeMinor": 300, "totalMinor": 600 }
-  ]
+    {
+      "area": "100.00",
+      "bandMin": "0.00",
+      "areaFeeMinor": 200,
+      "totalMinor": 500
+    },
+    {
+      "area": "100.01",
+      "bandMin": "100.01",
+      "areaFeeMinor": 300,
+      "totalMinor": 600
+    }
+  ],
+  "employeeFeeMinor": 100
 }

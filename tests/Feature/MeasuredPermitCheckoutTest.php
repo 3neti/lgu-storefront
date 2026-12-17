@@ -6,6 +6,7 @@ use App\Domain\BusinessPermits\AssessmentWorkflow;
 use App\Domain\BusinessPermits\BusinessPermitApplication;
 use App\Domain\BusinessPermits\FixedBusinessFees;
 use App\Domain\BusinessPermits\PaymentWorkflow;
+use App\Domain\BusinessPermits\PermitFeePreviewDraft;
 use App\Domain\BusinessPermits\PermitOrderWorkflow;
 use App\Domain\BusinessPermits\PermitRulePin;
 use App\Domain\BusinessPermits\PilotActivation;
@@ -23,13 +24,14 @@ use Webkul\User\Models\Role;
 uses(TestCase::class);
 
 dataset('signed area fee boundaries', [
-    'lower band upper bound' => ['100.00', '0.00', '2.00', 500],
-    'upper band lower bound' => ['100.01', '100.01', '3.00', 600],
+    'Ipil lower band upper bound' => ['ipil-development', 'measured-permit-fees.yaml', '100.00', '0.00', 50, '1.00', '2.00', 500],
+    'Ipil upper band lower bound' => ['ipil-development', 'measured-permit-fees.yaml', '100.01', '100.01', 50, '1.00', '3.00', 600],
+    'Riverglen with the same signed inputs' => ['riverglen-development', 'riverglen-measured-permit-fees.yaml', '100.01', '100.01', 75, '1.50', '4.00', 750],
 ]);
 
-test('signed measured fees stay frozen through QR Ph and the native invoice', function (string $area, string $band, string $areaFee, int $expected) {
+test('signed measured fees stay frozen through QR Ph and the native invoice', function (string $municipality, string $fixture, string $area, string $band, int $employeeRate, string $employeeFee, string $areaFee, int $expected) {
     $sku = 'MAYOR-MANUFACTURER-1';
-    $draft = Yaml::parseFile(__DIR__.'/../Fixtures/measured-permit-fees.yaml');
+    $draft = Yaml::parseFile(__DIR__.'/../Fixtures/'.$fixture);
     $product = Product::firstOrCreate(['sku' => $sku], ['type' => 'virtual', 'attribute_family_id' => 1]);
     DB::table('product_flat')->updateOrInsert(['product_id' => $product->id, 'sku' => $sku], ['name' => 'Micro industry', 'status' => 1, 'visible_individually' => 1]);
     foreach (['TEST-MEASURED-BASE', 'TEST-MEASURED-OCCUPATION', 'TEST-MEASURED-AREA'] as $chargeSku) {
@@ -38,23 +40,51 @@ test('signed measured fees stay frozen through QR Ph and the native invoice', fu
     $role = Role::factory()->create(['permission_type' => 'all']);
     [$preparer, $verifier, $approver] = Admin::factory()->count(3)->create(['role_id' => $role->id])->all();
     $revisions = app(FixedBusinessFees::class);
-    config(['permit-workflow.development_measured_fee_sku' => null]);
-    expect(fn () => $revisions->publish('measured-test', $draft, $preparer->id))
-        ->toThrow(ValidationException::class, 'configured development SKU');
-    config(['permit-workflow.development_measured_fee_sku' => $sku]);
-    $revision = $revisions->publish('measured-test', $draft, $preparer->id);
-    $revisions->selectRevision($revision);
+    DB::table('permit_offices')->insert(['municipality_key' => $municipality, 'code' => 'treasury', 'name' => 'Treasury']);
+    $this->actingAs($preparer, 'admin');
+    $this->post(route('admin.permit-commissioning.fees.calculate'), [
+        'sample' => 'saved-fees', 'intent' => 'import', 'municipality' => $municipality,
+        'draft_name' => 'Development measured draft', 'draft_yaml' => Yaml::dump($draft, 8),
+    ])->assertOk();
+    $saved = PermitFeePreviewDraft::where('name', 'Development measured draft')->sole();
+    $reviewFee = route('admin.permit-commissioning.fixed-fees.review', $saved->id);
+    $this->get($reviewFee)->assertOk()->assertSee('Select a published question revision')->assertDontSee('Publish measured-fee revision');
+    expect(fn () => $revisions->publish($municipality, $draft, $preparer->id))
+        ->toThrow(ValidationException::class, 'required non-negative employee count');
 
-    $fields = ['required' => true, 'minimum' => '0', 'maximum' => null];
+    $fields = ['required' => true, 'scope' => 'application', 'maximum' => null];
     $questions = json_encode([$sku => ['questions' => [
-        'employee_count' => $fields + ['label' => 'Employee count', 'type' => 'integer', 'precision' => 0, 'units' => ''],
-        'floor_area_m2' => $fields + ['label' => 'Floor area', 'type' => 'decimal', 'precision' => 2, 'units' => 'm²'],
+        'employee_count' => $fields + ['label' => 'Employee count', 'type' => 'integer', 'precision' => 0, 'units' => '', 'minimum' => '0'],
+        'floor_area_m2' => $fields + ['label' => 'Floor area', 'type' => 'decimal', 'precision' => 2, 'units' => 'm²', 'minimum' => '0.01'],
     ]]], JSON_THROW_ON_ERROR);
     $questionRevision = DB::table('permit_question_revisions')->insertGetId([
         'name' => 'Development measurements', 'questions' => $questions, 'workbook_values' => '[]',
         'fingerprint' => hash('sha256', $questions), 'created_at' => now(), 'created_by' => $preparer->id,
         'published_at' => now(), 'published_by' => $preparer->id,
     ]);
+    DB::table('permit_commissioning_settings')->updateOrInsert(['id' => 1], ['question_revision_id' => $questionRevision]);
+    $feeReview = $this->get($reviewFee)->assertOk()->assertSee('Publish measured-fee revision')->assertSee('question revision #'.$questionRevision);
+    $publishFee = route('admin.permit-commissioning.fixed-fees.publish', $saved->id);
+    $differentQuestions = (array) DB::table('permit_question_revisions')->find($questionRevision);
+    unset($differentQuestions['id']);
+    $questionRevision = DB::table('permit_question_revisions')->insertGetId($differentQuestions);
+    DB::table('permit_commissioning_settings')->where('id', 1)->update(['question_revision_id' => $questionRevision]);
+    $this->from($reviewFee)->post($publishFee, ['token' => $feeReview->viewData('token')])->assertSessionHasErrors('fixed_fees');
+    expect($revisions->published()->where('municipality_key', $municipality)->exists())->toBeFalse();
+    $feeReview = $this->get($reviewFee)->assertOk()->assertSee('question revision #'.$questionRevision);
+    $this->post($publishFee, ['token' => $feeReview->viewData('token')])
+        ->assertSessionHasNoErrors()->assertRedirect();
+    $revision = (int) $revisions->published()->where('municipality_key', $municipality)->value('id');
+    $this->post(route('admin.permit-commissioning.fixed-fees.select'), ['revision' => $revision])
+        ->assertSessionHasNoErrors()->assertRedirect();
+
+    $bands = $draft['default']['components']['floor-area']['bands'];
+    foreach (['100.00' => 'Floor-area bands overlap.', '100.02' => 'No fee band covers this floor area.'] as $invalidStart => $message) {
+        $invalid = $draft;
+        $invalid['default']['components']['floor-area']['bands'][1] = ['min' => $invalidStart] + $bands[1];
+        expect(fn () => $revisions->review($invalid))->toThrow(ValidationException::class, $message);
+    }
+
     $customer = Customer::factory()->create(['channel_id' => core()->getCurrentChannel()->id]);
     $application = BusinessPermitApplication::factory()->create([
         'customer_id' => $customer->id, 'status' => 'draft', 'fee_sku' => $sku,
@@ -84,12 +114,12 @@ test('signed measured fees stay frozen through QR Ph and the native invoice', fu
     expect((int) $pin['revision_id'])->toBe($revision)
         ->and($evidence['inputs'])->toBe(['employee_count' => '2', 'floor_area_m2' => $area])
         ->and($evidence['question_revision_id'])->toBe($questionRevision)
-        ->and($evidence['calculations']['component:occupation']['unit_minor'])->toBe(50)
+        ->and($evidence['calculations']['component:occupation']['unit_minor'])->toBe($employeeRate)
         ->and($evidence['calculations']['component:floor-area']['band']['min'])->toBe($band)
-        ->and(array_column($pin['fixed_business_lines'], 'amount'))->toBe(['2.00', '1.00', $areaFee]);
+        ->and(array_column($pin['fixed_business_lines'], 'amount'))->toBe(['2.00', $employeeFee, $areaFee]);
 
     $draft['default']['components']['occupation']['unit_minor'] = 99;
-    $replacement = $revisions->publish('measured-test', $draft, $preparer->id);
+    $replacement = $revisions->publish($municipality, $draft, $preparer->id);
     $revisions->selectRevision($replacement);
     expect($replacement)->not->toBe($revision);
 
@@ -154,6 +184,6 @@ test('signed measured fees stay frozen through QR Ph and the native invoice', fu
         ->and($order->items->pluck('sku')->sort()->values()->all())->toBe(['TEST-MEASURED-AREA', 'TEST-MEASURED-BASE', 'TEST-MEASURED-OCCUPATION'])
         ->and($invoice->state)->toBe('paid')
         ->and($minor($invoice->grand_total))->toBe($expected)
-        ->and($invoice->items->pluck('total')->map($minor)->sort()->values()->all())->toBe([100, 200, $minor($areaFee)])
+        ->and($invoice->items->pluck('total')->map($minor)->sort()->values()->all())->toBe([$minor($employeeFee), 200, $minor($areaFee)])
         ->and(app(PilotActivation::class)->current())->toBeNull();
 })->with('signed area fee boundaries');

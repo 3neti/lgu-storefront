@@ -1,0 +1,19 @@
+{
+  "municipalityKey": "riverglen-development",
+  "feeRules": "tests/Fixtures/riverglen-measured-permit-fees.yaml",
+  "employeeFeeMinor": 150,
+  "cases": [
+    {
+      "area": "100.00",
+      "bandMin": "0.00",
+      "areaFeeMinor": 200,
+      "totalMinor": 550
+    },
+    {
+      "area": "100.01",
+      "bandMin": "100.01",
+      "areaFeeMinor": 400,
+      "totalMinor": 750
+    }
+  ]
+}

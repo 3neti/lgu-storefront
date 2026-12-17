@@ -17,14 +17,22 @@ final class FixedBusinessFeePublicationController
     {
         $record = $this->draft($draft);
         $document = $record->document();
-        $scenarios = $fees->review($document);
-        $token = bin2hex(random_bytes(32));
-        $request->session()->put('fixed-business-fee-review', [
-            'draft' => $record->id, 'fingerprint' => $record->fingerprint, 'municipality' => $record->municipality_key, 'token' => $token,
-            'actor' => auth()->guard('admin')->id(), 'expires' => now()->addMinutes(15)->timestamp,
-        ]);
+        $request->session()->forget('fixed-business-fee-review');
+        $blockers = $scenarios = [];
+        $token = $questionRevision = null;
+        try {
+            $scenarios = $fees->review($document);
+            $questionRevision = array_column($scenarios, 'question_revision_id')[0] ?? null;
+            $token = bin2hex(random_bytes(32));
+            $request->session()->put('fixed-business-fee-review', [
+                'draft' => $record->id, 'fingerprint' => $record->fingerprint, 'municipality' => $record->municipality_key, 'token' => $token,
+                'actor' => auth()->guard('admin')->id(), 'expires' => now()->addMinutes(15)->timestamp, 'question_revision' => $questionRevision,
+            ]);
+        } catch (ValidationException $exception) {
+            $blockers = $exception->validator->errors()->all();
+        }
 
-        return view('business-permits.fixed-fee-review', compact('record', 'document', 'scenarios', 'token') + [
+        return view('business-permits.fixed-fee-review', compact('record', 'document', 'scenarios', 'token', 'blockers', 'questionRevision') + [
             'classificationNames' => $commissioning->classificationNames(),
         ]);
     }
@@ -39,7 +47,7 @@ final class FixedBusinessFeePublicationController
             || $review['expires'] <= now()->timestamp || ! hash_equals($review['token'], $input['token'])) {
             throw ValidationException::withMessages(['fixed_fees' => 'Review the saved draft before publishing it.']);
         }
-        $id = $fees->publish($record->municipality_key, $record->document(), $review['actor']);
+        $id = $fees->publish($record->municipality_key, $record->document(), $review['actor'], $review['question_revision'] ?? null);
 
         return redirect(route('admin.permit-commissioning.fees.edit').'#saved-fee-preview')
             ->with('status', "Published fixed-fee revision #{$id}. Select it separately to use it for new applications.");

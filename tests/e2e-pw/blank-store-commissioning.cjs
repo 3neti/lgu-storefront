@@ -8,12 +8,15 @@ const publishWorkflow = require('./workflow-publication.cjs');
 const profile = process.env.PERMIT_RECORDING_PROFILE;
 const handoff = profile === 'operator-handoff';
 const measured = profile === 'measured-fees';
+const measuredLgu = process.env.PERMIT_MEASURED_FEE_LGU || 'ipil';
+if (measured) assert.ok(['ipil', 'riverglen'].includes(measuredLgu), 'Choose ipil or riverglen for PERMIT_MEASURED_FEE_LGU.');
 const riverglen = handoff || profile === 'riverglen';
 const manifest = {
     ...require('../Fixtures/blank-store-commissioning/manifest.json'),
     ...(riverglen ? require('../Fixtures/blank-store-commissioning/riverglen/manifest.json') : {}),
     ...(handoff ? require('../Fixtures/blank-store-commissioning/operator-handoff/manifest.json') : {}),
     ...(measured ? require('../Fixtures/blank-store-commissioning/measured-fees/manifest.json') : {}),
+    ...(measured && measuredLgu === 'riverglen' ? require('../Fixtures/blank-store-commissioning/measured-fees/riverglen.json') : {}),
 };
 const municipality = manifest.municipalityKey || 'browser-test';
 const templateName = manifest.templateName || 'Ipil reference design · Reviewer rehearsal';
@@ -110,7 +113,8 @@ async function publishFeeRevision(page, fixture, name, captureDirectory) {
     await page.getByText('Saved for preview.', { exact: true }).waitFor({ timeout: 8000 });
     await link(page, /Review draft.*fixed-fee publication/).click();
     if (captureDirectory) await page.screenshot({ path: path.join(captureDirectory, '00c Fee schedule prepared.png') });
-    await button(page, 'Publish fixed-fee revision').click();
+    if (measured) await page.getByText(/Measured fees use signed answers from/).waitFor();
+    await button(page, /Publish (fixed|measured)-fee revision/).click();
     const published = page.getByText(/Published fixed-fee revision #\d+\./);
     const revision = (await published.textContent()).match(/#(\d+)/)[1];
     const selection = page.locator('select[name="revision"]');
@@ -166,7 +170,9 @@ async function saveRecording(page, directory, name) {
 
 async function verifyMeasuredInvoice({ owner, id }, scenario, directory) {
     const evidence = JSON.parse(execFileSync('php', [
-        path.join(__dirname, 'measured-fee-invoice-proof.php'), id, JSON.stringify(scenario),
+        path.join(__dirname, 'measured-fee-invoice-proof.php'), id, JSON.stringify({
+            ...scenario, employeeCount: manifest.employeeCount, employeeFeeMinor: manifest.employeeFeeMinor,
+        }),
     ], {
         encoding: 'utf8',
         env: { ...process.env, APP_ENV: 'testing', DB_CONNECTION: 'mysql', DB_URL: '', DB_DATABASE: process.env.LGU_RECORDING_DB, CACHE_STORE: 'array' },
@@ -257,7 +263,7 @@ async function verifyMeasuredInvoice({ owner, id }, scenario, directory) {
         await button(preparer, 'Apply reviewed import').click();
         await preparer.getByText('Reviewed classifications imported.', {exact:true}).waitFor();
 
-        await publishFeeRevision(preparer, input('feeRules'), municipality + ' · Micro industry', output);
+        if (!measured) await publishFeeRevision(preparer, input('feeRules'), municipality + ' · Micro industry', output);
 
         await preparer.goto(base + '/admin/permit-workflow/templates');
         await preparer.locator('#app[data-v-app]').waitFor({state:'attached'});
@@ -316,6 +322,7 @@ async function verifyMeasuredInvoice({ owner, id }, scenario, directory) {
         try { await button(preparer, 'Use on storefront').click({timeout:7000}); } catch (e) { throw new Error((await preparer.locator('main').first().innerText().catch(() => preparer.locator('body').innerText())).slice(0,3000), { cause:e }); }
 
         await preparer.getByText('Selected for the storefront.', {exact:true}).waitFor();
+        if (measured) await publishFeeRevision(preparer, input('feeRules'), municipality + ' · Micro industry', output);
         if (handoff) await questionRow.getByText('Selected', { exact: true }).waitFor();
         await preparer.goto(base + '/admin/permit-workflow');
         await preparer.locator('select[name="default[mode]"]').selectOption('multiple_officers');

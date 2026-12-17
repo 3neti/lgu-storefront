@@ -14,9 +14,6 @@ case "${PERMIT_RECORDING_PROFILE:-}" in
         mkdir -p "$PERMIT_RECORDING_DIR"
         ;;
 esac
-if [[ "${PERMIT_RECORDING_PROFILE:-}" == measured-fees ]]; then
-    export PERMIT_DEVELOPMENT_MEASURED_FEE_SKU="$(node -p "require('./tests/Fixtures/blank-store-commissioning/measured-fees/manifest.json').sku")"
-fi
 export PERMIT_RECORDING_URL="http://${PERMIT_RECORDING_HOST:-127.0.0.1}:8765"
 created=0
 cleanup() {

@@ -205,7 +205,7 @@ final class PermitPricingCalculator
         return $this->unresolved('rule_gap', 'No fee band covers this floor area.') + ['input' => $area.' m²'];
     }
 
-    private function areaUnits(mixed $area): ?int
+    public function areaUnits(mixed $area): ?int
     {
         if (! is_string($area) || ! preg_match('/\A([0-9]{1,9})(?:\.([0-9]{1,2}))?\z/', $area, $parts)) {
             return null;

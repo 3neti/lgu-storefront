@@ -45,43 +45,94 @@ final class FixedBusinessFees
         Validator::make(['rules' => $draft], $rules)->validate();
         $skus = array_keys($draft['skus']);
         $this->require(array_diff($skus, app(PermitCommissioning::class)->skus()) === [], 'Choose available permit classifications.');
-        $measured = $this->measuredComponents($draft);
-        if ($measured) {
-            $this->authorizeMeasuredFees($skus);
-            $areas = ['0.01'];
-            foreach ($measured as $component) {
-                foreach ($component['bands'] ?? [] as $band) {
-                    if ((float) $band['min'] > 0) {
-                        $areas[] = $band['min'];
+        $measured = $this->measuredRules($draft, $skus);
+        $revision = $measured ? app(PermitQuestionRevisions::class)->selected() : null;
+        $questions = $revision ? app(PermitQuestionRevisions::class)->read($revision) : [];
+        $samples = [];
+        foreach ($skus as $sku) {
+            $rules = $measured[$sku] ?? [];
+            $input = $this->reviewInputs($sku, $rules, $questions[$sku]['questions'] ?? []);
+            foreach ($input['areas'] as $area) {
+                $samples[] = $this->reviewScenario($draft, [$sku], $input['employees'], $area, $rules ? $revision : null);
+            }
+        }
+        if (count($skus) > 1) {
+            $combined = $this->reviewInputs(implode(' + ', $skus), array_merge(...array_values($measured ?: [[]])),
+                app(PermitClassifications::class)->questions($questions, array_fill_keys($skus, '')));
+            foreach ($combined['areas'] as $area) {
+                $samples[] = $this->reviewScenario($draft, $skus, $combined['employees'], $area, $revision);
+            }
+        }
+
+        return $samples;
+    }
+
+    private function reviewScenario(array $draft, array $skus, ?int $employees, ?string $area, ?object $revision): array
+    {
+        $result = $this->calculator->calculateForBusinesses($draft, $skus, $employees, $area);
+        $this->lines($result, errorField: 'fixed_fees');
+
+        return ['businesses' => $skus, 'estimate' => $result] + ($revision ? [
+            'sample_inputs' => ['employee_count' => $employees, 'floor_area_m2' => $area],
+            'question_revision_id' => (int) $revision->id,
+        ] : []);
+    }
+
+    private function reviewInputs(string $label, array $rules, array $questions): array
+    {
+        $keys = $this->measurementKeys($rules);
+        $employees = null;
+        $areas = [null];
+        if (in_array('employee_count', $keys, true)) {
+            $question = $questions['employee_count'] ?? [];
+            $minimum = (int) ($question['minimum'] ?? 0);
+            $maximum = (int) ($question['maximum'] ?? 999_999_999);
+            $this->require(($question['required'] ?? false) && ($question['type'] ?? null) === 'integer'
+                && ($question['scope'] ?? null) === 'application'
+                && $minimum >= 0 && $maximum >= $minimum && $maximum <= 999_999_999,
+                "{$label}: Select a published question revision with a required non-negative employee count.", 'fixed_fees');
+            $employees = max($minimum, min(1, $maximum));
+        }
+        if (in_array('floor_area_m2', $keys, true)) {
+            $question = $questions['floor_area_m2'] ?? [];
+            $minimum = $this->calculator->areaUnits($question['minimum'] ?? null);
+            $maximum = $this->calculator->areaUnits($question['maximum'] ?? '999999999.99');
+            $this->require(($question['required'] ?? false) && ($question['type'] ?? null) === 'decimal'
+                && ($question['scope'] ?? null) === 'application' && ($question['units'] ?? null) === 'm²'
+                && (int) ($question['precision'] ?? 0) === 2 && $minimum > 0 && $maximum >= $minimum,
+                "{$label}: Select a published question revision with a required positive floor area in m² and two decimal places.", 'fixed_fees');
+            $points = [$minimum];
+            foreach ($rules as $rule) {
+                if ($rule['outcome'] !== 'area_band') {
+                    continue;
+                }
+                foreach ($rule['bands'] as $band) {
+                    $start = $this->calculator->areaUnits($band['min']);
+                    $end = $this->calculator->areaUnits($band['max']);
+                    // A band start or the first value after a band ends can change coverage.
+                    foreach ([$start, $end === null ? null : $end + 1] as $point) {
+                        if ($point !== null && $point >= $minimum && $point <= $maximum) {
+                            $points[] = $point;
+                        }
                     }
                 }
             }
-
-            return array_map(function (string $area) use ($draft, $skus) {
-                $result = $this->calculator->calculateForBusinesses($draft, $skus, 1, $area);
-                $this->lines($result);
-
-                return ['businesses' => $skus, 'estimate' => $result, 'sample_area' => $area];
-            }, array_values(array_unique($areas)));
-        }
-        $scenarios = array_map(fn ($sku) => [$sku], $skus);
-        if (count($skus) > 1) {
-            $scenarios[] = $skus;
+            sort($points, SORT_NUMERIC);
+            $areas = array_map(fn (int $point) => sprintf('%d.%02d', intdiv($point, 100), $point % 100), array_values(array_unique($points)));
         }
 
-        return array_map(function (array $selection) use ($draft) {
-            $result = $this->calculator->calculateForBusinesses($draft, $selection);
-            $this->lines($result);
-
-            return ['businesses' => $selection, 'estimate' => $result];
-        }, $scenarios);
+        return compact('employees', 'areas');
     }
 
-    public function publish(string $municipality, array $draft, int $actor): int
+    public function publish(string $municipality, array $draft, int $actor, ?int $reviewedQuestions = null): int
     {
-        $this->review($draft);
-
-        return DB::transaction(function () use ($municipality, $draft, $actor) {
+        return DB::transaction(function () use ($municipality, $draft, $actor, $reviewedQuestions) {
+            if ($reviewedQuestions !== null) {
+                DB::table('permit_commissioning_settings')->where('id', 1)->lockForUpdate()->first();
+            }
+            $scenarios = $this->review($draft);
+            $this->require($reviewedQuestions === null || in_array($reviewedQuestions, array_column($scenarios, 'question_revision_id'), true),
+                'The selected question revision changed. Review the fee draft again.', 'fixed_fees');
             $json = json_encode($draft + ['kind' => 'fixed_business_fees'], JSON_THROW_ON_ERROR);
             $hash = hash('sha256', $json);
             DB::table('permit_rule_revisions')->insertOrIgnore([
@@ -129,17 +180,18 @@ final class FixedBusinessFees
         $labels = ($application->classification_selection ?? []) + $options;
         $pricing = [];
         $employees = $area = null;
-        if ($this->measuredComponents($draft)) {
-            $this->authorizeMeasuredFees($skus);
-            $facts = Validator::make($declaration['answers'] ?? [], [
-                'employee_count' => ['required', 'regex:/\A[0-9]{1,9}\z/'],
+        $keys = $this->measurementKeys(array_merge(...array_values($this->measuredRules($draft, $skus))));
+        if ($keys) {
+            $rules = [
+                'employee_count' => ['required', 'string', 'regex:/\A[0-9]{1,9}\z/'],
                 'floor_area_m2' => ['required', 'string', 'numeric', 'gt:0', 'regex:/\A[0-9]{1,9}(?:\.[0-9]{1,2})?\z/'],
-            ], [
+            ];
+            $facts = Validator::make($declaration['answers'] ?? [], array_intersect_key($rules, array_flip($keys)), [
                 'employee_count.required' => 'Sign an application with an employee count before submitting.',
                 'floor_area_m2.required' => 'Sign an application with its floor area before submitting.',
             ])->validate();
-            $employees = (int) $facts['employee_count'];
-            $area = $facts['floor_area_m2'];
+            $employees = isset($facts['employee_count']) ? (int) $facts['employee_count'] : null;
+            $area = $facts['floor_area_m2'] ?? null;
             $pricing = [
                 'inputs' => $facts,
                 'question_revision_id' => $declaration['question_revision_id'],
@@ -164,25 +216,26 @@ final class FixedBusinessFees
         ]);
     }
 
-    private function measuredComponents(array $draft): array
+    private function measuredRules(array $draft, array $skus): array
     {
         $measured = [];
-        foreach ([$draft['default'], ...array_values($draft['categories']), ...array_values($draft['skus'])] as $layer) {
-            foreach ($layer['components'] ?? [] as $component) {
-                if (in_array($component['outcome'], ['per_employee', 'area_band'], true)) {
-                    $measured[] = $component;
-                }
+        foreach ($skus as $sku) {
+            $lines = $this->calculator->calculate($draft, $sku)['lines'];
+            $rules = array_filter(array_column($lines, 'rule'), fn ($rule) => in_array($rule['outcome'], ['per_employee', 'area_band'], true));
+            if ($rules) {
+                $measured[$sku] = array_values($rules);
             }
         }
 
         return $measured;
     }
 
-    private function authorizeMeasuredFees(array $skus): void
+    private function measurementKeys(array $rules): array
     {
-        $sku = config('permit-workflow.development_measured_fee_sku');
-        $this->require(app()->environment('local', 'testing') && is_string($sku) && $sku !== '' && $skus === [$sku],
-            'Only fixed and explicit no-charge rules are supported outside the configured development SKU.');
+        return array_values(array_intersect_key(
+            ['per_employee' => 'employee_count', 'area_band' => 'floor_area_m2'],
+            array_flip(array_column($rules, 'outcome')),
+        ));
     }
 
     public function published(): Builder
@@ -236,18 +289,20 @@ final class FixedBusinessFees
         return json_decode($revision->rules, true, flags: JSON_THROW_ON_ERROR);
     }
 
-    private function lines(array $result, array $labels = []): array
+    private function lines(array $result, array $labels = [], string $errorField = 'second_business'): array
     {
-        $this->require($result['status'] === 'complete' && $result['total_minor'] > 0, 'The selected businesses need a complete positive fixed-fee assessment.');
+        $messages = array_values(array_filter(array_column($result['lines'], 'message')));
+        $this->require($result['status'] === 'complete' && $result['total_minor'] > 0,
+            $messages[0] ?? 'The selected businesses need a complete positive assessment.', $errorField);
         $lines = [];
         $names = $labels + app(PermitCommissioning::class)->classificationNames();
         foreach ($result['lines'] as $id => $line) {
-            $this->require(strlen($id) <= 160, 'Use a shorter fee component identity.');
+            $this->require(strlen($id) <= 160, 'Use a shorter fee component identity.', $errorField);
             if ($line['amount_minor'] === 0) {
                 continue;
             }
             $sku = $line['rule']['product_sku'] ?? $line['business_sku'] ?? null;
-            $this->require($sku && Product::where('sku', $sku)->where('type', 'virtual')->exists(), 'Every payable charge needs a virtual Bagisto product.');
+            $this->require($sku && Product::where('sku', $sku)->where('type', 'virtual')->exists(), 'Every payable charge needs a virtual Bagisto product.', $errorField);
             $minor = $line['amount_minor'];
             $lines['Fixed business fee / '.$id] = [
                 'product_sku' => $sku,
@@ -259,10 +314,10 @@ final class FixedBusinessFees
         return $lines;
     }
 
-    private function require(bool $valid, string $message): void
+    private function require(bool $valid, string $message, string $field = 'second_business'): void
     {
         if (! $valid) {
-            throw ValidationException::withMessages(['second_business' => $message]);
+            throw ValidationException::withMessages([$field => $message]);
         }
     }
 }
