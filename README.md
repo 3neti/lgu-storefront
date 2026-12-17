@@ -66,6 +66,14 @@ Build the Bagisto Admin editor with `npm install` followed by `npm run build:wor
 
 The development-only measured-fee path can be enabled for one SKU with `PERMIT_DEVELOPMENT_MEASURED_FEE_SKU`. The [test fee YAML](tests/Fixtures/measured-permit-fees.yaml) uses `MAYOR-MANUFACTURER-1` with a fixed base, a per-employee component, and two floor-area bands. Create the three virtual charge products referenced in the fixture and use a published question revision with the `employee_count` and `floor_area_m2` keys, and review, publish, and select the fee YAML through the fixed-fee revision screen. Signed answers and the calculated lines are frozen at submission and carried into the independently approved assessment. The development setting is honored in local and testing environments.
 
+Run both cases in Chromium with the [measured-fee rehearsal profile](tests/Fixtures/blank-store-commissioning/measured-fees/manifest.json):
+
+```sh
+PERMIT_RECORDING_PROFILE=measured-fees tests/e2e-pw/record-permit-scenario.sh
+```
+
+The profile enables the development SKU in the disposable recording store, imports the catalogue and questions, signs both applications with two employees, and checks the frozen evidence against simulated QR Ph and the native Bagisto order and paid invoice. Expected totals are ₱5.00 at 100.00 m² and ₱6.00 at 100.01 m². Invoices, screenshots, recordings and JSON evidence stay in the local recording directory. The live pilot stays inactive.
+
 ## Browser rehearsals
 
 Install the JavaScript dependencies and Chromium for Playwright:

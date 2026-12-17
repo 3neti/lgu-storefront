@@ -7,11 +7,13 @@ const path = require('node:path');
 const publishWorkflow = require('./workflow-publication.cjs');
 const profile = process.env.PERMIT_RECORDING_PROFILE;
 const handoff = profile === 'operator-handoff';
+const measured = profile === 'measured-fees';
 const riverglen = handoff || profile === 'riverglen';
 const manifest = {
     ...require('../Fixtures/blank-store-commissioning/manifest.json'),
     ...(riverglen ? require('../Fixtures/blank-store-commissioning/riverglen/manifest.json') : {}),
     ...(handoff ? require('../Fixtures/blank-store-commissioning/operator-handoff/manifest.json') : {}),
+    ...(measured ? require('../Fixtures/blank-store-commissioning/measured-fees/manifest.json') : {}),
 };
 const municipality = manifest.municipalityKey || 'browser-test';
 const templateName = manifest.templateName || 'Ipil reference design · Reviewer rehearsal';
@@ -49,6 +51,7 @@ async function staff(browser, role, record = false, page = null) {
 
 async function customer(page, email) {
     await page.goto(base + '/customer/register');
+    await page.locator('#app[data-v-app]').waitFor({ state: 'attached' });
     await fill(page, 'first_name', 'Scenario');
     await fill(page, 'last_name', 'Applicant');
     await fill(page, 'email', email);
@@ -61,6 +64,7 @@ async function customer(page, email) {
 
 async function customerSignIn(page, email) {
     await page.goto(base + '/customer/login');
+    await page.locator('#app[data-v-app]').waitFor({ state: 'attached' });
     await fill(page, 'email', email);
     await fill(page, 'password', password);
     await button(page, /Sign In/).first().click();
@@ -74,9 +78,11 @@ async function staffSignOut(page) {
 
 const applicationRow = page => page.getByRole('row', { name: /TEST ONLY Staff-reviewed Permit/ });
 
-async function openAssessmentQueue(page, notification) {
+const assessmentRow = (page, businessName) => page.getByRole('row').filter({ hasText: businessName });
+
+async function openAssessmentQueue(page, notification, businessName) {
     await link(page, notification).click();
-    await applicationRow(page).getByRole('link', { name: 'Open', exact: true }).click();
+    await assessmentRow(page, businessName).getByRole('link', { name: 'Open', exact: true }).click();
 }
 
 async function inbox(page, count) {
@@ -152,6 +158,31 @@ async function verifyReplacementRevision(preparer, browser, id, submitApplicant)
     return { original, replacementApplication: later.id, replacement };
 }
 
+async function saveRecording(page, directory, name) {
+    const video = page.video();
+    await page.context().close();
+    await fs.rename(await video.path(), path.join(directory, name + '.webm'));
+}
+
+async function verifyMeasuredInvoice({ owner, id }, scenario, directory) {
+    const evidence = JSON.parse(execFileSync('php', [
+        path.join(__dirname, 'measured-fee-invoice-proof.php'), id, JSON.stringify(scenario),
+    ], {
+        encoding: 'utf8',
+        env: { ...process.env, APP_ENV: 'testing', DB_CONNECTION: 'mysql', DB_URL: '', DB_DATABASE: process.env.LGU_RECORDING_DB, CACHE_STORE: 'array' },
+    }));
+    await fs.writeFile(path.join(directory, 'Evidence.json'), JSON.stringify(evidence, null, 2) + '\n');
+
+    const orderLink = link(owner, 'View Bagisto order');
+    assert.equal(new URL(await orderLink.getAttribute('href'), base).pathname.split('/').at(-1), String(evidence.order.id));
+    await orderLink.click();
+    await owner.getByText('Floor-area fee', { exact: false }).first().waitFor();
+    await owner.getByText('Invoices', { exact: true }).first().click();
+    await owner.getByText(/Invoice #/).filter({ visible: true }).first().waitFor();
+    await owner.screenshot({ path: path.join(directory, 'Bagisto invoice.png'), fullPage: true });
+    console.log(`PASS: ${scenario.area} m² · ${pesos(scenario.totalMinor)} · application #${id} · paid Bagisto invoice #${evidence.invoice.id}`);
+}
+
 (async () => {
     assert.match(process.env.LGU_RECORDING_DB || '', /^lgu_recording_[a-f0-9]{12}$/);
     assert.match(base || '', /^http:\/\/127\.0\.0\.1:\d+$/);
@@ -165,7 +196,7 @@ async function verifyReplacementRevision(preparer, browser, id, submitApplicant)
     const publishedV3 = await fs.readFile(input('workflow'), 'utf8');
     assert.equal(crypto.createHash('sha256').update(publishedV3).digest('hex'), manifest.workflowSha256);
     await fs.mkdir(output, { recursive: true });
-    const browser = await chromium.launch({ slowMo: 130 });
+    const browser = await chromium.launch({ slowMo: measured ? 65 : 130 });
     try {
         const preparer = await staff(browser, 'preparer', true);
         await preparer.goto(base + '/admin/permit-workflow/guide');
@@ -318,16 +349,19 @@ async function verifyReplacementRevision(preparer, browser, id, submitApplicant)
         }
         await staffSignOut(preparer);
 
-        async function submitApplicant(email, businessName, record) {
+        async function submitApplicant(email, businessName, record, area = null, captureDirectory = output) {
             const owner = await openPage(browser, record);
             await owner.goto(base);
             await link(owner, 'New Business Permit').click();
+            await owner.locator('#app[data-v-app]').waitFor({ state: 'attached' });
             const choices = owner.locator('input[name="classifications[]"]');
             assert.equal(await choices.count(), manifest.classificationCount);
             await owner.locator(`input[value="${manifest.sku}"]`).check();
             await button(owner, 'Continue to questions').click();
-            await fill(owner, 'answers[employee_count]', '3');
-            if (record) await owner.screenshot({ path: output + '/02 Browse a permit classification.png' });
+            await owner.locator('#app[data-v-app]').waitFor({ state: 'attached' });
+            await fill(owner, 'answers[employee_count]', manifest.employeeCount ?? '3');
+            if (area) await fill(owner, 'answers[floor_area_m2]', area);
+            if (record) await owner.screenshot({ path: captureDirectory + '/02 Browse a permit classification.png' });
             await button(owner, /Continue application/).click();
             await owner.waitForURL('**/customer/login**');
             await customer(owner, email);
@@ -340,7 +374,7 @@ async function verifyReplacementRevision(preparer, browser, id, submitApplicant)
             })) await fill(owner, field, value);
             const id = owner.url().match(/business-permits\/(\d+)\/edit/)[1];
             const application = owner.url();
-            if (record) await owner.screenshot({ path: output + '/03 Complete application details.png' });
+            if (record) await owner.screenshot({ path: captureDirectory + '/03 Complete application details.png' });
             await button(owner, /Save draft/).click();
             await owner.getByText(/Your draft has been saved/).waitFor();
             await button(owner, /Review and sign/).click();
@@ -353,79 +387,107 @@ async function verifyReplacementRevision(preparer, browser, id, submitApplicant)
             await owner.mouse.move(box.x + 75, box.y + 65, { steps: 6 });
             await owner.mouse.move(box.x + 130, box.y + 30, { steps: 8 });
             await owner.mouse.up();
-            if (record) await owner.screenshot({ path: output + '/03b Sign the paper application.png' });
+            if (record) await owner.screenshot({ path: captureDirectory + '/03b Sign the paper application.png' });
             await button(owner, /Sign and submit/).click();
             await status(owner, 'Your application has been submitted for review.');
-            if (record) await owner.screenshot({ path: output + '/04 Application submitted.png' });
+            if (record) await owner.screenshot({ path: captureDirectory + '/04 Application submitted.png' });
             await owner.goto(base + '/business-permits');
             await button(owner, 'Sign out').click();
             await owner.waitForURL(url => !url.pathname.startsWith('/business-permits'));
             return { owner, id, application };
         }
 
-        const { owner, id, application } = await submitApplicant('applicant@recording.test', 'TEST ONLY Staff-reviewed Permit', true);
+        async function reviewAndPay({ owner, id }, email, businessName, totalMinor, captureDirectory, area = null) {
+            const amount = pesos(totalMinor);
+            const state = async () => {
+                const response = await owner.context().request.get(base + '/__staff_state/' + id);
+                assert.equal(response.status(), 200);
+                const result = await response.json();
+                assert.equal(Number(result.workflow.definition_id), publication.definition);
+                assert.equal(result.workflow.definition.replaceAll('\r\n', '\n'), publication.yaml);
+                assert.equal(result.workflow.definition, publishedV3);
+                assert.equal(result.workflow.definition_hash, crypto.createHash('sha256').update(publishedV3).digest('hex'));
+                return result;
+            };
+            assert.deepEqual((await state()).tasks, []);
+            await staff(browser, 'preparer', true, preparer);
+            await preparer.screenshot({path: captureDirectory + '/04b Review notification.png'});
+            await link(preparer, /Applications awaiting review/).click();
+            await assessmentRow(preparer, businessName).getByRole('link', {name:'Review', exact:true}).click();
+            await button(preparer, 'Start review').click();
+            await button(preparer, 'Complete review').click();
+            await status(preparer, 'Application status updated.');
+            assert.deepEqual((await state()).tasks, ['review']);
+
+            await preparer.goto(base + '/admin/permit-assessments');
+            await assessmentRow(preparer, businessName).getByRole('button', { name: 'Start assessment' }).click();
+            await preparer.getByText(`Draft total: ${amount}`, { exact: false }).waitFor();
+            if (area) await preparer.getByText(area + ' m²', { exact: true }).waitFor();
+            await button(preparer, 'Submit and lock').click();
+            await preparer.getByText('Submitted for verification', { exact: false }).first().waitFor();
+            await preparer.screenshot({ path: captureDirectory + '/05 Assessment prepared.png' });
+            await staffSignOut(preparer);
+
+            const verifier = await staff(browser, 'verifier', true);
+            await verifier.screenshot({path: captureDirectory + '/05b Verification notification.png'});
+            await openAssessmentQueue(verifier, /Assessments awaiting verification/, businessName);
+            await button(verifier, 'Verify snapshot').click();
+            await verifier.getByText(/Verified · Awaiting approval/).waitFor();
+            await verifier.screenshot({ path: captureDirectory + '/06 Independent verification.png' });
+            assert.equal(await button(verifier, 'Prepare payment request').count(), 0);
+            await staffSignOut(verifier);
+            const approver = await staff(browser, 'approver', true);
+            await approver.screenshot({path: captureDirectory + '/06b Approval notification.png'});
+            await openAssessmentQueue(approver, /Assessments awaiting approval/, businessName);
+            await button(approver, 'Approve assessment').click();
+            await approver.getByText(/Approved assessment/).first().waitFor();
+            await approver.screenshot({ path: captureDirectory + '/07 Independent approval.png' });
+            const assessed = await state();
+            assert.deepEqual(assessed.tasks, ['review', 'draft_assessment', 'verify', 'approve']);
+            assert.equal(new Set([assessed.workflow.prepared_by, assessed.workflow.verified_by, assessed.workflow.approved_by]).size, 3);
+
+            await button(approver, 'Prepare payment request').click();
+            await status(approver, /Payment request prepared/);
+            await staffSignOut(approver);
+            await customerSignIn(owner, email);
+            await inbox(owner, 1);
+            await owner.screenshot({path: captureDirectory + '/07b Inbox assessment ready.png'});
+            const inboxOpen = await button(owner, 'Open assessment').locator('xpath=ancestor::form').getAttribute('action');
+            await button(owner, 'Open assessment').click();
+            await owner.locator('.civic-fee-card__amount').getByText(amount, { exact: true }).waitFor();
+            await button(owner, /Generate QR Ph/).click();
+            await owner.getByRole('img', { name: 'QR Ph payment instructions' }).waitFor();
+            await owner.screenshot({ path: captureDirectory + '/08 Simulated QR Ph.png' });
+            await button(owner, /Check payment status/).click();
+            await owner.getByText('Payment confirmed by the provider', { exact: false }).waitFor();
+
+            return { state, approver, verifier, inboxOpen };
+        }
+
+        if (measured) {
+            for (const scenario of manifest.cases) {
+                const directory = path.join(output, scenario.area);
+                await fs.mkdir(directory);
+                const email = `applicant-${scenario.area}@recording.test`;
+                const businessName = `TEST ONLY Staff-reviewed Permit · ${scenario.area}`;
+                const applicant = await submitApplicant(email, businessName, true, scenario.area, directory);
+                const { verifier, approver } = await reviewAndPay(applicant, email, businessName, scenario.totalMinor, directory, scenario.area);
+                await verifyMeasuredInvoice(applicant, scenario, directory);
+                await saveRecording(applicant.owner, directory, 'Applicant walkthrough');
+                await saveRecording(verifier, directory, 'Verification officer');
+                await saveRecording(approver, directory, 'Approval officer');
+            }
+            await saveRecording(preparer, output, 'Staff walkthrough');
+            console.log('Measured-fee evidence: ' + output);
+            return;
+        }
+
+        const email = 'applicant@recording.test';
+        const businessName = 'TEST ONLY Staff-reviewed Permit';
+        const applicant = await submitApplicant(email, businessName, true);
+        const { owner, id, application } = applicant;
         const revisionProof = riverglen ? await verifyReplacementRevision(preparer, browser, id, submitApplicant) : null;
-
-        const state = async () => {
-            const response = await owner.context().request.get(base + '/__staff_state/' + id);
-            assert.equal(response.status(), 200);
-            const result = await response.json();
-            assert.equal(Number(result.workflow.definition_id), publication.definition);
-            assert.equal(result.workflow.definition.replaceAll('\r\n', '\n'), publication.yaml);
-            assert.equal(result.workflow.definition, publishedV3);
-            assert.equal(result.workflow.definition_hash, crypto.createHash('sha256').update(publishedV3).digest('hex'));
-            return result;
-        };
-        assert.deepEqual((await state()).tasks, []);
-        await staff(browser, 'preparer', true, preparer);
-        await preparer.screenshot({path:output + '/04b Review notification.png'});
-        await link(preparer, /Applications awaiting review/).click();
-        await applicationRow(preparer).getByRole('link', {name:'Review', exact:true}).click();
-        await button(preparer, 'Start review').click();
-        await button(preparer, 'Complete review').click();
-        await status(preparer, 'Application status updated.');
-        assert.deepEqual((await state()).tasks, ['review']);
-
-        await preparer.goto(base + '/admin/permit-assessments');
-        await button(preparer, 'Start assessment').click();
-        await preparer.getByText(`Draft total: ${amount}`, { exact: false }).waitFor();
-        await button(preparer, 'Submit and lock').click();
-        await preparer.getByText('Submitted for verification', { exact: false }).first().waitFor();
-        await preparer.screenshot({ path: output + '/05 Assessment prepared.png' });
-        await staffSignOut(preparer);
-
-        const verifier = await staff(browser, 'verifier', true);
-        await verifier.screenshot({path:output + '/05b Verification notification.png'});
-        await openAssessmentQueue(verifier, /Assessments awaiting verification/);
-        await button(verifier, 'Verify snapshot').click();
-        await verifier.getByText(/Verified · Awaiting approval/).waitFor();
-        await verifier.screenshot({ path: output + '/06 Independent verification.png' });
-        assert.equal(await button(verifier, 'Prepare payment request').count(), 0);
-        await staffSignOut(verifier);
-        const approver = await staff(browser, 'approver', true);
-        await approver.screenshot({path:output + '/06b Approval notification.png'});
-        await openAssessmentQueue(approver, /Assessments awaiting approval/);
-        await button(approver, 'Approve assessment').click();
-        await approver.getByText(/Approved assessment/).first().waitFor();
-        await approver.screenshot({ path: output + '/07 Independent approval.png' });
-        const assessed = await state();
-        assert.deepEqual(assessed.tasks, ['review', 'draft_assessment', 'verify', 'approve']);
-        assert.equal(new Set([assessed.workflow.prepared_by, assessed.workflow.verified_by, assessed.workflow.approved_by]).size, 3);
-
-        await button(approver, 'Prepare payment request').click();
-        await status(approver, /Payment request prepared/);
-        await staffSignOut(approver);
-        await customerSignIn(owner, 'applicant@recording.test');
-        await inbox(owner, 1);
-        await owner.screenshot({path:output + '/07b Inbox assessment ready.png'});
-        const inboxOpen = await button(owner, 'Open assessment').locator('xpath=ancestor::form').getAttribute('action');
-        await button(owner, 'Open assessment').click();
-        await owner.locator('.civic-fee-card__amount').getByText(amount, { exact: true }).waitFor();
-        await button(owner, /Generate QR Ph/).click();
-        await owner.getByRole('img', { name: 'QR Ph payment instructions' }).waitFor();
-        await owner.screenshot({ path: output + '/08 Simulated QR Ph.png' });
-        await button(owner, /Check payment status/).click();
-        await owner.getByText('Payment confirmed by the provider', { exact: false }).waitFor();
+        const { state, approver, verifier, inboxOpen } = await reviewAndPay(applicant, email, businessName, manifest.amountMinor, output);
         const invoiceProof=execFileSync('php',[path.join(__dirname, 'blank-store-invoice-proof.php'), id, String(manifest.amountMinor)],{
             encoding:'utf8',env:{...process.env,APP_ENV:'testing',DB_CONNECTION:'mysql',DB_URL:'',DB_DATABASE:process.env.LGU_RECORDING_DB,CACHE_STORE:'array'}
         });
@@ -573,9 +635,7 @@ async function verifyReplacementRevision(preparer, browser, id, submitApplicant)
         }
 
         for (const [page, name] of [[owner, 'Applicant walkthrough'], [preparer, 'Staff walkthrough'], [verifier, 'Verification officer'], [approver, 'Approval officer']]) {
-            const video = page.video();
-            await page.context().close();
-            await fs.rename(await video.path(), output + '/' + name + '.webm');
+            await saveRecording(page, output, name);
         }
         console.log('PASS: The Admin-published staff YAML ID and hash matched from application review through permit release.');
         console.log(`PASS: Three independent assessment actors, ${amount} confirmed, receipt and permit downloads, public verification, and cross-account denial.`);
