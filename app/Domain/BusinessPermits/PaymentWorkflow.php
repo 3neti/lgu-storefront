@@ -175,6 +175,7 @@ class PaymentWorkflow
 
     public function validateCurrent(object $payment): void
     {
+        abort_if($payment->status === 'superseded', 410, 'This payment request was replaced after a renewal correction.');
         $assessment = DB::table('business_permit_assessments')->where('id', $payment->assessment_id)->first();
         abort_unless($assessment, 404);
         $this->assessments->assertApprovedSnapshot($assessment);

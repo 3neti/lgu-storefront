@@ -38,13 +38,15 @@ Http::preventStrayRequests();
 
 $cases = json_decode(file_get_contents(__DIR__.'/../Fixtures/renewal-browser-cases.json'), true, flags: JSON_THROW_ON_ERROR);
 $editor = getenv('PERMIT_RECORDING_PROFILE') === 'renewal-fee-editor';
-$case = $cases[$editor ? 'paired-renewal' : getenv('PERMIT_RECORDING_PROFILE')] ?? throw new RuntimeException('Unknown renewal rehearsal case.');
+$correction = getenv('PERMIT_RECORDING_PROFILE') === 'renewal-correction';
+$case = $cases[$editor || $correction ? 'paired-renewal' : getenv('PERMIT_RECORDING_PROFILE')] ?? throw new RuntimeException('Unknown renewal rehearsal case.');
 
 if ($mode === 'setup') {
     $migrations = [
         'database/migrations/2026_12_17_100000_link_business_permit_renewals_to_issued_permits.php',
         'database/migrations/2026_12_18_100000_add_per_activity_renewal_receipts.php',
         'database/migrations/2026_12_18_110000_select_renewal_fee_revision.php',
+        'database/migrations/2026_12_18_120000_version_renewal_assessments.php',
     ];
     if (Artisan::call('migrate', ['--path' => $migrations, '--force' => true]) !== 0) {
         throw new RuntimeException(Artisan::output());
@@ -152,6 +154,53 @@ if ($mode === 'setup') {
 
 $fixture = json_decode(file_get_contents($output.'/renewal-fixture.json'), true, flags: JSON_THROW_ON_ERROR);
 $result = json_decode(file_get_contents($output.'/renewal-result.json'), true, flags: JSON_THROW_ON_ERROR);
+if ($correction) {
+    $old = DB::table('business_permit_assessments')->find($result['assessment']);
+    $new = DB::table('business_permit_assessments')->find($result['revisedAssessment']);
+    $oldPayment = DB::table('business_permit_payment_requests')->find($result['oldPayment']);
+    $newPayment = DB::table('business_permit_payment_requests')->find($result['payment']);
+    $orders = app(PermitOrderWorkflow::class);
+    $oldOrder = $orders->existing($old->id, $old->approved_hash);
+    $newOrder = $orders->existing($new->id, $new->approved_hash);
+    $invoice = $newOrder->invoices()->sole();
+    $declarations = DB::table('permit_declarations')->where('application_id', $result['application'])->orderBy('id')->get();
+    $prior = json_decode($declarations[0]->declaration, true, flags: JSON_THROW_ON_ERROR);
+    $revised = json_decode($declarations[1]->declaration, true, flags: JSON_THROW_ON_ERROR);
+    $snapshot = json_decode($new->snapshot_data, true, flags: JSON_THROW_ON_ERROR);
+    $oldSnapshot = json_decode($old->snapshot_data, true, flags: JSON_THROW_ON_ERROR);
+    $expected = [];
+    foreach ($case['lines'] as $code => $amount) {
+        $expected['Renewal fee / '.$code] = $code === 'MAYOR-EGG-DEALER / business-tax' ? '6294.75' : $amount;
+    }
+    app(AssessmentWorkflow::class)->assertApprovedSnapshot($new);
+    if ($declarations->count() !== 2 || $revised['previous_declaration_id'] !== $declarations[0]->id
+        || $prior['renewal']['activity_receipts_minor'] !== $case['grossByActivity']
+        || $revised['renewal']['activity_receipts_minor'] !== array_replace($case['grossByActivity'], ['MAYOR-EGG-DEALER' => 200000000])
+        || $snapshot['renewal']['declaration_fingerprint'] !== $declarations[1]->fingerprint
+        || $oldSnapshot['renewal']['declaration_fingerprint'] !== $declarations[0]->fingerprint
+        || $snapshot['renewal']['revision_id'] !== $fixture['revision'] || $oldSnapshot['renewal']['revision_id'] !== $fixture['revision']
+        || app(PermitRenewals::class)->selectedRevisionId() !== $result['replacementRevision'] || $fixture['revision'] === $result['replacementRevision']
+        || $old->status !== 'superseded' || $old->submitted_total !== '21118.50' || $new->submitted_total !== '20829.75'
+        || ! hash_equals($old->approved_hash, hash('sha256', $old->snapshot_data))
+        || array_column($snapshot['lines'], 'amount', 'source_reference') !== $expected
+        || $oldPayment->status !== 'superseded' || $oldPayment->pay_code || $oldOrder->status !== 'canceled' || $oldOrder->invoices()->exists()
+        || $newPayment->status !== 'provider_confirmed' || (int) $newPayment->provider_collected_minor !== 2082975
+        || $invoice->state !== 'paid' || (int) round($invoice->grand_total * 100) !== 2082975
+        || $invoice->items->count() !== count($expected) || app(PilotActivation::class)->current()) {
+        throw new RuntimeException('The renewal correction did not preserve the signed history and reconcile the revised assessment.');
+    }
+    foreach ($snapshot['lines'] as $line) {
+        $item = $newOrder->items->sole(fn ($item) => (string) $item->additional['permit_assessment_line_id'] === $line['id']);
+        $invoiceItem = $invoice->items->sole('order_item_id', $item->id);
+        if ((float) $invoiceItem->total !== (float) $line['amount']) {
+            throw new RuntimeException('The corrected invoice line does not match '.$line['source_reference'].'.');
+        }
+    }
+    echo "Verified both signatures, pinned fees, canceled checkout, and the corrected ₱20,829.75 invoice.\n";
+
+    return;
+}
+
 $draft = DB::table('business_permit_applications')->find($result['application']);
 $record = DB::table('business_permit_assessments')->find($result['assessment']);
 app(AssessmentWorkflow::class)->assertApprovedSnapshot($record);

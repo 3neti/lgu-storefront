@@ -30,8 +30,9 @@ async function login(browser, path, email) {
     return page;
 }
 const editor = process.env.PERMIT_RECORDING_PROFILE === 'renewal-fee-editor';
+const correction = process.env.PERMIT_RECORDING_PROFILE === 'renewal-correction';
 const scenario = require('../Fixtures/renewal-browser-cases.json')[
-    editor ? 'paired-renewal' : process.env.PERMIT_RECORDING_PROFILE
+    editor || correction ? 'paired-renewal' : process.env.PERMIT_RECORDING_PROFILE
 ];
 const evidence = scenario.lines;
 const activities = Object.values(scenario.activities || { [scenario.sku]: scenario.classification });
@@ -40,7 +41,6 @@ const amount = (scenario.totalMinor / 100).toFixed(2);
 const formatted = (value) =>
     Number(value).toLocaleString('en-PH', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const totalLabel = '₱' + formatted(amount);
-const totalPattern = new RegExp(totalLabel.replace('.', '\\.'));
 async function downloadPdf(page, name, filename) {
     const link = page.getByRole('link', { name, exact: true });
     await link.waitFor();
@@ -53,7 +53,8 @@ async function downloadPdf(page, name, filename) {
     return file;
 }
 
-async function payAndVerifyInvoice(owner, approver, edit) {
+async function payAndVerifyInvoice(owner, approver, edit, expectedTotal = totalLabel) {
+    const invoiceTotal = new RegExp(expectedTotal.replace('.', '\\.'));
     await button(approver, 'Prepare payment request').click();
     await approver.getByText('Payment request prepared for the approved assessment.').waitFor();
     await owner.goto(edit);
@@ -71,13 +72,13 @@ async function payAndVerifyInvoice(owner, approver, edit) {
     const orderId = new URL(await orderLink.getAttribute('href'), base).pathname.split('/').at(-1);
     assert.ok(Number(orderId) > 0);
     await approver.goto(base + '/admin/sales/orders/view/' + orderId);
-    await approver.getByText(totalPattern).first().waitFor();
+    await approver.getByText(invoiceTotal).first().waitFor();
     const invoiceLink = approver.locator('a[href*="/sales/invoices/view/"]');
     if (!(await invoiceLink.isVisible())) {
         await approver.getByText(/Invoices\s*\(1\)/i).click();
     }
     await invoiceLink.click();
-    await approver.getByText(totalPattern).first().waitFor();
+    await approver.getByText(invoiceTotal).first().waitFor();
     const invoiceSkus = Object.keys(evidence).map((code) => code.split(' / ').at(-1).toUpperCase());
     for (const sku of new Set(invoiceSkus)) {
         const items = approver.getByText('SKU - DEV-RENEWAL-' + sku, { exact: true });
@@ -189,16 +190,21 @@ async function signRenewal(owner, source, priorPermit, capture) {
     console.log(
         scenario.classification + ' and five carried-forward business fields verified on renewal #' + application
     );
+    await signEdits(owner, priorPermit, capture, receipts);
+    return { application, edit };
+}
+
+async function signEdits(owner, priorPermit, capture, declaredReceipts) {
     await field(owner, 'renewal_receipts_year').fill(String(fixture.year));
     if (capture && scenario.activities) {
-        const [sku, minor] = receipts[0];
+        const [sku, minor] = declaredReceipts[0];
         await field(owner, 'renewal_activity_receipts[' + sku + ']').fill((minor / 100).toFixed(2));
         await button(owner, /Save draft/).click();
         await owner.getByText(/Your draft has been saved/).waitFor();
         await button(owner, /Review and sign/).click();
         await owner.getByText('Enter gross receipts for each line of business before signing.').waitFor();
     }
-    for (const [sku, minor] of receipts) {
+    for (const [sku, minor] of declaredReceipts) {
         const name = scenario.activities ? 'renewal_activity_receipts[' + sku + ']' : 'renewal_receipts';
         await field(owner, name).fill((minor / 100).toFixed(2));
     }
@@ -208,7 +214,7 @@ async function signRenewal(owner, source, priorPermit, capture) {
     await owner.waitForURL((u) => u.pathname.endsWith('/review'));
     await owner.locator('#app[data-v-app]').waitFor({ state: 'attached' });
     await owner.getByText(priorPermit, { exact: true }).waitFor();
-    for (const [, minor] of receipts) {
+    for (const [, minor] of declaredReceipts) {
         await owner.getByText('₱' + formatted(minor / 100), { exact: true }).waitFor();
     }
     await owner.getByText(fixture.details.business_name, { exact: true }).waitFor();
@@ -226,7 +232,6 @@ async function signRenewal(owner, source, priorPermit, capture) {
     await button(owner, 'Sign and submit').click();
     await owner.getByText(/submitted for review/i).waitFor();
     console.log('Signed renewal submitted in Chromium');
-    return { application, edit };
 }
 
 async function approveRenewal(browser, application, expectedLines, expectedTotal) {
@@ -298,6 +303,38 @@ async function publishRules(page, replacement) {
     return Number((await message.innerText()).match(/#(\d+)/)[1]);
 }
 
+async function correctRenewal(browser, owner, approver, edit, application, assessment) {
+    await button(approver, 'Prepare payment request').click();
+    await approver.getByText('Payment request prepared for the approved assessment.').waitFor();
+    await owner.goto(edit);
+    await owner.getByRole('link', { name: /Review assessment and payment/ }).click();
+    const oldCheckout = owner.url();
+    const oldPayment = Number(new URL(oldCheckout).pathname.split('/').at(-1));
+    const oldCsrf = await owner.locator('form[action$="/initiate"] input[name="_token"]').inputValue();
+    await field(approver, 'reason').fill('Correct Egg Dealer gross receipts to ₱2,000,000.00.');
+    await button(approver, 'Return renewal for correction').click();
+    await approver.getByText('Renewal returned for correction. Any unpaid checkout was canceled.').waitFor();
+
+    assert.equal((await owner.request.get(oldCheckout)).status(), 410);
+    assert.equal((await owner.request.post(oldCheckout + '/initiate', { form: { _token: oldCsrf } })).status(), 410);
+    const replacementRevision = await publishRules(approver, true);
+    await owner.goto(edit);
+    await owner.getByText(/Changes requested:.*Correct Egg Dealer/).waitFor();
+    assert.equal(await owner.getByRole('link', { name: /Review assessment and payment/ }).count(), 0);
+    const updated = receipts.map(([sku, minor]) => [sku, sku === 'MAYOR-EGG-DEALER' ? 200000000 : minor]);
+    await signEdits(owner, fixture.permit, false, updated);
+
+    const lines = { ...evidence, 'MAYOR-EGG-DEALER / business-tax': '6294.75' };
+    const revised = await approveRenewal(browser, application, lines, '20829.75');
+    assert.notEqual(revised.assessment, assessment);
+    await owner.goto(edit);
+    await owner.getByText('Approved total ₱20,829.75', { exact: true }).waitFor();
+    const payment = await payAndVerifyInvoice(owner, revised.approver, edit, '₱20,829.75');
+    assert.notEqual(payment, oldPayment);
+    assert.equal((await owner.request.get(oldCheckout)).status(), 410);
+    return { application, assessment, oldPayment, revisedAssessment: revised.assessment, payment, replacementRevision };
+}
+
 (async () => {
     const browser = await chromium.launch();
     try {
@@ -311,6 +348,11 @@ async function publishRules(page, replacement) {
         await owner.goto(edit);
         await owner.getByText('Approved total ' + totalLabel, { exact: true }).waitFor();
         await owner.screenshot({ path: path.join(output, '04-applicant-assessment.png'), fullPage: true });
+        if (correction) {
+            const result = await correctRenewal(browser, owner, approver, edit, application, assessment);
+            fs.writeFileSync(path.join(output, 'renewal-result.json'), JSON.stringify(result));
+            return;
+        }
         const payment = await payAndVerifyInvoice(owner, approver, edit);
         const release = await receiptAndRelease(browser, owner, approver, edit, application, payment);
         let revisionProof = {};

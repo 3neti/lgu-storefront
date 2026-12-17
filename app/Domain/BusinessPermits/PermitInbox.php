@@ -13,6 +13,7 @@ class PermitInbox
             ->where('applications.customer_id', $customer)
             ->join('business_permit_assessments as assessments', 'assessments.application_id', '=', 'applications.id')
             ->join('business_permit_payment_requests as payments', 'payments.assessment_id', '=', 'assessments.id')
+            ->where('assessments.status', 'approved')
             ->whereColumn('assessments.approved_hash', 'payments.assessment_hash');
 
         $assessment = (clone $payments)->whereIn('payments.status', ['ready', 'awaiting_payment', 'provider_confirmed'])

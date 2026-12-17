@@ -143,7 +143,7 @@ class AppServiceProvider extends ServiceProvider
         config()->set('acl', array_merge(config('acl', []), [[
             'key' => 'permit-assessments',
             'name' => 'Permit assessment',
-            'route' => ['admin.permit-assessments.index', 'admin.permit-assessments.start', 'admin.permit-assessments.show', 'admin.permit-assessments.lines.add', 'admin.permit-assessments.lines.void', 'admin.permit-assessments.lines.receipt-group', 'admin.permit-assessments.submit'],
+            'route' => ['admin.permit-assessments.index', 'admin.permit-assessments.start', 'admin.permit-assessments.show', 'admin.permit-assessments.lines.add', 'admin.permit-assessments.lines.void', 'admin.permit-assessments.lines.receipt-group', 'admin.permit-assessments.renewal-correction', 'admin.permit-assessments.submit'],
             'sort' => 3,
         ]]));
 

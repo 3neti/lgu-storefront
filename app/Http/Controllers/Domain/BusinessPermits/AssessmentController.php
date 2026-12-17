@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Domain\BusinessPermits;
 
 use App\Domain\BusinessPermits\ApplicationStatus;
+use App\Domain\BusinessPermits\ApplicationWorkflow;
 use App\Domain\BusinessPermits\AssessmentWorkflow;
 use App\Domain\BusinessPermits\LocalPermitSimulation;
 use App\Domain\BusinessPermits\PermitRulePin;
@@ -18,7 +19,8 @@ class AssessmentController extends Controller
     public function index(): View
     {
         $applications = DB::table('business_permit_applications as applications')
-            ->leftJoin('business_permit_assessments as assessments', 'assessments.application_id', '=', 'applications.id')
+            ->leftJoin('business_permit_assessments as assessments', fn ($join) => $join
+                ->on('assessments.application_id', '=', 'applications.id')->where('assessments.status', '!=', 'superseded'))
             ->where('applications.status', ApplicationStatus::Reviewed->value)
             ->select('applications.id', 'applications.business_name', 'applications.fee_name', 'assessments.id as assessment_id', 'assessments.status as assessment_status')
             ->selectSub(DB::table('permit_office_work as work')
@@ -46,7 +48,9 @@ class AssessmentController extends Controller
         abort_unless($record, 404);
         $pin = app(PermitRulePin::class)->find($record->application_id);
         $correction = $pin['correction'] ?? null;
-        $renewal = $pin['renewal'] ?? null;
+        $renewal = $record->status === 'superseded'
+            ? json_decode($record->snapshot_data, true, flags: JSON_THROW_ON_ERROR)['renewal']
+            : ($pin['renewal'] ?? null);
         $client = $renewal ? app(XChangePartnerClient::class) : null;
         $renewalSimulation = $client instanceof LocalPermitSimulation && $client->renewalCheckoutEnabled($record);
         $measuredFees = $pin['measured_fee_evidence'] ?? null;
@@ -57,6 +61,16 @@ class AssessmentController extends Controller
         $payment = DB::table('business_permit_payment_requests')->where('assessment_id', $assessment)->first();
 
         return view('business-permits.assessments.show', compact('record', 'correction', 'lines', 'total', 'events', 'payment', 'measuredFees', 'renewal', 'renewalSimulation'));
+    }
+
+    public function requestRenewalCorrection(Request $request, int $assessment, ApplicationWorkflow $workflow): RedirectResponse
+    {
+        $input = $request->validate(['reason' => 'required|string|max:1000']);
+        $actor = auth('admin')->user();
+        $applicationId = $workflow->requestRenewalCorrection($assessment, $actor->id, $actor->name, $input['reason']);
+
+        return redirect()->route('admin.business-permits.show', $applicationId)
+            ->with('status', 'Renewal returned for correction. Any unpaid checkout was canceled.');
     }
 
     public function addLine(Request $request, int $assessment, AssessmentWorkflow $workflow): RedirectResponse

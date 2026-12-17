@@ -3,9 +3,11 @@
 namespace App\Domain\BusinessPermits;
 
 use Illuminate\Support\Arr;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Validator;
 use Illuminate\Validation\ValidationException;
+use Webkul\Sales\Repositories\OrderRepository;
 
 class ApplicationWorkflow
 {
@@ -86,6 +88,44 @@ class ApplicationWorkflow
                 }
             }
         });
+    }
+
+    public function requestRenewalCorrection(int $assessmentId, int $staffId, string $staffName, string $reason): int
+    {
+        $paymentLock = null;
+        try {
+            return DB::transaction(function () use ($assessmentId, $staffId, $staffName, $reason, &$paymentLock) {
+                $applicationId = DB::table('business_permit_assessments')->where('id', $assessmentId)->value('application_id');
+                $application = BusinessPermitApplication::query()->lockForUpdate()->findOrFail($applicationId);
+                abort_unless($application->renews_issuance_id, 404);
+                $assessment = DB::table('business_permit_assessments')->lockForUpdate()->find($assessmentId);
+                app(AssessmentWorkflow::class)->assertApprovedSnapshot($assessment);
+                $payment = DB::table('business_permit_payment_requests')->where('assessment_id', $assessmentId)->lockForUpdate()->first();
+                if ($payment) {
+                    $lock = Cache::lock('permit-payment:'.$payment->id, 120);
+                    if (! $lock->get()) {
+                        throw ValidationException::withMessages(['correction' => 'Payment is being processed. Retry after it finishes.']);
+                    }
+                    $paymentLock = $lock;
+                    if ($payment->status !== 'ready' || $payment->pay_code || $payment->attempt_reference) {
+                        throw ValidationException::withMessages(['correction' => 'A renewal can be returned only before payment instructions have been issued.']);
+                    }
+                    $order = app(PermitOrderWorkflow::class)->existing($assessmentId, $assessment->approved_hash);
+                    if (! $order || $order->invoices()->exists() || ! app(OrderRepository::class)->cancel($order)) {
+                        throw ValidationException::withMessages(['correction' => 'The unpaid order could not be canceled.']);
+                    }
+                    DB::table('business_permit_payment_requests')->where('id', $payment->id)->update(['status' => 'superseded', 'updated_at' => now()]);
+                }
+
+                DB::table('business_permit_assessments')->where('id', $assessmentId)->update(['status' => 'superseded', 'updated_at' => now()]);
+                $event = $this->record($application, ApplicationStatus::ChangesRequested, 'admin', $staffId, $staffName, $reason);
+                app(StaffWorkflowExecution::class)->returnRenewalFromPayment($application->id, $event);
+
+                return $application->id;
+            });
+        } finally {
+            $paymentLock?->release();
+        }
     }
 
     public function saveDraft(int $applicationId, int $customerId, array $data): void

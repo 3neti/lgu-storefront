@@ -91,7 +91,7 @@ class BusinessPermitApplicationController extends Controller
 
         $correction = DB::table('business_permit_application_events')->where('application_id', $businessPermit->id)->where('to_status', 'changes_requested')->latest('id')->value('note');
 
-        $paymentId = DB::table('business_permit_payment_requests as payments')->join('business_permit_assessments as assessments', 'assessments.id', '=', 'payments.assessment_id')->where('assessments.application_id', $businessPermit->id)->value('payments.id');
+        $paymentId = DB::table('business_permit_payment_requests as payments')->join('business_permit_assessments as assessments', 'assessments.id', '=', 'payments.assessment_id')->where('assessments.application_id', $businessPermit->id)->where('assessments.status', 'approved')->value('payments.id');
 
         $permit = DB::table('business_permit_authorizations')->where('application_id', $businessPermit->id)->first();
 

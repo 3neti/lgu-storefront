@@ -41,6 +41,7 @@ class PermitDeclaration
                 'second_business' => $second, 'second_label' => $activities[$second] ?? null,
                 'premises_altered' => null, 'questions' => [], 'answers' => [], 'undertaking' => self::UNDERTAKING,
                 'renewal' => app(PermitRenewals::class)->signedInputs($application),
+                'previous_declaration_id' => DB::table('permit_declarations')->where('application_id', $application->id)->max('id'),
             ];
         }
 

@@ -42,7 +42,25 @@ class StaffWorkflowExecution
         $definition = $this->definitions->validatePinned($record->definition, $run->definition_hash);
         $step = $definition['steps'][$run->step] ?? null;
         $this->require($step && $step['action'] === $action && isset($step['transitions'][$outcome]));
-        $target = $step['transitions'][$outcome];
+        $this->advance($run, $definition, $step['transitions'][$outcome], $outcome, $evidenceId);
+    }
+
+    public function returnRenewalFromPayment(int $applicationId, int $evidenceId): void
+    {
+        $run = DB::table('permit_workflow_runs')->where('application_id', $applicationId)->lockForUpdate()->first();
+        $this->require($run && ! $run->completed_at);
+        $record = DB::table('permit_workflow_definitions')->find($run->definition_id);
+        $this->require($record && $record->published_at);
+        $definition = $this->definitions->validatePinned($record->definition, $run->definition_hash);
+        $amend = $definition['steps'][$definition['start']]['transitions']['changes_requested'] ?? null;
+        $this->require($definition['steps'][$run->step]['action'] === 'collect_payment'
+            && ($definition['steps'][$amend]['action'] ?? null) === 'amend_application');
+        $this->advance($run, $definition, $amend, 'superseded_for_correction', $evidenceId);
+    }
+
+    private function advance(object $run, array $definition, string $target, string $outcome, int $evidenceId): void
+    {
+        $applicationId = $run->application_id;
         $next = $definition['steps'][$target];
         $updated = DB::table('permit_workflow_tasks')->where('application_id', $applicationId)
             ->where('sequence', $run->sequence)->where('step', $run->step)->whereNull('completed_at')

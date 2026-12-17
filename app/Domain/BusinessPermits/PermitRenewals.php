@@ -108,8 +108,11 @@ final class PermitRenewals
 
     public function pin(BusinessPermitApplication $application, array $declaration): void
     {
-        $revision = app()->environment('local', 'testing') ? DB::table('permit_rule_revisions')
-            ->whereNotNull('published_at')->find($this->selectedRevisionId()) : null;
+        $amending = $application->status === ApplicationStatus::ChangesRequested;
+        $pinned = $amending ? app(PermitRulePin::class)->find($application->id) : null;
+        $revisionId = $amending ? ($pinned['revision_id'] ?? null) : $this->selectedRevisionId();
+        $revision = app()->environment('local', 'testing') && $revisionId ? DB::table('permit_rule_revisions')
+            ->whereNotNull('published_at')->find($revisionId) : null;
         if (! $revision || ! hash_equals($revision->fingerprint, hash('sha256', $revision->rules))) {
             throw ValidationException::withMessages(['renewal' => 'Select a published development renewal fee revision.']);
         }
@@ -124,7 +127,7 @@ final class PermitRenewals
             throw ValidationException::withMessages(['renewal' => 'Select a published staff workflow for this renewal revision.']);
         }
 
-        $signed = DB::table('permit_declarations')->where('application_id', $application->id)->sole();
+        $signed = DB::table('permit_declarations')->where('application_id', $application->id)->latest('id')->firstOrFail();
         $input = $declaration['renewal'];
         try {
             [$assessment, $lines] = $this->price($application->renewalActivities(), $input, $rules);
@@ -139,11 +142,15 @@ final class PermitRenewals
             'renewal' => $input + ['declaration_fingerprint' => $signed->fingerprint, 'calculation' => $assessment],
             'renewal_lines' => $lines,
         ], JSON_THROW_ON_ERROR);
-        DB::table('permit_application_rule_pins')->insert([
-            'application_id' => $application->id, 'revision_id' => $revision->id, 'definition_id' => $definition->id,
-            'fingerprint' => $revision->fingerprint, 'effective_rules' => $snapshot,
-            'effective_hash' => hash('sha256', $snapshot), 'created_at' => now(),
-        ]);
+        $pin = ['effective_rules' => $snapshot, 'effective_hash' => hash('sha256', $snapshot)];
+        if ($amending) {
+            DB::table('permit_application_rule_pins')->where('application_id', $application->id)->update($pin);
+        } else {
+            DB::table('permit_application_rule_pins')->insert($pin + [
+                'application_id' => $application->id, 'revision_id' => $revision->id, 'definition_id' => $definition->id,
+                'fingerprint' => $revision->fingerprint, 'created_at' => now(),
+            ]);
+        }
     }
 
     public function price(array $activities, array $input, array $rules): array

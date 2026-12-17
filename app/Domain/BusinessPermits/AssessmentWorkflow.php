@@ -15,7 +15,8 @@ class AssessmentWorkflow
             if ($application->status !== ApplicationStatus::Reviewed) {
                 throw ValidationException::withMessages(['assessment' => 'The application must complete staff review first.']);
             }
-            if (DB::table('business_permit_assessments')->where('application_id', $applicationId)->exists()) {
+            $previous = DB::table('business_permit_assessments')->where('application_id', $applicationId)->where('status', 'superseded')->max('revision');
+            if (DB::table('business_permit_assessments')->where('application_id', $applicationId)->where('status', '!=', 'superseded')->exists()) {
                 throw ValidationException::withMessages(['assessment' => 'An assessment already exists for this application.']);
             }
             $action = app(StaffWorkflowExecution::class)->currentAction($applicationId);
@@ -23,7 +24,7 @@ class AssessmentWorkflow
                 throw ValidationException::withMessages(['assessment' => 'Complete the previous workflow tasks before starting assessment.']);
             }
             $id = DB::table('business_permit_assessments')->insertGetId([
-                'application_id' => $applicationId, 'status' => 'draft', 'currency' => 'PHP', 'prepared_by' => $actorId,
+                'application_id' => $applicationId, 'revision' => (int) $previous + 1, 'status' => 'draft', 'currency' => 'PHP', 'prepared_by' => $actorId,
                 'created_at' => now(), 'updated_at' => now(),
             ]);
             $this->record($id, 'started', $actorId, $actorName);

@@ -99,7 +99,7 @@ In a development database with migrations applied, run `php artisan permits:publ
 
 In **My applications**, open a released Fresh Fish Retailer or Egg Dealer permit and choose **Renew this permit**. The renewal opens a separate draft with the issued business details and activities. Enter the receipts year and declared gross receipts, save, then review and sign. The signed declaration and selected schedule are pinned at submission. Staff review, prepare, verify, and approve the itemized assessment. The applicant can then see the approved amount in the renewal application.
 
-The development calculation uses declared gross receipts as the assessment basis and supports a single configured activity or the published Fresh Fish Retailer and Egg Dealer pairing. Signed corrections and live renewal checkout are outside this slice. A local simulation can use `PERMIT_LOCAL_SIMULATION_RENEWAL_ASSESSMENT` to select one approved development Fresh Fish Retailer or Egg Dealer assessment on `lgu.test`. It uses the mapped virtual `DEV-RENEWAL-*` products and the local QR Ph simulator while the live pilot is inactive. This setup does not activate the pilot.
+The development calculation uses declared gross receipts as the assessment basis and supports a single configured activity or the published Fresh Fish Retailer and Egg Dealer pairing. Live renewal checkout is outside this slice. A local simulation can use `PERMIT_LOCAL_SIMULATION_RENEWAL_ASSESSMENT` to select one approved development Fresh Fish Retailer or Egg Dealer assessment on `lgu.test`. It uses the mapped virtual `DEV-RENEWAL-*` products and the local QR Ph simulator while the live pilot is inactive. This setup does not activate the pilot.
 
 Run the Fresh Fish Retailer renewal rehearsal with Chromium:
 
@@ -139,6 +139,18 @@ PERMIT_RECORDING_PROFILE=renewal-fee-editor tests/e2e-pw/record-permit-scenario.
 ```
 
 The Chromium profile previews and publishes the ₱21,118.50 paired revision, takes a signed renewal through release, then publishes a ₱250.00 increase in the shared premises fee. A new signed renewal uses ₱21,368.50 while the released renewal keeps its original amount. The profile runs in a disposable store with the live pilot inactive.
+
+### Correct a signed renewal before QR Ph is issued
+
+On an approved renewal assessment, staff can enter a reason and choose **Return renewal for correction**. The applicant reviews the change and signs again. The original signature and assessment stay in the record, the earlier unpaid Bagisto order is canceled, and its payment link returns HTTP 410. Staff review, verify, and approve the corrected assessment against the original fee revision before opening a new checkout.
+
+This path is available before QR Ph instructions are issued. Payments with issued instructions require a separate reconciliation or adjustment process.
+
+```sh
+PERMIT_RECORDING_PROFILE=renewal-correction tests/e2e-pw/record-permit-scenario.sh
+```
+
+The Chromium case corrects Egg Dealer receipts from ₱2.1 million to ₱2 million after a replacement fee revision is published for new renewals. It checks that the original shared fee still applies and that the simulated payment and new Bagisto invoice equal ₱20,829.75.
 
 ## Browser rehearsals
 

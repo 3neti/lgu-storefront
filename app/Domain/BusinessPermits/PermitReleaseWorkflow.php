@@ -120,7 +120,7 @@ class PermitReleaseWorkflow
             throw ValidationException::withMessages(['authorization' => 'A reviewed application is required.']);
         }
         $payment = DB::table('business_permit_payment_requests as payments')->join('business_permit_assessments as assessments', 'assessments.id', '=', 'payments.assessment_id')
-            ->where('assessments.application_id', $applicationId)->select('payments.*')->first();
+            ->where('assessments.application_id', $applicationId)->where('assessments.status', 'approved')->select('payments.*')->first();
         if (! $payment) {
             throw ValidationException::withMessages(['authorization' => 'A provider-confirmed payment and recorded official receipt are required.']);
         }

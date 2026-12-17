@@ -2,7 +2,7 @@
     <x-slot:title>Permit assessment</x-slot:title>
     <div class="permit-admin">
         @include('business-permits.admin-nav')
-        <div><a class="permit-admin__back" href="{{ route('admin.permit-assessments.index') }}">← Assessment queue</a><h1 class="mt-3 permit-admin__title">{{ $record->business_name }}</h1><p class="mt-2 permit-admin__muted">{{ $correction->corrected_name ?? $record->fee_name }} · {{ match ($record->status) { 'draft' => 'Draft', 'submitted' => 'Submitted for verification', 'verified' => 'Verified · Awaiting approval', 'approved' => 'Approved assessment', default => 'Unknown status' } }}</p></div>
+        <div><a class="permit-admin__back" href="{{ route('admin.permit-assessments.index') }}">← Assessment queue</a><h1 class="mt-3 permit-admin__title">{{ $record->business_name }}</h1><p class="mt-2 permit-admin__muted">{{ $correction->corrected_name ?? $record->fee_name }} · {{ match ($record->status) { 'draft' => 'Draft', 'submitted' => 'Submitted for verification', 'verified' => 'Verified · Awaiting approval', 'approved' => 'Approved assessment', 'superseded' => 'Superseded assessment', default => 'Unknown status' } }}</p></div>
         @if ($correction)
             <div class="permit-admin__card">
                 <p><strong>Declared classification</strong> {{ $record->fee_name }}</p>
@@ -37,6 +37,19 @@
         @if ($record->status === 'draft')<section class="permit-admin__card"><h2 class="text-lg font-semibold">Add a charge</h2><form class="mt-4 flex max-w-xl flex-col gap-3" method="POST" action="{{ route('admin.permit-assessments.lines.add', $record->id) }}">@csrf<label for="description">Description</label><input class="rounded border p-2" id="description" name="description" maxlength="255" value="{{ old('description') }}" required><label for="amount">Amount in pesos</label><input class="rounded border p-2" id="amount" name="amount" inputmode="decimal" value="{{ old('amount') }}" required><label for="source_reference">Legal or schedule reference</label><input class="rounded border p-2" id="source_reference" name="source_reference" maxlength="255" value="{{ old('source_reference') }}" required><button class="primary-button self-start" type="submit">Add charge</button></form><form class="mt-6" method="POST" action="{{ route('admin.permit-assessments.submit', $record->id) }}">@csrf<button class="secondary-button" type="submit">Submit and lock for verification</button></form></section>@endif
         @if ($record->status === 'submitted' && bouncer()->hasPermission('permit-assessments.verify'))<section class="permit-admin__card"><h2 class="text-lg font-semibold">Verify assessment</h2><p class="mt-2 text-sm text-gray-500">Confirm the charges and their legal references. The verifier must not have prepared or submitted this assessment.</p><form class="mt-4" method="POST" action="{{ route('admin.permit-assessments.verify', $record->id) }}">@csrf<button class="primary-button" type="submit">Verify snapshot</button></form></section>@endif
         @if ($record->status === 'verified' && bouncer()->hasPermission('permit-assessments.approve'))<section class="permit-admin__card"><h2 class="text-lg font-semibold">Approve assessment</h2><p class="mt-2 text-sm text-gray-500">The approver must be different from the preparer, submitter, and verifier. Approval applies only to this verified snapshot.</p><form class="mt-4" method="POST" action="{{ route('admin.permit-assessments.approve', $record->id) }}">@csrf<button class="primary-button" type="submit">Approve assessment</button></form></section>@endif
+        @if ($renewal && $record->status === 'approved' && bouncer()->hasPermission('permit-assessments')
+            && (! $payment || ($payment->status === 'ready' && ! $payment->pay_code && ! $payment->attempt_reference)))
+            <section class="permit-admin__card">
+                <h2 class="text-lg font-semibold">Return signed renewal for correction</h2>
+                <p>Returning the renewal cancels the unpaid checkout and asks the applicant to sign again.</p>
+                <form method="POST" action="{{ route('admin.permit-assessments.renewal-correction', $record->id) }}" class="mt-3 flex flex-col gap-2">
+                    @csrf
+                    <label for="correction-reason">Reason for correction</label>
+                    <textarea id="correction-reason" name="reason" class="rounded border p-2" maxlength="1000" required>{{ old('reason') }}</textarea>
+                    <button type="submit" class="secondary-button self-start">Return renewal for correction</button>
+                </form>
+            </section>
+        @endif
         @if ($renewal)
             <section class="permit-admin__card">
                 <h2 class="text-lg font-semibold">Signed renewal evidence</h2>
