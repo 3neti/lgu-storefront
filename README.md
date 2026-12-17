@@ -156,7 +156,7 @@ The Chromium case corrects Egg Dealer receipts from ₱2.1 million to ₱2 milli
 
 In **Permit Treasury**, open a receipted renewal before permit authorization and record the corrected receipts for one activity with a reason. The correction uses the original pinned fee revision and records the revised calculation separately from the original assessment, payment, invoice, collection, and official receipt.
 
-An increase can be confirmed through supplemental simulated QR Ph in the local store. A decrease goes to the Treasury review queue. Both cases hold permit release. Record a distinct supplemental official receipt to reconcile an increase and clear its hold. A decrease awaits an explicit Treasury decision. This development flow makes no live payment or refund.
+An increase can be confirmed through supplemental simulated QR Ph in the local store. A decrease goes to the Treasury review queue. Both cases hold permit release. Record a distinct supplemental official receipt to reconcile an increase and clear its hold. For a decrease, record a simulated credit or refund with a Treasury reference and the exact overpayment amount. The recorded decision clears the hold when the original collection minus the overpayment matches the revised assessment. This development flow makes no live payment or refund.
 
 ```sh
 PERMIT_RECORDING_PROFILE=renewal-supplemental-receipt tests/e2e-pw/record-permit-scenario.sh

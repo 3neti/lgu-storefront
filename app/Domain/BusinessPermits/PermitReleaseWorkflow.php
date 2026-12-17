@@ -167,7 +167,9 @@ class PermitReleaseWorkflow
         if ($application->renews_issuance_id && ($supplement = app(RenewalTreasuryAdjustments::class)
             ->releaseEvidence($applicationId, $payment, $collection, $receipts))) {
             $snapshot[] = $supplement['fingerprint'];
-            $receipts->push($supplement['receipt']);
+            if ($supplement['receipt']) {
+                $receipts->push($supplement['receipt']);
+            }
         }
 
         return [

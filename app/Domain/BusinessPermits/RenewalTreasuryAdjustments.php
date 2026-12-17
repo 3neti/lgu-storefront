@@ -192,6 +192,58 @@ final class RenewalTreasuryAdjustments
         }
     }
 
+    public function resolveDecrease(int $paymentId, string $disposition, string $reference, int $amountMinor, int $actorId, string $actorName): int
+    {
+        $this->requireDevelopment();
+        $reference = strtoupper(trim($reference));
+        Validator::make(compact('disposition', 'reference', 'amountMinor'), [
+            'disposition' => 'required|in:credit,refund',
+            'reference' => ['required', 'string', 'max:100', 'regex:/\A[A-Z0-9][A-Z0-9\/-]*\z/'],
+            'amountMinor' => 'required|integer|min:1|max:999999999999',
+        ])->validate();
+
+        try {
+            return DB::transaction(function () use ($paymentId, $disposition, $reference, $amountMinor, $actorId, $actorName) {
+                $applicationId = DB::table('permit_renewal_treasury_adjustments')->where('payment_id', $paymentId)->value('application_id');
+                abort_unless($applicationId, 404);
+                BusinessPermitApplication::query()->lockForUpdate()->findOrFail($applicationId);
+                $adjustment = $this->lock($paymentId);
+                $payment = DB::table('business_permit_payment_requests')->find($paymentId);
+                $collection = DB::table('business_permit_collections')->find($adjustment->collection_id);
+                $original = ReceiptGroups::complete($collection, $payment);
+                $this->assertOriginalMatches($adjustment, $payment, $collection, $original);
+                if ((int) $adjustment->delta_minor >= 0 || -(int) $adjustment->delta_minor !== $amountMinor) {
+                    $this->reject('The Treasury decision must equal the confirmed overpayment.');
+                }
+                $existing = DB::table('permit_renewal_treasury_resolutions')->where('adjustment_id', $adjustment->id)->first();
+                if ($existing) {
+                    if ($existing->disposition !== $disposition || $existing->reference !== $reference || (int) $existing->amount_minor !== $amountMinor) {
+                        $this->reject('A different Treasury decision is already recorded.');
+                    }
+                    $this->releaseEvidence($applicationId, $payment, $collection, $original);
+
+                    return $existing->id;
+                }
+                if ($adjustment->status !== 'treasury_review') {
+                    $this->reject('Only an overpayment in Treasury review can be resolved.');
+                }
+                $id = DB::table('permit_renewal_treasury_resolutions')->insertGetId([
+                    'adjustment_id' => $adjustment->id, 'disposition' => $disposition, 'reference' => $reference,
+                    'amount_minor' => $amountMinor, 'recorded_by' => $actorId, 'recorded_by_name' => $actorName,
+                    'recorded_at' => now(),
+                ]);
+                DB::table('permit_renewal_treasury_adjustments')->where('id', $adjustment->id)->update([
+                    'status' => 'reconciled', 'updated_at' => now(),
+                ]);
+                $this->releaseEvidence($applicationId, $payment, $collection, $original);
+
+                return $id;
+            });
+        } catch (UniqueConstraintViolationException) {
+            throw ValidationException::withMessages(['reference' => 'That Treasury resolution reference is already recorded.']);
+        }
+    }
+
     public function holdsRelease(int $applicationId): bool
     {
         return DB::table('permit_renewal_treasury_adjustments')->where('application_id', $applicationId)
@@ -207,6 +259,25 @@ final class RenewalTreasuryAdjustments
         if ($adjustment->status !== 'reconciled') {
             $this->reject('Permit release is on hold for a Treasury renewal correction.');
         }
+        if ((int) $adjustment->delta_minor < 0) {
+            $this->assertOriginalMatches($adjustment, $payment, $collection, $original);
+            $resolution = DB::table('permit_renewal_treasury_resolutions')->where('adjustment_id', $adjustment->id)->first();
+            if (! $resolution || ! in_array($resolution->disposition, ['credit', 'refund'], true) || blank($resolution->reference)
+                || (int) $resolution->amount_minor !== -(int) $adjustment->delta_minor
+                || (int) $original->sum('amount_minor') - (int) $resolution->amount_minor !== (int) $adjustment->revised_minor) {
+                $this->reject('The Treasury overpayment decision does not reconcile to the revised assessment.');
+            }
+
+            return [
+                'receipt' => null,
+                'fingerprint' => [
+                    (int) $adjustment->id, $adjustment->evidence_hash, (int) $adjustment->revised_minor,
+                    (int) $resolution->id, $resolution->disposition, $resolution->reference, (int) $resolution->amount_minor,
+                    (int) $resolution->recorded_by, $resolution->recorded_at,
+                ],
+            ];
+        }
+
         $this->assertSupplementMatches($adjustment, $payment, $collection, $original);
         $receipt = DB::table('business_permit_receipts')->where('renewal_adjustment_id', $adjustment->id)->first();
         if (! $receipt || (int) $receipt->collection_id !== (int) $collection->id
@@ -227,6 +298,15 @@ final class RenewalTreasuryAdjustments
 
     private function assertSupplementMatches(object $adjustment, object $payment, object $collection, Collection $original): void
     {
+        $this->assertOriginalMatches($adjustment, $payment, $collection, $original);
+        if ((int) $adjustment->delta_minor <= 0 || (int) $adjustment->confirmed_minor !== (int) $adjustment->delta_minor
+            || ! $adjustment->confirmed_at || $adjustment->simulation_reference !== 'SIM-RENEWAL-SUPPLEMENT-'.$adjustment->id) {
+            $this->reject('The supplemental collection does not reconcile to the revised assessment.');
+        }
+    }
+
+    private function assertOriginalMatches(object $adjustment, object $payment, object $collection, Collection $original): void
+    {
         $evidence = json_decode($adjustment->evidence, true, flags: JSON_THROW_ON_ERROR);
         if (! hash_equals($adjustment->evidence_hash, hash('sha256', $adjustment->evidence))
             || (int) $adjustment->payment_id !== (int) $payment->id || $payment->status !== 'provider_confirmed'
@@ -240,10 +320,8 @@ final class RenewalTreasuryAdjustments
             || $original->pluck('id')->values()->all() !== ($evidence['receipt_ids'] ?? [])
             || (int) $adjustment->original_minor !== (int) $payment->amount_minor
             || (int) $adjustment->revised_minor !== ($evidence['calculation']['total_minor'] ?? null)
-            || (int) $adjustment->original_minor + (int) $adjustment->delta_minor !== (int) $adjustment->revised_minor
-            || (int) $adjustment->delta_minor <= 0 || (int) $adjustment->confirmed_minor !== (int) $adjustment->delta_minor
-            || ! $adjustment->confirmed_at || $adjustment->simulation_reference !== 'SIM-RENEWAL-SUPPLEMENT-'.$adjustment->id) {
-            $this->reject('The original and supplemental collections do not reconcile to the revised assessment.');
+            || (int) $adjustment->original_minor + (int) $adjustment->delta_minor !== (int) $adjustment->revised_minor) {
+            $this->reject('The original collection and Treasury correction do not reconcile.');
         }
     }
 

@@ -12,6 +12,7 @@ use App\Domain\BusinessPermits\PermitOrderWorkflow;
 use App\Domain\BusinessPermits\PermitReleaseWorkflow;
 use App\Domain\BusinessPermits\PermitRulePin;
 use App\Domain\BusinessPermits\PilotActivation;
+use App\Domain\BusinessPermits\PublicPermitVerification;
 use App\Domain\BusinessPermits\ReceiptDocument;
 use App\Domain\BusinessPermits\TreasuryWorkflow;
 use App\Domain\BusinessPermits\WorkflowDefinitionRepository;
@@ -259,6 +260,49 @@ test('an issued Fresh Fish Retailer permit carries forward into a signed renewal
                     $this->get(route('admin.permit-treasury.index'))->assertOk()->assertSee('Treasury review required');
                     $this->get($treasuryPage)->assertOk()->assertSee('Awaiting Treasury decision on the overpayment.');
                     $this->post($generate)->assertSessionHasErrors('treasury_correction');
+                    $decision = route('admin.permit-treasury.renewal-decrease.resolve', $renewalPayment);
+                    foreach (['credit', 'refund'] as $disposition) {
+                        DB::beginTransaction();
+                        try {
+                            $reference = 'TEST-DECREASE-'.strtoupper($disposition);
+                            $input = ['disposition' => $disposition, 'reference' => $reference, 'amount' => '630.00', 'confirmed' => '1'];
+                            $this->post($decision, array_replace($input, ['amount' => '629.99']))->assertSessionHasErrors('treasury_correction');
+                            $this->post($decision, array_replace($input, ['confirmed' => '0']))->assertSessionHasErrors('confirmed');
+                            expect($authorize)->toThrow(ValidationException::class, 'Permit release is on hold');
+
+                            $this->post($decision, $input)->assertRedirect($treasuryPage)->assertSessionHasNoErrors();
+                            $this->post($decision, $input)->assertRedirect($treasuryPage)->assertSessionHasNoErrors();
+                            $this->post($decision, array_replace($input, ['reference' => 'TEST-DIFFERENT']))
+                                ->assertSessionHasErrors('treasury_correction');
+                            $resolution = DB::table('permit_renewal_treasury_resolutions')->where('adjustment_id', $adjustment->id)->sole();
+                            expect($resolution->disposition)->toBe($disposition)
+                                ->and((int) $resolution->amount_minor)->toBe(63_000);
+                            $this->get($treasuryPage)->assertOk()->assertSee('Reconciled total ₱13,905.00')
+                                ->assertSee('Simulated '.$disposition.' ₱630.00');
+
+                            $authorized = $release->authorize($draft->id, 'TEST-DECREASE-AUTH', true, $approver->id, $approver->name);
+                            $permitNumber = 'TEST-DECREASE-PERMIT';
+                            $today = now()->toDateString();
+                            $issuanceId = app(PermitIssuanceWorkflow::class)->issue($draft->id, [
+                                'permit_number' => $permitNumber, 'issued_on' => $today, 'valid_from' => $today,
+                                'valid_until' => now()->addYear()->toDateString(), 'municipality' => 'Test Municipality',
+                                'signatory_name' => 'Test Mayor', 'signatory_title' => 'Mayor', 'heading' => 'Test Renewal',
+                                'statement' => 'Test statement', 'issue_confirmed' => true,
+                            ], $approver->id, $approver->name);
+                            $release->release($draft->id, $permitNumber, $draft->owner_name, $approver->id, $approver->name);
+                            $decreasedPermit = DB::table('business_permit_issuances')->find($issuanceId);
+                            $verification = app(PublicPermitVerification::class);
+                            expect($verification->find($decreasedPermit->verification_reference)['permit_number'])->toBe($permitNumber)
+                                ->and((int) DB::table('business_permit_authorizations')->find($authorized)->receipt_id)->toBe($receipt)
+                                ->and(DB::table('business_permit_receipts')->where('collection_id', $originalCollection->id)->count())->toBe(1)
+                                ->and(DB::table('business_permit_receipts')->find($receipt))->toEqual($originalReceipt)
+                                ->and($invoice->fresh()->getAttributes())->toEqual($originalInvoice);
+                            DB::table('permit_renewal_treasury_resolutions')->where('id', $resolution->id)->update(['reference' => 'TAMPERED']);
+                            expect($verification->find($decreasedPermit->verification_reference))->toBeNull();
+                        } finally {
+                            DB::rollBack();
+                        }
+                    }
                 }
 
                 expect($authorize)->toThrow(ValidationException::class, 'Permit release is on hold')

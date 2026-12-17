@@ -40,7 +40,7 @@
             @php($money = fn ($minor) => '₱'.number_format($minor / 100, 2))
             <section class="permit-admin__card">
                 <h2 class="text-lg font-semibold">Treasury renewal correction</h2>
-                <p role="status">{{ $supplementalReceipt ? 'Reconciled. Permit release can proceed.' : 'Permit release is on hold.' }}</p>
+                <p role="status">{{ ($supplementalReceipt || $resolution) ? 'Reconciled. Permit release can proceed.' : 'Permit release is on hold.' }}</p>
                 <dl class="mt-3">
                     <dt>Original amount</dt><dd>{{ $money($adjustment->original_minor) }}</dd>
                     <dt>Revised amount</dt><dd>{{ $money($adjustment->revised_minor) }}</dd>
@@ -50,6 +50,26 @@
                 </dl>
                 @if ($adjustment->status === 'treasury_review')
                     <p>Awaiting Treasury decision on the overpayment.</p>
+                    @if ($activities)
+                        <form method="POST" action="{{ route('admin.permit-treasury.renewal-decrease.resolve', $record->id) }}" class="mt-3 flex max-w-xl flex-col gap-2">
+                            @csrf
+                            <label for="treasury-disposition">Treasury decision</label>
+                            <select name="disposition" id="treasury-disposition" class="rounded border p-2" required>
+                                <option value="">Choose a decision</option>
+                                <option value="credit" @selected(old('disposition') === 'credit')>Record simulated credit</option>
+                                <option value="refund" @selected(old('disposition') === 'refund')>Record simulated refund</option>
+                            </select>
+                            <label for="resolution-reference">Treasury decision reference</label>
+                            <input name="reference" id="resolution-reference" class="rounded border p-2" value="{{ old('reference') }}" maxlength="100" required>
+                            <label for="resolution-amount">Overpayment amount in pesos</label>
+                            <input name="amount" id="resolution-amount" class="rounded border p-2" value="{{ old('amount', number_format(abs($adjustment->delta_minor) / 100, 2, '.', '')) }}" inputmode="decimal" required>
+                            <label><input type="checkbox" name="confirmed" value="1" required> I confirm Treasury authorized this simulated decision.</label>
+                            <button class="primary-button self-start" type="submit">Record Treasury decision</button>
+                        </form>
+                    @endif
+                @elseif ($resolution)
+                    <p>Simulated {{ $resolution->disposition }} {{ $money($resolution->amount_minor) }} · {{ $resolution->reference }}</p>
+                    <p>Reconciled total {{ $money($adjustment->revised_minor) }}</p>
                 @elseif ($adjustment->status === 'supplement_confirmed')
                     <p>Supplemental simulated payment confirmed. Supplemental receipting is pending.</p>
                     <form method="POST" action="{{ route('admin.permit-treasury.renewal-supplement.receipt', $record->id) }}" class="mt-3 flex max-w-xl flex-col gap-2">

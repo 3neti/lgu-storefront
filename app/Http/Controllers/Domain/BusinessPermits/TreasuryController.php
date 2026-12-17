@@ -23,7 +23,7 @@ class TreasuryController extends Controller
             ->leftJoin('business_permit_collections as collections', 'collections.payment_id', '=', 'payments.id')
             ->leftJoin('permit_renewal_treasury_adjustments as adjustments', 'adjustments.payment_id', '=', 'payments.id')
             ->where('payments.status', 'provider_confirmed')
-            ->select('payments.id', 'payments.amount_minor', 'payments.provider_confirmed_at', 'applications.business_name', 'applications.fee_name', 'collections.recorded_at as collection_recorded_at', 'collections.receipt_completed_at', 'adjustments.status as adjustment_status')
+            ->select('payments.id', 'payments.amount_minor', 'payments.provider_confirmed_at', 'applications.business_name', 'applications.fee_name', 'collections.recorded_at as collection_recorded_at', 'collections.receipt_completed_at', 'adjustments.status as adjustment_status', 'adjustments.delta_minor as adjustment_delta_minor')
             ->orderByRaw("CASE WHEN adjustments.status = 'treasury_review' THEN 0 WHEN adjustments.id IS NOT NULL THEN 1 ELSE 2 END")
             ->orderByDesc('payments.id')->paginate(20);
 
@@ -55,7 +55,11 @@ class TreasuryController extends Controller
             ? DB::table('business_permit_receipts')->where('renewal_adjustment_id', $adjustment->id)->first()
             : null;
 
-        return view('business-permits.treasury-show', compact('record', 'collection', 'receipts', 'allocations', 'adjustment', 'activities', 'supplementalQr', 'supplementalReceipt'));
+        $resolution = $adjustment?->status === 'reconciled' && (int) $adjustment->delta_minor < 0
+            ? DB::table('permit_renewal_treasury_resolutions')->where('adjustment_id', $adjustment->id)->first()
+            : null;
+
+        return view('business-permits.treasury-show', compact('record', 'collection', 'receipts', 'allocations', 'adjustment', 'activities', 'supplementalQr', 'supplementalReceipt', 'resolution'));
     }
 
     public function collect(int $payment, TreasuryWorkflow $workflow): RedirectResponse
@@ -82,9 +86,8 @@ class TreasuryController extends Controller
             'gross_receipts' => ['required', 'string', 'regex:/\A[0-9]{1,10}(?:\.[0-9]{1,2})?\z/'],
             'reason' => 'required|string|max:1000',
         ]);
-        [$pesos, $centavos] = array_pad(explode('.', $input['gross_receipts'], 2), 2, '0');
         $actor = auth('admin')->user();
-        $adjustments->record($payment, $input['activity'], (int) $pesos * 100 + (int) str_pad($centavos, 2, '0'), $input['reason'], $actor->id, $actor->name);
+        $adjustments->record($payment, $input['activity'], $this->minor($input['gross_receipts']), $input['reason'], $actor->id, $actor->name);
 
         return redirect()->route('admin.permit-treasury.show', $payment)->with('status', 'Renewal correction recorded. Permit release is on hold.');
     }
@@ -111,5 +114,27 @@ class TreasuryController extends Controller
 
         return redirect()->route('admin.permit-treasury.show', $payment)
             ->with('status', 'Supplemental receipt recorded. Permit release hold cleared.');
+    }
+
+    public function resolveDecrease(Request $request, int $payment, RenewalTreasuryAdjustments $adjustments): RedirectResponse
+    {
+        $input = $request->validate([
+            'disposition' => 'required|in:credit,refund',
+            'reference' => 'required|string|max:100',
+            'amount' => ['required', 'string', 'regex:/\A[0-9]{1,10}(?:\.[0-9]{1,2})?\z/'],
+            'confirmed' => 'accepted',
+        ]);
+        $actor = auth('admin')->user();
+        $adjustments->resolveDecrease($payment, $input['disposition'], $input['reference'], $this->minor($input['amount']), $actor->id, $actor->name);
+
+        return redirect()->route('admin.permit-treasury.show', $payment)
+            ->with('status', 'Treasury decision recorded. Permit release hold cleared.');
+    }
+
+    private function minor(string $amount): int
+    {
+        [$pesos, $centavos] = array_pad(explode('.', $amount, 2), 2, '0');
+
+        return (int) $pesos * 100 + (int) str_pad($centavos, 2, '0');
     }
 }
