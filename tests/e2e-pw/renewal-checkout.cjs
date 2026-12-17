@@ -29,15 +29,14 @@ async function login(browser, path, email) {
     await page.waitForURL((u) => !u.pathname.endsWith('/login'));
     return page;
 }
-const evidence = {
-    'business-tax': '10710.00',
-    health: '100.00',
-    'laminated-id': '25.00',
-    'mayors-permit': '1000.00',
-    occupation: '100.00',
-    'solid-waste': '2500.00',
-    'weights-and-measures': '100.00',
-};
+const scenario = require('../Fixtures/renewal-browser-cases.json')[process.env.PERMIT_RECORDING_PROFILE];
+const evidence = scenario.lines;
+const gross = (scenario.grossMinor / 100).toFixed(2);
+const amount = (scenario.totalMinor / 100).toFixed(2);
+const formatted = (value) =>
+    Number(value).toLocaleString('en-PH', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+const totalLabel = '₱' + formatted(amount);
+const totalPattern = new RegExp(totalLabel.replace('.', '\\.'));
 async function downloadPdf(page, name, filename) {
     const link = page.getByRole('link', { name, exact: true });
     await link.waitFor();
@@ -68,24 +67,18 @@ async function payAndVerifyInvoice(owner, approver, edit) {
     const orderId = new URL(await orderLink.getAttribute('href'), base).pathname.split('/').at(-1);
     assert.ok(Number(orderId) > 0);
     await approver.goto(base + '/admin/sales/orders/view/' + orderId);
-    await approver
-        .getByText(/₱\s*14,535\.00/)
-        .first()
-        .waitFor();
+    await approver.getByText(totalPattern).first().waitFor();
     const invoiceLink = approver.locator('a[href*="/sales/invoices/view/"]');
     if (!(await invoiceLink.isVisible())) {
         await approver.getByText(/Invoices\s*\(1\)/i).click();
     }
     await invoiceLink.click();
-    await approver
-        .getByText(/₱\s*14,535\.00/)
-        .first()
-        .waitFor();
+    await approver.getByText(totalPattern).first().waitFor();
     for (const code of Object.keys(evidence)) {
         await approver.getByText('SKU - DEV-RENEWAL-' + code.toUpperCase(), { exact: true }).waitFor();
     }
     await approver.screenshot({ path: path.join(output, '06-paid-bagisto-invoice.png'), fullPage: true });
-    console.log('Verified exact simulated QR Ph and opened the seven-line Bagisto invoice.');
+    console.log('Verified exact simulated QR Ph and opened the native Bagisto invoice.');
     return payment;
 }
 
@@ -103,7 +96,7 @@ async function receiptAndRelease(browser, owner, approver, edit, application, pa
     await owner.getByText('Waiting for municipal authorization.').waitFor();
     const receiptFile = await downloadPdf(owner, 'Download official receipt', 'Treasury receipt.pdf');
     const receiptText = execFileSync('pdftotext', ['-layout', receiptFile, '-'], { encoding: 'utf8' });
-    assert.ok(receiptText.includes(receipt) && receiptText.includes('PHP 14535.00'));
+    assert.ok(receiptText.includes(receipt) && receiptText.includes('PHP ' + amount));
     assert.equal(await owner.getByRole('link', { name: 'Download permit PDF' }).count(), 0);
 
     await approver.goto(base + '/admin/permit-release/' + application);
@@ -136,7 +129,7 @@ async function receiptAndRelease(browser, owner, approver, edit, application, pa
     for (const value of [
         permit,
         fixture.permit,
-        'Fresh Fish Retailer',
+        scenario.classification,
         receipt,
         today,
         validFrom + ' to ' + validUntil,
@@ -181,18 +174,20 @@ async function receiptAndRelease(browser, owner, approver, edit, application, pa
         for (const [key, value] of Object.entries(fixture.details)) {
             assert.equal(await field(owner, key).inputValue(), value, key);
         }
-        await owner.getByText('Fresh Fish Retailer', { exact: true }).first().waitFor();
+        await owner.getByText(scenario.classification, { exact: true }).first().waitFor();
         await owner.screenshot({ path: path.join(output, '01-renewal-draft.png'), fullPage: true });
-        console.log('Fresh Fish Retailer and five carried-forward business fields verified on renewal #' + application);
+        console.log(
+            scenario.classification + ' and five carried-forward business fields verified on renewal #' + application
+        );
         await field(owner, 'renewal_receipts_year').fill(String(fixture.year));
-        await field(owner, 'renewal_receipts').fill('1300000.00');
+        await field(owner, 'renewal_receipts').fill(gross);
         await button(owner, /Save draft/).click();
         await owner.getByText(/Your draft has been saved/).waitFor();
         await button(owner, /Review and sign/).click();
         await owner.waitForURL((u) => u.pathname.endsWith('/review'));
         await owner.locator('#app[data-v-app]').waitFor({ state: 'attached' });
         await owner.getByText(fixture.permit, { exact: true }).waitFor();
-        await owner.getByText('₱1,300,000.00', { exact: true }).waitFor();
+        await owner.getByText('₱' + formatted(gross), { exact: true }).waitFor();
         await owner.getByText(fixture.details.business_name, { exact: true }).waitFor();
         await field(owner, 'undertaking').check();
         const pad = owner.locator('#permit-signature');
@@ -222,7 +217,7 @@ async function receiptAndRelease(browser, owner, approver, edit, application, pa
         const assessmentUrl = preparer.url();
         const assessment = Number(new URL(assessmentUrl).pathname.split('/').at(-1));
         const lines = preparer.locator('table tbody tr');
-        assert.equal(await lines.count(), 7);
+        assert.equal(await lines.count(), Object.keys(evidence).length);
         for (const [code, amount] of Object.entries(evidence)) {
             const line = lines.filter({ hasText: 'Renewal fee / ' + code });
             assert.equal(await line.count(), 1, code);
@@ -241,11 +236,11 @@ async function receiptAndRelease(browser, owner, approver, edit, application, pa
             .getByText(/Approved assessment/)
             .first()
             .waitFor();
-        await approver.getByText(/Submitted total:\s*₱14535\.00/).waitFor();
+        await approver.getByText('Submitted total: ₱' + amount).waitFor();
         await approver.getByRole('heading', { name: 'Signed renewal evidence' }).waitFor();
         await approver.screenshot({ path: path.join(output, '03-staff-approved.png'), fullPage: true });
         await owner.goto(edit);
-        await owner.getByText('Approved total ₱14,535.00', { exact: true }).waitFor();
+        await owner.getByText('Approved total ' + totalLabel, { exact: true }).waitFor();
         await owner.screenshot({ path: path.join(output, '04-applicant-assessment.png'), fullPage: true });
         const payment = await payAndVerifyInvoice(owner, approver, edit);
         const release = await receiptAndRelease(browser, owner, approver, edit, application, payment);
@@ -259,11 +254,7 @@ async function receiptAndRelease(browser, owner, approver, edit, application, pa
                 ...release,
             })
         );
-        console.log(
-            'Seven lines approved on assessment #' +
-                assessment +
-                ' and confirmed in the applicant account at ₱14,535.00'
-        );
+        console.log(scenario.classification + ' assessment #' + assessment + ' approved and paid at ' + totalLabel);
     } catch (e) {
         console.error(
             'Browser pages',

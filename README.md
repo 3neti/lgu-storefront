@@ -97,9 +97,9 @@ For these development schedules, band bounds are inclusive, and each next band b
 
 In a development database with migrations applied, run `php artisan permits:publish-development-renewal <staff-workflow-id> <admin-id>` with a published staff workflow and an active admin. Set `PERMIT_DEVELOPMENT_RENEWAL_REVISION_ID` to the returned revision ID in the local environment.
 
-In **My applications**, open a released Fresh Fish Retailer permit and choose **Renew this permit**. The renewal opens a separate draft with the issued business details and activities. Enter the receipts year and declared gross receipts, save, then review and sign. The signed declaration and selected schedule are pinned at submission. Staff review, prepare, verify, and approve the itemized assessment. The applicant can then see the approved amount in the renewal application.
+In **My applications**, open a released Fresh Fish Retailer or Egg Dealer permit and choose **Renew this permit**. The renewal opens a separate draft with the issued business details and activities. Enter the receipts year and declared gross receipts, save, then review and sign. The signed declaration and selected schedule are pinned at submission. Staff review, prepare, verify, and approve the itemized assessment. The applicant can then see the approved amount in the renewal application.
 
-The development calculation uses declared gross receipts as the assessment basis and supports a single configured activity. Signed corrections, multi-activity calculation, and live renewal checkout are outside this slice. A local simulation can use `PERMIT_LOCAL_SIMULATION_RENEWAL_ASSESSMENT` to select one approved ₱14,535.00 Fresh Fish Retailer assessment on `lgu.test`. It uses the seven mapped virtual `DEV-RENEWAL-*` products and the local QR Ph simulator while the live pilot is inactive. This setup does not activate the pilot.
+The development calculation uses declared gross receipts as the assessment basis and supports a single configured activity. Signed corrections, multi-activity calculation, and live renewal checkout are outside this slice. A local simulation can use `PERMIT_LOCAL_SIMULATION_RENEWAL_ASSESSMENT` to select one approved development Fresh Fish Retailer or Egg Dealer assessment on `lgu.test`. It uses the mapped virtual `DEV-RENEWAL-*` products and the local QR Ph simulator while the live pilot is inactive. This setup does not activate the pilot.
 
 Run the Fresh Fish Retailer renewal rehearsal with Chromium:
 
@@ -108,6 +108,19 @@ PERMIT_RECORDING_PROFILE=fresh-fish-renewal tests/e2e-pw/record-permit-scenario.
 ```
 
 The profile starts with a released permit in a disposable MySQL database. Chromium checks the carried-forward business details and activity, signs the renewal for ₱1,300,000.00 in gross receipts, and uses three staff accounts to approve the seven-line ₱14,535.00 assessment. The applicant pays with simulated QR Ph, and the rehearsal verifies each approved line on the native Bagisto order and paid invoice. Treasury records a test receipt, then staff authorize, issue, and release the renewed permit. The applicant downloads both PDFs. The runner uses Poppler (`pdftotext` and `pdftoppm`) and ZBar (`zbarimg`) to check the prior permit number, receipt reference, and validity dates and to open the QR verification page without signing in. The live pilot stays inactive. Screenshots, PDFs, and the result stay in `PERMIT_RECORDING_DIR` or a new temporary folder.
+
+Run both Egg Dealer checkout cases in separate disposable stores:
+
+```sh
+PERMIT_RECORDING_PROFILE=egg-dealer-renewal tests/e2e-pw/record-permit-scenario.sh
+```
+
+| Signed gross receipts | Tax path | Assessment and payment |
+| --- | --- | ---: |
+| ₱2,000,000.00 | Last fixed band | ₱6,294.75 |
+| ₱2,100,000.00 | ₱6,294.75 plus 0.28875% of the ₱100,000.00 excess | ₱6,583.50 |
+
+The Egg Dealer specimen specifies business tax only. Each case checks the frozen band and tax, exact simulated payment, native Bagisto order and paid invoice, Treasury receipt, and public verification of the released permit. Captures go to the `band` and `formula` subfolders of the local output directory.
 
 ## Browser rehearsals
 

@@ -2,6 +2,14 @@
 set -euo pipefail
 
 cd "$(dirname "$0")/../.."
+if [[ "${PERMIT_RECORDING_PROFILE:-}" == egg-dealer-renewal ]]; then
+    root="${PERMIT_RECORDING_DIR:-$(mktemp -d "${TMPDIR:-/tmp}/lgu-egg-renewal.XXXXXXXX")}"
+    for case_name in band formula; do
+        PERMIT_RECORDING_PROFILE="egg-dealer-renewal-$case_name" PERMIT_RECORDING_DIR="$root/$case_name" \
+            bash tests/e2e-pw/record-permit-scenario.sh
+    done
+    exit 0
+fi
 database="lgu_recording_$(php -r 'echo bin2hex(random_bytes(6));')"
 server_pid=''
 worker_pid=''
@@ -13,7 +21,7 @@ case "${PERMIT_RECORDING_PROFILE:-}" in
         export PERMIT_RECORDING_DIR="${PERMIT_RECORDING_DIR:-$(mktemp -d "${TMPDIR:-/tmp}/lgu-blank-store.XXXXXXXX")}"
         mkdir -p "$PERMIT_RECORDING_DIR"
         ;;
-    fresh-fish-renewal)
+    fresh-fish-renewal|egg-dealer-renewal-band|egg-dealer-renewal-formula)
         export LGU_RECORDING_DB="$database"
         export PERMIT_RECORDING_DIR="${PERMIT_RECORDING_DIR:-$(mktemp -d "${TMPDIR:-/tmp}/lgu-renewal.XXXXXXXX")}"
         mkdir -p "$PERMIT_RECORDING_DIR"
@@ -44,7 +52,7 @@ renewal_rehearsal() {
     APP_ENV=testing APP_URL="$PERMIT_RECORDING_URL" DB_CONNECTION=mysql DB_URL='' DB_DATABASE="$database" CACHE_STORE=array MAIL_MAILER=array \
         php tests/e2e-pw/renewal-rehearsal.php "$@"
 }
-if [[ "${PERMIT_RECORDING_PROFILE:-}" == fresh-fish-renewal ]]; then
+if [[ "${PERMIT_RECORDING_PROFILE:-}" == fresh-fish-renewal || "${PERMIT_RECORDING_PROFILE:-}" == egg-dealer-renewal-* ]]; then
     renewal_revision="$(renewal_rehearsal setup)"
     if [[ ! "$renewal_revision" =~ ^[1-9][0-9]*$ ]]; then
         echo 'Could not prepare the disposable renewal fixture.' >&2
@@ -75,8 +83,8 @@ case "${PERMIT_RECORDING_PROFILE:-}" in
         worker_pid=$!
         node tests/e2e-pw/blank-store-commissioning.cjs
         ;;
-    fresh-fish-renewal)
-        node tests/e2e-pw/fresh-fish-renewal.cjs
+    fresh-fish-renewal|egg-dealer-renewal-band|egg-dealer-renewal-formula)
+        node tests/e2e-pw/renewal-checkout.cjs
         renewal_rehearsal verify
         echo "Renewal captures saved in $PERMIT_RECORDING_DIR"
         ;;

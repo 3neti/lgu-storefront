@@ -18,14 +18,14 @@ class LocalPermitSimulation extends XChangePartnerClient
     public function renewalCheckoutEnabled(object $assessment): bool
     {
         if (! $this->renewalEnvironmentEnabled() || (int) $assessment->id !== (int) config('permit-workflow.simulation.renewal_assessment_id')
-            || $assessment->currency !== 'PHP' || $assessment->submitted_total !== '14535.00'
+            || $assessment->currency !== 'PHP' || $assessment->status !== 'approved'
             || app(PilotActivation::class)->current() !== null) {
             return false;
         }
 
         $pin = app(PermitRulePin::class)->find($assessment->application_id);
 
-        return isset($pin['renewal']) && $pin['pilot_activation_id'] === null && $pin['sku'] === 'MAYOR-FRESH-FISH-RETAILER';
+        return isset($pin['renewal']) && $pin['pilot_activation_id'] === null && in_array($pin['sku'], ['MAYOR-FRESH-FISH-RETAILER', 'MAYOR-EGG-DEALER'], true);
     }
 
     protected function renewalEnvironmentEnabled(): bool
@@ -115,8 +115,9 @@ class LocalPermitSimulation extends XChangePartnerClient
     private function reference(object $payment): string
     {
         $assessment = DB::table('business_permit_assessments')->find($payment->assessment_id);
-        if ($assessment && $this->renewalCheckoutEnabled($assessment)
-            && $payment->currency === 'PHP' && (int) $payment->amount_minor === 1_453_500) {
+        if ($assessment && $this->renewalCheckoutEnabled($assessment)) {
+            app(PaymentWorkflow::class)->validateCurrent($payment);
+
             return 'SIM-RENEWAL-'.$payment->id;
         }
 

@@ -40,7 +40,10 @@ Artisan::command('permits:publish-development-renewal {definition} {actor}', fun
 
     $rules = json_encode([
         'kind' => 'renewal_development', 'definition_id' => $definition->id,
-        'skus' => ['MAYOR-FRESH-FISH-RETAILER' => Yaml::parseFile(base_path('tests/Fixtures/renewal-fresh-fish.yaml'))],
+        'skus' => [
+            'MAYOR-FRESH-FISH-RETAILER' => Yaml::parseFile(base_path('tests/Fixtures/renewal-fresh-fish.yaml')),
+            'MAYOR-EGG-DEALER' => ['schedule' => Yaml::parseFile(base_path('tests/Fixtures/renewal-egg-dealer.yaml'))],
+        ],
     ], JSON_THROW_ON_ERROR);
     $key = ['municipality_key' => $definition->municipality_key, 'fingerprint' => hash('sha256', $rules)];
     DB::table('permit_rule_revisions')->insertOrIgnore($key + [
@@ -49,7 +52,7 @@ Artisan::command('permits:publish-development-renewal {definition} {actor}', fun
     $id = DB::table('permit_rule_revisions')->where($key)->sole()->id;
 
     $this->info("Published development renewal revision {$id}.");
-})->purpose('Publish the local Fresh Fish Retailer renewal specimen');
+})->purpose('Publish the local Fresh Fish Retailer and Egg Dealer renewal schedules');
 
 Artisan::command('permits:reconcile-instant', function (): void {
     $database = DB::class;

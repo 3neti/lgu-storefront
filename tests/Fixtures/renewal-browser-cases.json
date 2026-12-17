@@ -1,0 +1,41 @@
+{
+    "fresh-fish-renewal": {
+        "sku": "MAYOR-FRESH-FISH-RETAILER",
+        "classification": "Fresh Fish Retailer",
+        "nature": "Fresh fish retail",
+        "grossMinor": 130000000,
+        "totalMinor": 1453500,
+        "lines": {
+            "business-tax": "10710.00",
+            "health": "100.00",
+            "laminated-id": "25.00",
+            "mayors-permit": "1000.00",
+            "occupation": "100.00",
+            "solid-waste": "2500.00",
+            "weights-and-measures": "100.00"
+        }
+    },
+    "egg-dealer-renewal-band": {
+        "sku": "MAYOR-EGG-DEALER",
+        "classification": "Egg Dealer",
+        "nature": "Egg retail",
+        "grossMinor": 200000000,
+        "totalMinor": 629475,
+        "lines": { "business-tax": "6294.75" },
+        "band": { "min_minor": 100000001, "max_minor": 200000000, "base_minor": 629475 }
+    },
+    "egg-dealer-renewal-formula": {
+        "sku": "MAYOR-EGG-DEALER",
+        "classification": "Egg Dealer",
+        "nature": "Egg retail",
+        "grossMinor": 210000000,
+        "totalMinor": 658350,
+        "lines": { "business-tax": "6583.50" },
+        "band": {
+            "min_minor": 200000001,
+            "max_minor": null,
+            "base_minor": 629475,
+            "rate": { "numerator": 231, "denominator": 80000, "excess_over_minor": 200000000 }
+        }
+    }
+}

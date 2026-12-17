@@ -35,13 +35,16 @@ if (! $app->environment('testing') || $database !== getenv('LGU_RECORDING_DB')
 
 Http::preventStrayRequests();
 
+$cases = json_decode(file_get_contents(__DIR__.'/../Fixtures/renewal-browser-cases.json'), true, flags: JSON_THROW_ON_ERROR);
+$case = $cases[getenv('PERMIT_RECORDING_PROFILE')] ?? throw new RuntimeException('Unknown renewal rehearsal case.');
+
 if ($mode === 'setup') {
     $migration = 'database/migrations/2026_12_17_100000_link_business_permit_renewals_to_issued_permits.php';
     if (Artisan::call('migrate', ['--path' => $migration, '--force' => true]) !== 0) {
         throw new RuntimeException(Artisan::output());
     }
 
-    $fixture = DB::transaction(function () {
+    $fixture = DB::transaction(function () use ($case) {
         $customer = Customer::factory()->create([
             'email' => 'renewal-owner@recording.test', 'first_name' => 'Renewal', 'last_name' => 'Rehearsal',
             'password' => Hash::make('RecordingOnly2026!'), 'status' => true, 'is_verified' => true,
@@ -53,15 +56,15 @@ if ($mode === 'setup') {
         $verifier = $staff->get('verifier');
         $approver = $staff->get('approver');
         $details = [
-            'business_name' => 'TEST ONLY Fresh Fish Renewal',
+            'business_name' => 'TEST ONLY '.$case['classification'].' Renewal',
             'owner_name' => 'Renewal Rehearsal',
             'business_address' => 'TEST ONLY 12 Market Road',
-            'nature_of_business' => 'Fresh fish retail',
+            'nature_of_business' => $case['nature'],
             'contact_number' => '09000000000',
         ];
-        $sku = 'MAYOR-FRESH-FISH-RETAILER';
+        $sku = $case['sku'];
         $original = BusinessPermitApplication::factory()->create($details + [
-            'customer_id' => $customer->id, 'status' => 'reviewed', 'fee_sku' => $sku, 'fee_name' => 'Fresh Fish Retailer',
+            'customer_id' => $customer->id, 'status' => 'reviewed', 'fee_sku' => $sku, 'fee_name' => $case['classification'],
         ]);
         $assessments = app(AssessmentWorkflow::class);
         $sourceAssessmentId = $assessments->start($original->id, $preparer->id, $preparer->name);
@@ -99,8 +102,8 @@ if ($mode === 'setup') {
         abort_unless($exit === 0, 409);
         $revision = DB::table('permit_rule_revisions')->where('municipality_key', $municipality)->sole()->id;
 
-        foreach (['BUSINESS-TAX', 'HEALTH', 'LAMINATED-ID', 'MAYORS-PERMIT', 'OCCUPATION', 'SOLID-WASTE', 'WEIGHTS-AND-MEASURES'] as $code) {
-            $sku = 'DEV-RENEWAL-'.$code;
+        foreach (array_keys($case['lines']) as $code) {
+            $sku = 'DEV-RENEWAL-'.strtoupper($code);
             if (! Product::query()->where('sku', $sku)->where('type', 'virtual')->exists()) {
                 Product::factory()->virtual()->create(['sku' => $sku]);
             }
@@ -135,7 +138,7 @@ $pin = DB::table('permit_application_rule_pins')->where('application_id', $draft
 $run = DB::table('permit_workflow_runs')->where('application_id', $draft->id)->sole();
 $lines = array_column($snapshot['lines'], 'amount', 'source_reference');
 $expected = [];
-foreach ($result['evidence'] as $code => $amount) {
+foreach ($case['lines'] as $code => $amount) {
     $expected['Renewal fee / '.$code] = $amount;
 }
 $png = base64_decode($signed->signature_png, true);
@@ -159,14 +162,17 @@ foreach ($snapshot['lines'] as $line) {
 $checks = [
     'renewal links to the released permit' => (int) $draft->renews_issuance_id === (int) $fixture['issuance'],
     'signed declaration preserves the details and classification' => $declaration['details'] === $fixture['details']
-        && $declaration['classification'] === 'Fresh Fish Retailer',
+        && $declaration['classification'] === $case['classification'],
     'signed receipts identify the permit, year, and amount' => $declaration['renewal']['permit_number'] === $fixture['permit']
         && $declaration['renewal']['receipts_year'] === $fixture['year']
-        && $declaration['renewal']['declared_receipts_minor'] === 130_000_000,
+        && $declaration['renewal']['declared_receipts_minor'] === $case['grossMinor'],
     'assessment binds the saved signature' => $png !== false && str_starts_with($png, "\x89PNG")
         && $signed->fingerprint === hash('sha256', $signed->declaration.hash('sha256', $png))
         && $snapshot['renewal']['declaration_fingerprint'] === $signed->fingerprint,
-    'approved total and line amounts match' => $record->submitted_total === '14535.00' && $lines === $expected,
+    'approved total and line amounts match' => $snapshot['renewal']['calculation']['total_minor'] === $case['totalMinor'] && $lines === $expected,
+    'the frozen calculation used the expected band and tax' => (! isset($case['band']) || $snapshot['renewal']['calculation']['tax']['band'] === $case['band'])
+        && $snapshot['renewal']['calculation']['adopted_receipts_minor'] === $case['grossMinor']
+        && $snapshot['renewal']['calculation']['tax']['amount_minor'] === (int) str_replace('.', '', $case['lines']['business-tax']),
     'three distinct staff performed the decisions' => (int) $record->submitted_by === $fixture['staff']['preparer']['id']
         && (int) $record->verified_by === $fixture['staff']['verifier']['id']
         && (int) $record->approved_by === $fixture['staff']['approver']['id'],
@@ -176,12 +182,13 @@ $checks = [
         && DB::table('business_permit_issuances')->find($fixture['issuance'])->pdf_hash === $fixture['pdfHash'],
     'simulated QR matches the approved amount' => $payment->attempt_reference === 'SIM-RENEWAL-'.$payment->id
         && $payment->assessment_hash === $record->approved_hash && $payment->status === 'provider_confirmed'
-        && (int) $payment->amount_minor === 1_453_500 && (int) $payment->provider_target_minor === 1_453_500
-        && (int) $payment->provider_collected_minor === 1_453_500,
-    'native order and paid invoice each contain all seven lines' => $order->items->count() === 7 && $invoice->items->count() === 7
-        && $invoice->state === 'paid' && (float) $order->grand_total === 14_535.0 && (float) $invoice->grand_total === 14_535.0,
+        && (int) $payment->amount_minor === $case['totalMinor'] && (int) $payment->provider_target_minor === $case['totalMinor']
+        && (int) $payment->provider_collected_minor === $case['totalMinor'],
+    'native order and paid invoice each contain every approved line' => $order->items->count() === count($expected) && $invoice->items->count() === count($expected)
+        && $invoice->state === 'paid' && (int) round($order->grand_total * 100) === $case['totalMinor']
+        && (int) round($invoice->grand_total * 100) === $case['totalMinor'],
     'Treasury receipt matches the collection' => $receipt->receipt_number === $result['receipt']
-        && (int) $receipt->amount_minor === 1_453_500 && $collection->receipt_completed_at !== null,
+        && (int) $receipt->amount_minor === $case['totalMinor'] && $collection->receipt_completed_at !== null,
     'the permit was issued and released against the receipt' => (int) $authorization->receipt_id === (int) $receipt->id
         && $authorization->released_at !== null && $run->completed_at !== null,
     'released public facts match the printed permit' => $publicFacts
@@ -197,4 +204,4 @@ foreach ($checks as $name => $passed) {
         throw new RuntimeException("Renewal verification failed: {$name}.");
     }
 }
-echo "Verified signed evidence, all seven charges, distinct staff, pinned revision, receipt, release, public verification, and inactive pilot.\n";
+echo "Verified signed evidence, all approved charges, distinct staff, pinned revision, receipt, release, public verification, and inactive pilot.\n";
