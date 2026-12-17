@@ -265,6 +265,9 @@ class AssessmentWorkflow
             $data['fixed_business_fees'] = [
                 'revision_id' => $pin['revision_id'], 'businesses' => $pin['businesses'], 'business_labels' => $pin['business_labels'], 'lines' => $pin['fixed_business_lines'],
             ];
+            if (isset($pin['measured_fee_evidence'])) {
+                $data['fixed_business_fees']['measured_fee_evidence'] = $pin['measured_fee_evidence'];
+            }
         }
         if ($correction = $pin['correction'] ?? null) {
             $data['fee_sku'] = $correction->corrected_sku;

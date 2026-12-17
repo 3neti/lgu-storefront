@@ -11,6 +11,16 @@
             </div>
         @endif
         @if (session('status'))<p role="status" class="permit-admin__notice permit-admin__notice--success">{{ session('status') }}</p>@endif
+        @if ($measuredFees)
+            <section class="permit-admin__card" aria-label="Signed pricing inputs">
+                <h2>Signed pricing inputs</h2>
+                <dl>
+                    <dt>Employee count</dt><dd>{{ $measuredFees['inputs']['employee_count'] }}</dd>
+                    <dt>Floor area</dt><dd>{{ $measuredFees['inputs']['floor_area_m2'] }} m²</dd>
+                    <dt>Question revision</dt><dd>#{{ $measuredFees['question_revision_id'] }}</dd>
+                </dl>
+            </section>
+        @endif
         @if ($errors->any())<div role="alert" class="permit-admin__notice permit-admin__notice--error">@foreach ($errors->all() as $error)<p>{{ $error }}</p>@endforeach</div>@endif
         <p class="rounded bg-amber-50 p-4 text-sm text-amber-900">{{ $record->status === 'approved' ? 'This assessment is approved. Payment, official receipt, and permit issuance remain separate steps.' : 'Manually entered charges must be verified against the applicable authority. This assessment is not approved, payable, or a permit.' }}</p>
         <section class="permit-admin__table"><h2 class="text-lg font-semibold">Assessment lines</h2><table class="mt-4 w-full text-left text-sm"><thead><tr class="border-b"><th class="p-2">Charge</th><th class="p-2">Source reference</th><th class="p-2">Amount</th><th class="p-2">Receipt group</th><th class="p-2">Status</th><th></th></tr></thead><tbody>@forelse ($lines as $line)<tr class="border-b"><td class="p-2">{{ $line->description }}</td><td class="p-2">{{ $line->source_reference }}</td><td class="p-2">₱{{ $line->amount }}</td><td class="p-2">

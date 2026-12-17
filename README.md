@@ -62,6 +62,10 @@ This exercises the permit lifecycle with synthetic data and simulated payment, t
 
 Build the Bagisto Admin editor with `npm install` followed by `npm run build:workflow-editor`. The workflow screen loads these assets when available and provides the plain YAML field as a fallback. Both editors use the same server-side preview and save validation.
 
+## Development measured fees
+
+The development-only measured-fee path can be enabled for one SKU with `PERMIT_DEVELOPMENT_MEASURED_FEE_SKU`. The [test fee YAML](tests/Fixtures/measured-permit-fees.yaml) uses `MAYOR-MANUFACTURER-1` with a fixed base, a per-employee component, and two floor-area bands. Create the three virtual charge products referenced in the fixture and use a published question revision with the `employee_count` and `floor_area_m2` keys, and review, publish, and select the fee YAML through the fixed-fee revision screen. Signed answers and the calculated lines are frozen at submission and carried into the independently approved assessment. The development setting is honored in local and testing environments.
+
 ## Browser rehearsals
 
 Install the JavaScript dependencies and Chromium for Playwright:

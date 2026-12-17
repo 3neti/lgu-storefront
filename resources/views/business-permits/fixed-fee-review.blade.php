@@ -9,6 +9,9 @@
         <p>Check each charge and the combined estimate. Publishing makes this revision available for selection. It does not activate the pilot.</p>
         @foreach ($scenarios as $scenario)
             <div class="permit-admin__card">
+                @isset($scenario['sample_area'])
+                    <p>Development review sample · 1 employee · {{ $scenario['sample_area'] }} m²</p>
+                @endisset
                 <x-permit-fee-breakdown
                     :result="$scenario['estimate']"
                     :classification-name="collect($scenario['businesses'])->map(fn ($sku) => $classificationNames[$sku] ?? $sku)->implode(' + ')"
