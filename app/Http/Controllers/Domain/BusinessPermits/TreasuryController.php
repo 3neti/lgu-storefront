@@ -51,8 +51,11 @@ class TreasuryController extends Controller
             ? BusinessPermitApplication::findOrFail($record->application_id)->renewalActivities()
             : [];
         $supplementalQr = $adjustments->qr($adjustment);
+        $supplementalReceipt = $adjustment?->status === 'reconciled'
+            ? DB::table('business_permit_receipts')->where('renewal_adjustment_id', $adjustment->id)->first()
+            : null;
 
-        return view('business-permits.treasury-show', compact('record', 'collection', 'receipts', 'allocations', 'adjustment', 'activities', 'supplementalQr'));
+        return view('business-permits.treasury-show', compact('record', 'collection', 'receipts', 'allocations', 'adjustment', 'activities', 'supplementalQr', 'supplementalReceipt'));
     }
 
     public function collect(int $payment, TreasuryWorkflow $workflow): RedirectResponse
@@ -98,5 +101,15 @@ class TreasuryController extends Controller
         $adjustments->reconcile($payment, auth('admin')->id());
 
         return redirect()->route('admin.permit-treasury.show', $payment)->with('status', 'Supplemental simulated payment confirmed. The release hold remains in place.');
+    }
+
+    public function receiptSupplement(Request $request, int $payment, RenewalTreasuryAdjustments $adjustments): RedirectResponse
+    {
+        $input = $request->validate(['receipt_number' => 'required|string|max:100', 'receipt_date' => 'required|string']);
+        $actor = auth('admin')->user();
+        $adjustments->recordReceipt($payment, $input['receipt_number'], $input['receipt_date'], $actor->id, $actor->name);
+
+        return redirect()->route('admin.permit-treasury.show', $payment)
+            ->with('status', 'Supplemental receipt recorded. Permit release hold cleared.');
     }
 }

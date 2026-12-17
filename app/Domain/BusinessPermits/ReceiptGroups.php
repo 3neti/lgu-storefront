@@ -56,7 +56,7 @@ class ReceiptGroups
 
     public static function receipts(object $collection): Collection
     {
-        return DB::table('business_permit_receipts')->where('collection_id', $collection->id)
+        return DB::table('business_permit_receipts')->where('collection_id', $collection->id)->whereNull('renewal_adjustment_id')
             ->orderBy('id')->get()->keyBy('receipt_group');
     }
 

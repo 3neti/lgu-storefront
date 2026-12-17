@@ -39,7 +39,8 @@ Http::preventStrayRequests();
 $cases = json_decode(file_get_contents(__DIR__.'/../Fixtures/renewal-browser-cases.json'), true, flags: JSON_THROW_ON_ERROR);
 $editor = getenv('PERMIT_RECORDING_PROFILE') === 'renewal-fee-editor';
 $correction = getenv('PERMIT_RECORDING_PROFILE') === 'renewal-correction';
-$case = $cases[$editor || $correction ? 'paired-renewal' : getenv('PERMIT_RECORDING_PROFILE')] ?? throw new RuntimeException('Unknown renewal rehearsal case.');
+$supplemental = getenv('PERMIT_RECORDING_PROFILE') === 'renewal-supplemental-receipt';
+$case = $cases[$editor || $correction ? 'paired-renewal' : ($supplemental ? 'fresh-fish-renewal' : getenv('PERMIT_RECORDING_PROFILE'))] ?? throw new RuntimeException('Unknown renewal rehearsal case.');
 
 if ($mode === 'setup') {
     $migrations = [
@@ -48,6 +49,7 @@ if ($mode === 'setup') {
         'database/migrations/2026_12_18_110000_select_renewal_fee_revision.php',
         'database/migrations/2026_12_18_120000_version_renewal_assessments.php',
         'database/migrations/2026_12_18_130000_create_renewal_treasury_adjustments.php',
+        'database/migrations/2026_12_18_140000_link_supplemental_renewal_receipts.php',
     ];
     if (Artisan::call('migrate', ['--path' => $migrations, '--force' => true]) !== 0) {
         throw new RuntimeException(Artisan::output());
@@ -220,7 +222,7 @@ $payment = DB::table('business_permit_payment_requests')->where('assessment_id',
 $order = app(PermitOrderWorkflow::class)->existing($record->id, $record->approved_hash);
 $invoice = $order->invoices()->sole();
 $collection = DB::table('business_permit_collections')->where('payment_id', $payment->id)->sole();
-$receipt = DB::table('business_permit_receipts')->where('collection_id', $collection->id)->sole();
+$receipt = DB::table('business_permit_receipts')->where('collection_id', $collection->id)->whereNull('renewal_adjustment_id')->sole();
 $authorization = DB::table('business_permit_authorizations')->where('application_id', $draft->id)->sole();
 $issuance = DB::table('business_permit_issuances')->where('authorization_id', $authorization->id)->sole();
 $publicFacts = app(PublicPermitVerification::class)->find($issuance->verification_reference);
@@ -281,6 +283,15 @@ $checks = [
         && $result['qr'] === route('permits.verify', ['reference' => $issuance->verification_reference]),
     'the live pilot is inactive' => app(PilotActivation::class)->current() === null,
 ];
+if ($supplemental) {
+    $adjustment = DB::table('permit_renewal_treasury_adjustments')->where('payment_id', $payment->id)->sole();
+    $extra = DB::table('business_permit_receipts')->where('renewal_adjustment_id', $adjustment->id)->sole();
+    $checks['one supplemental receipt reconciles and clears the release hold'] = $adjustment->status === 'reconciled'
+        && (int) $adjustment->original_minor === 1_453_500 && (int) $adjustment->confirmed_minor === 63_000
+        && (int) $adjustment->revised_minor === 1_516_500 && (int) $extra->amount_minor === 63_000
+        && $extra->receipt_number === $result['supplementalReceipt']
+        && (int) $receipt->amount_minor + (int) $extra->amount_minor === 1_516_500;
+}
 foreach ($checks as $name => $passed) {
     if (! $passed) {
         throw new RuntimeException("Renewal verification failed: {$name}.");

@@ -2,12 +2,17 @@
 
 namespace App\Domain\BusinessPermits;
 
+use Illuminate\Database\UniqueConstraintViolationException;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Validator;
 use Illuminate\Validation\ValidationException;
 use SimpleSoftwareIO\QrCode\Generator;
 
 final class RenewalTreasuryAdjustments
 {
+    public const RECEIPT_GROUP = 'renewal-supplement';
+
     public function __construct(private PaymentWorkflow $payments, private PermitRenewals $renewals) {}
 
     public function record(int $paymentId, string $sku, int $receiptsMinor, string $reason, int $actorId, string $actorName): int
@@ -63,7 +68,7 @@ final class RenewalTreasuryAdjustments
             $evidence = json_encode([
                 'corrected_sku' => $sku, 'gross_receipts_minor' => $receiptsMinor,
                 'original_declaration' => $pin['renewal']['declaration_fingerprint'],
-                'revision_fingerprint' => $revision->fingerprint, 'receipt_ids' => $receipts->pluck('id')->all(),
+                'revision_fingerprint' => $revision->fingerprint, 'receipt_ids' => $receipts->pluck('id')->values()->all(),
                 'calculation' => $revised, 'lines' => $lines,
             ], JSON_THROW_ON_ERROR);
 
@@ -105,7 +110,7 @@ final class RenewalTreasuryAdjustments
         $simulator = $this->simulator();
         DB::transaction(function () use ($paymentId, $actor, $simulator) {
             $adjustment = $this->lock($paymentId);
-            if ($adjustment->status === 'supplement_confirmed') {
+            if (in_array($adjustment->status, ['supplement_confirmed', 'reconciled'], true)) {
                 return;
             }
             if ($adjustment->status !== 'supplement_qr_ready') {
@@ -134,9 +139,112 @@ final class RenewalTreasuryAdjustments
             ->generate('SIMULATED ONLY - NO PAYMENT: '.$adjustment->simulation_reference));
     }
 
+    public function recordReceipt(int $paymentId, string $number, string $date, int $actorId, string $actorName): int
+    {
+        $this->requireDevelopment();
+        $number = strtoupper(trim($number));
+        Validator::make(['receipt_number' => $number, 'receipt_date' => $date], [
+            'receipt_number' => ['required', 'string', 'max:100', 'regex:/\A[A-Z0-9][A-Z0-9\/-]*\z/'],
+            'receipt_date' => ['required', 'date_format:Y-m-d', 'before_or_equal:today'],
+        ])->validate();
+
+        try {
+            return DB::transaction(function () use ($paymentId, $number, $date, $actorId, $actorName) {
+                $applicationId = DB::table('permit_renewal_treasury_adjustments')->where('payment_id', $paymentId)->value('application_id');
+                abort_unless($applicationId, 404);
+                BusinessPermitApplication::query()->lockForUpdate()->findOrFail($applicationId);
+                $adjustment = $this->lock($paymentId);
+                $payment = DB::table('business_permit_payment_requests')->find($paymentId);
+                $collection = DB::table('business_permit_collections')->find($adjustment->collection_id);
+                $original = ReceiptGroups::complete($collection, $payment);
+                $this->assertSupplementMatches($adjustment, $payment, $collection, $original);
+
+                $existing = DB::table('business_permit_receipts')->where('renewal_adjustment_id', $adjustment->id)->first();
+                if ($existing) {
+                    if ($existing->receipt_number !== $number || $existing->receipt_date !== $date) {
+                        $this->reject('A different supplemental receipt is already recorded.');
+                    }
+                    $this->releaseEvidence($applicationId, $payment, $collection, $original);
+
+                    return $existing->id;
+                }
+                if ($adjustment->status !== 'supplement_confirmed') {
+                    $this->reject('An exact confirmed supplemental payment is required before receipting.');
+                }
+                if (DB::table('permit_receipt_stock')->where('number', $number)->lockForUpdate()->first()) {
+                    $this->reject('This number belongs to controlled receipt stock.');
+                }
+                $id = DB::table('business_permit_receipts')->insertGetId([
+                    'collection_id' => $collection->id, 'renewal_adjustment_id' => $adjustment->id,
+                    'receipt_number' => $number, 'receipt_date' => $date, 'receipt_group' => self::RECEIPT_GROUP,
+                    'amount_minor' => $adjustment->delta_minor, 'recorded_by' => $actorId,
+                    'recorded_by_name' => $actorName, 'recorded_at' => now(),
+                ]);
+                DB::table('permit_renewal_treasury_adjustments')->where('id', $adjustment->id)->update([
+                    'status' => 'reconciled', 'updated_at' => now(),
+                ]);
+                $this->releaseEvidence($applicationId, $payment, $collection, $original);
+
+                return $id;
+            });
+        } catch (UniqueConstraintViolationException) {
+            throw ValidationException::withMessages(['receipt_number' => 'That official receipt number or supplemental receipt is already recorded.']);
+        }
+    }
+
     public function holdsRelease(int $applicationId): bool
     {
-        return DB::table('permit_renewal_treasury_adjustments')->where('application_id', $applicationId)->exists();
+        return DB::table('permit_renewal_treasury_adjustments')->where('application_id', $applicationId)
+            ->where('status', '!=', 'reconciled')->exists();
+    }
+
+    public function releaseEvidence(int $applicationId, object $payment, object $collection, Collection $original): ?array
+    {
+        $adjustment = DB::table('permit_renewal_treasury_adjustments')->where('application_id', $applicationId)->first();
+        if (! $adjustment) {
+            return null;
+        }
+        if ($adjustment->status !== 'reconciled') {
+            $this->reject('Permit release is on hold for a Treasury renewal correction.');
+        }
+        $this->assertSupplementMatches($adjustment, $payment, $collection, $original);
+        $receipt = DB::table('business_permit_receipts')->where('renewal_adjustment_id', $adjustment->id)->first();
+        if (! $receipt || (int) $receipt->collection_id !== (int) $collection->id
+            || $receipt->receipt_group !== self::RECEIPT_GROUP || (int) $receipt->amount_minor !== (int) $adjustment->confirmed_minor
+            || (int) $original->sum('amount_minor') + (int) $receipt->amount_minor !== (int) $adjustment->revised_minor) {
+            $this->reject('The supplemental receipt does not reconcile to the revised assessment.');
+        }
+
+        return [
+            'receipt' => $receipt,
+            'fingerprint' => [
+                (int) $adjustment->id, $adjustment->evidence_hash, $adjustment->simulation_reference,
+                (int) $adjustment->confirmed_minor, $adjustment->confirmed_at, (int) $adjustment->revised_minor,
+                (int) $receipt->id, $receipt->receipt_number, $receipt->receipt_date, (int) $receipt->amount_minor,
+            ],
+        ];
+    }
+
+    private function assertSupplementMatches(object $adjustment, object $payment, object $collection, Collection $original): void
+    {
+        $evidence = json_decode($adjustment->evidence, true, flags: JSON_THROW_ON_ERROR);
+        if (! hash_equals($adjustment->evidence_hash, hash('sha256', $adjustment->evidence))
+            || (int) $adjustment->payment_id !== (int) $payment->id || $payment->status !== 'provider_confirmed'
+            || (int) $adjustment->collection_id !== (int) $collection->id || (int) $collection->payment_id !== (int) $payment->id
+            || ! hash_equals($adjustment->assessment_hash, $payment->assessment_hash)
+            || ! hash_equals($collection->assessment_hash, $payment->assessment_hash)
+            || $collection->currency !== $payment->currency || $collection->provider_reference !== $payment->external_reference
+            || (int) $payment->provider_target_minor !== (int) $payment->amount_minor
+            || (int) $payment->provider_collected_minor !== (int) $payment->amount_minor
+            || (int) $collection->amount_minor !== (int) $payment->amount_minor
+            || $original->pluck('id')->values()->all() !== ($evidence['receipt_ids'] ?? [])
+            || (int) $adjustment->original_minor !== (int) $payment->amount_minor
+            || (int) $adjustment->revised_minor !== ($evidence['calculation']['total_minor'] ?? null)
+            || (int) $adjustment->original_minor + (int) $adjustment->delta_minor !== (int) $adjustment->revised_minor
+            || (int) $adjustment->delta_minor <= 0 || (int) $adjustment->confirmed_minor !== (int) $adjustment->delta_minor
+            || ! $adjustment->confirmed_at || $adjustment->simulation_reference !== 'SIM-RENEWAL-SUPPLEMENT-'.$adjustment->id) {
+            $this->reject('The original and supplemental collections do not reconcile to the revised assessment.');
+        }
     }
 
     private function lock(int $paymentId): object

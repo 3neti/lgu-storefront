@@ -31,8 +31,9 @@ async function login(browser, path, email) {
 }
 const editor = process.env.PERMIT_RECORDING_PROFILE === 'renewal-fee-editor';
 const correction = process.env.PERMIT_RECORDING_PROFILE === 'renewal-correction';
+const supplemental = process.env.PERMIT_RECORDING_PROFILE === 'renewal-supplemental-receipt';
 const scenario = require('../Fixtures/renewal-browser-cases.json')[
-    editor || correction ? 'paired-renewal' : process.env.PERMIT_RECORDING_PROFILE
+    editor || correction ? 'paired-renewal' : supplemental ? 'fresh-fish-renewal' : process.env.PERMIT_RECORDING_PROFILE
 ];
 const evidence = scenario.lines;
 const activities = Object.values(scenario.activities || { [scenario.sku]: scenario.classification });
@@ -90,6 +91,43 @@ async function payAndVerifyInvoice(owner, approver, edit, expectedTotal = totalL
     return payment;
 }
 
+async function reconcileSupplement(approver, owner, edit, application, payment, today) {
+    const treasury = base + '/admin/permit-treasury/' + payment;
+    await approver.goto(treasury);
+    await field(approver, 'gross_receipts').fill('1400000.00');
+    await field(approver, 'reason').fill('Revised Fresh Fish Retailer receipts.');
+    await button(approver, 'Record Treasury correction').click();
+    await approver.getByText('Permit release is on hold.', { exact: true }).waitFor();
+    await button(approver, 'Generate supplemental simulated QR Ph').click();
+    await approver.getByRole('img', { name: 'Simulated supplemental QR Ph' }).waitFor();
+    await button(approver, 'Check supplemental payment').click();
+    await approver.getByText(/Supplemental receipting is pending/).waitFor();
+    await owner.goto(edit);
+    await owner.getByText('Permit release is on hold for a Treasury renewal correction.').waitFor();
+    await approver.goto(base + '/admin/permit-release/' + application);
+    await approver.getByText('Permit release is on hold for a Treasury renewal correction.').waitFor();
+    assert.equal(await button(approver, 'Record authorization').count(), 0);
+
+    await approver.goto(treasury);
+    const number = 'TEST-SUPPLEMENTAL-OR';
+    const form = approver.locator('form[action$="/renewal-supplement/receipt"]');
+    const endpoint = await form.getAttribute('action');
+    const token = await field(form, '_token').inputValue();
+    await field(form, 'receipt_number').fill(number);
+    await field(form, 'receipt_date').fill(today);
+    await button(form, 'Record supplemental receipt').click();
+    await approver.getByText('Reconciled total ₱15,165.00', { exact: true }).waitFor();
+    const replay = await approver.request.post(endpoint, {
+        form: { _token: token, receipt_number: number, receipt_date: today },
+    });
+    assert.equal(replay.status(), 200);
+    assert.match(await replay.text(), /Supplemental receipt recorded\. Permit release hold cleared\./);
+    await approver.reload();
+    await approver.getByText('Reconciled. Permit release can proceed.').waitFor();
+    await approver.screenshot({ path: path.join(output, '08-supplement-reconciled.png'), fullPage: true });
+    return number;
+}
+
 async function receiptAndRelease(browser, owner, approver, edit, application, payment) {
     const receipt = 'TEST-RENEWAL-OR';
     const permit = 'TEST-RENEWED-PERMIT';
@@ -107,6 +145,9 @@ async function receiptAndRelease(browser, owner, approver, edit, application, pa
     assert.ok(receiptText.includes(receipt) && receiptText.includes('PHP ' + amount));
     assert.equal(await owner.getByRole('link', { name: 'Download permit PDF' }).count(), 0);
 
+    const supplementalReceipt = supplemental
+        ? await reconcileSupplement(approver, owner, edit, application, payment, today)
+        : null;
     await approver.goto(base + '/admin/permit-release/' + application);
     await field(approver, 'authorization_reference').fill('TEST-RENEWAL-AUTH');
     await field(approver, 'requirements_confirmed').check();
@@ -137,6 +178,7 @@ async function receiptAndRelease(browser, owner, approver, edit, application, pa
     for (const value of [permit, fixture.permit, ...activities, receipt, today, validFrom + ' to ' + validUntil]) {
         assert.ok(permitText.includes(value), 'Released permit is missing ' + value);
     }
+    if (supplementalReceipt) assert.ok(permitText.includes(supplementalReceipt));
     const qrImage = path.join(output, 'Permit QR check');
     execFileSync('pdftoppm', ['-r', '220', '-png', '-f', '1', '-l', '1', '-singlefile', permitFile, qrImage]);
     const qr = execFileSync('zbarimg', ['--quiet', '--raw', qrImage + '.png'], { encoding: 'utf8' }).trim();
@@ -157,7 +199,7 @@ async function receiptAndRelease(browser, owner, approver, edit, application, pa
     }
     await anonymous.screenshot({ path: path.join(output, '07-public-verification.png'), fullPage: true });
     console.log('Verified the Treasury receipt, released permit, prior permit, dates, and anonymous QR lookup.');
-    return { receipt, permit, validFrom, validUntil, qr };
+    return { receipt, supplementalReceipt, permit, validFrom, validUntil, qr };
 }
 
 async function signRenewal(owner, source, priorPermit, capture) {

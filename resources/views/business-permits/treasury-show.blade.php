@@ -40,7 +40,7 @@
             @php($money = fn ($minor) => '₱'.number_format($minor / 100, 2))
             <section class="permit-admin__card">
                 <h2 class="text-lg font-semibold">Treasury renewal correction</h2>
-                <p role="status">Permit release is on hold.</p>
+                <p role="status">{{ $supplementalReceipt ? 'Reconciled. Permit release can proceed.' : 'Permit release is on hold.' }}</p>
                 <dl class="mt-3">
                     <dt>Original amount</dt><dd>{{ $money($adjustment->original_minor) }}</dd>
                     <dt>Revised amount</dt><dd>{{ $money($adjustment->revised_minor) }}</dd>
@@ -52,6 +52,17 @@
                     <p>Awaiting Treasury decision on the overpayment.</p>
                 @elseif ($adjustment->status === 'supplement_confirmed')
                     <p>Supplemental simulated payment confirmed. Supplemental receipting is pending.</p>
+                    <form method="POST" action="{{ route('admin.permit-treasury.renewal-supplement.receipt', $record->id) }}" class="mt-3 flex max-w-xl flex-col gap-2">
+                        @csrf
+                        <label for="supplement-receipt-number">Supplemental official receipt number</label>
+                        <input id="supplement-receipt-number" class="rounded border p-2" name="receipt_number" maxlength="100" required>
+                        <label for="supplement-receipt-date">Supplemental receipt date</label>
+                        <input id="supplement-receipt-date" class="rounded border p-2" name="receipt_date" type="date" required>
+                        <button class="primary-button self-start" type="submit">Record supplemental receipt</button>
+                    </form>
+                @elseif ($supplementalReceipt)
+                    <p>Supplemental receipt {{ $supplementalReceipt->receipt_number }} · {{ $supplementalReceipt->receipt_date }}</p>
+                    <p>Reconciled total {{ $money($adjustment->revised_minor) }}</p>
                 @elseif ($supplementalQr)
                     <p>Development simulation. No money will be collected.</p>
                     <img width="240" height="240" alt="Simulated supplemental QR Ph" src="data:image/png;base64,{{ $supplementalQr }}">

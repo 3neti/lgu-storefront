@@ -164,6 +164,12 @@ class PermitReleaseWorkflow
             $snapshot[] = ['prior_issuance_id' => (int) $prior->id, 'prior_permit_number' => $priorPermitNumber];
         }
 
+        if ($application->renews_issuance_id && ($supplement = app(RenewalTreasuryAdjustments::class)
+            ->releaseEvidence($applicationId, $payment, $collection, $receipts))) {
+            $snapshot[] = $supplement['fingerprint'];
+            $receipts->push($supplement['receipt']);
+        }
+
         return [
             'receipt_id' => (int) $receipt->id, 'hash' => hash('sha256', json_encode($snapshot, JSON_THROW_ON_ERROR)),
             'receipts' => $receipts->all(), 'prior_permit_number' => $priorPermitNumber,

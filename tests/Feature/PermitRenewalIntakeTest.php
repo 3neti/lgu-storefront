@@ -245,6 +245,15 @@ test('an issued Fresh Fish Retailer permit carries forward into a signed renewal
                         ->and((int) $settled->confirmed_minor)->toBe(63_000)
                         ->and($settled->simulation_reference)->toBe('SIM-RENEWAL-SUPPLEMENT-'.$adjustment->id);
                     $this->get($treasuryPage)->assertOk()->assertSee('Supplemental receipting is pending.');
+                    $receiptRoute = route('admin.permit-treasury.renewal-supplement.receipt', $renewalPayment);
+                    $date = now()->toDateString();
+                    $this->post($receiptRoute, ['receipt_number' => $originalReceipt->receipt_number, 'receipt_date' => $date])
+                        ->assertSessionHasErrors('receipt_number');
+                    $this->assertDatabaseMissing('business_permit_receipts', ['renewal_adjustment_id' => $adjustment->id]);
+                    DB::table('permit_renewal_treasury_adjustments')->where('id', $adjustment->id)->update(['confirmed_minor' => 62_999]);
+                    $this->post($receiptRoute, ['receipt_number' => 'TEST-SUPPLEMENTAL-OR', 'receipt_date' => $date])
+                        ->assertSessionHasErrors('treasury_correction');
+                    $this->assertDatabaseMissing('business_permit_receipts', ['renewal_adjustment_id' => $adjustment->id]);
                 } else {
                     expect($adjustment->status)->toBe('treasury_review')->and($adjustment->simulation_reference)->toBeNull();
                     $this->get(route('admin.permit-treasury.index'))->assertOk()->assertSee('Treasury review required');

@@ -84,6 +84,10 @@ class AssessmentWorkflow
     {
         Validator::make(['receipt_group' => $group], ['receipt_group' => ['nullable', 'string', 'max:48', ReceiptGroups::RULE]])->validate();
 
+        if ($group === RenewalTreasuryAdjustments::RECEIPT_GROUP) {
+            throw ValidationException::withMessages(['receipt_group' => 'This group is reserved for supplemental renewal receipts.']);
+        }
+
         DB::transaction(function () use ($assessmentId, $lineId, $group, $actorId, $actorName) {
             $this->lockDraft($assessmentId);
             $line = DB::table('business_permit_assessment_lines')->where('assessment_id', $assessmentId)

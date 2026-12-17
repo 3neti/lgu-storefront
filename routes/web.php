@@ -144,6 +144,7 @@ Route::prefix(config('app.admin_url'))->middleware(['admin', NoCacheMiddleware::
     Route::post('/permit-treasury/{payment}/renewal-correction', [TreasuryController::class, 'correctRenewal'])->name('admin.permit-treasury.renewal-correction');
     Route::post('/permit-treasury/{payment}/renewal-supplement/qr', [TreasuryController::class, 'generateSupplement'])->name('admin.permit-treasury.renewal-supplement.qr');
     Route::post('/permit-treasury/{payment}/renewal-supplement/reconcile', [TreasuryController::class, 'reconcileSupplement'])->name('admin.permit-treasury.renewal-supplement.reconcile');
+    Route::post('/permit-treasury/{payment}/renewal-supplement/receipt', [TreasuryController::class, 'receiptSupplement'])->name('admin.permit-treasury.renewal-supplement.receipt');
     Route::post('/permit-treasury/{payment}/receipt', [TreasuryController::class, 'receipt'])->name('admin.permit-treasury.receipt');
 });
 
