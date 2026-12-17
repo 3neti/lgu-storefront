@@ -1,0 +1,15 @@
+{
+  "catalogue": "tests/Fixtures/blank-store-commissioning/paired-measured-fees/catalogue.csv",
+  "questions": "tests/Fixtures/lob-measured-questions.xlsx",
+  "feeRules": "tests/Fixtures/lob-measured-fees.yaml",
+  "activityChargesMinor": {
+    "MAYOR-EGG-DEALER": 250,
+    "MAYOR-FRESH-FISH-RETAILER": 200
+  },
+  "employeeCount": "2",
+  "employeeFeeMinor": 100,
+  "cases": [
+    { "area": "100.00", "bandMin": "0.00", "areaFeeMinor": 200, "totalMinor": 750 },
+    { "area": "100.01", "bandMin": "100.01", "areaFeeMinor": 300, "totalMinor": 850 }
+  ]
+}

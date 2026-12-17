@@ -7,7 +7,7 @@ server_pid=''
 worker_pid=''
 queue_connection=sync
 case "${PERMIT_RECORDING_PROFILE:-}" in
-    blank-store|riverglen|operator-handoff|measured-fees)
+    blank-store|riverglen|operator-handoff|measured-fees|paired-measured-fees)
         queue_connection=database
         export LGU_RECORDING_DB="$database"
         export PERMIT_RECORDING_DIR="${PERMIT_RECORDING_DIR:-$(mktemp -d "${TMPDIR:-/tmp}/lgu-blank-store.XXXXXXXX")}"
@@ -52,7 +52,7 @@ if [[ "$ready" != 1 ]]; then
     exit 1
 fi
 case "${PERMIT_RECORDING_PROFILE:-}" in
-    blank-store|riverglen|operator-handoff|measured-fees)
+    blank-store|riverglen|operator-handoff|measured-fees|paired-measured-fees)
         APP_ENV=testing APP_URL="$PERMIT_RECORDING_URL" DB_CONNECTION=mysql DB_URL='' DB_DATABASE="$database" QUEUE_CONNECTION=database CACHE_STORE=array MAIL_MAILER=array \
             php artisan queue:work database --sleep=1 --tries=1 --timeout=30 > "$PERMIT_RECORDING_DIR/Import worker.log" 2>&1 &
         worker_pid=$!

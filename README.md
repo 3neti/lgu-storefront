@@ -79,6 +79,14 @@ PERMIT_RECORDING_PROFILE=measured-fees PERMIT_MEASURED_FEE_LGU=riverglen tests/e
 
 Each profile commissions the same development SKU through Admin in a disposable store. The [Ipil schedule](tests/Fixtures/measured-permit-fees.yaml) totals ₱5.00 and ₱6.00 at 100.00 m² and 100.01 m² with two employees. The [Riverglen schedule](tests/Fixtures/riverglen-measured-permit-fees.yaml) totals ₱5.50 and ₱7.50 for those same signed inputs. The profile verifies simulated QR Ph, the Bagisto order and the paid invoice. Screenshots, recordings and JSON evidence stay in the local recording directory. The live pilot stays inactive.
 
+To run the [paired Fresh Fish Retailer and Egg Dealer rehearsal](tests/Fixtures/blank-store-commissioning/paired-measured-fees/manifest.json):
+
+```sh
+PERMIT_RECORDING_PROFILE=paired-measured-fees tests/e2e-pw/record-permit-scenario.sh
+```
+
+Each application signs one employee count of two and one shared floor area. The run checks two activity charges, one shared occupation fee and one shared premises fee. The assessment, simulated QR Ph payment and paid Bagisto invoice must agree at ₱7.50 for 100.00 m² and ₱8.50 for 100.01 m². The captures stay local and the live pilot stays inactive.
+
 ## Browser rehearsals
 
 Install the JavaScript dependencies and Chromium for Playwright:

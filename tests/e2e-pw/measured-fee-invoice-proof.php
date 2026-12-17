@@ -38,6 +38,21 @@ $require($pin['measured_fee_evidence'] === $evidence && $evidence['inputs'] === 
 $area = $evidence['calculations']['component:floor-area'];
 $require($area['band']['min'] === $scenario['bandMin'] && $area['amount_minor'] === $scenario['areaFeeMinor'], 'floor-area band and fee');
 $require($evidence['calculations']['component:occupation']['amount_minor'] === $scenario['employeeFeeMinor'], 'employee fee');
+$activities = $scenario['activityChargesMinor'] ?? null;
+$lineCount = 3;
+if ($activities) {
+    $activitySkus = array_keys($activities);
+    $require([$signed['sku'], $signed['second_business']] === $activitySkus && $pin['businesses'] === $activitySkus,
+        'both signed and pinned activities');
+    $expectedCharges = ['component:occupation' => $scenario['employeeFeeMinor'], 'component:floor-area' => $scenario['areaFeeMinor']];
+    foreach ($activities as $sku => $amount) {
+        $expectedCharges['component:base@'.$sku] = $amount;
+    }
+    $require(array_column($evidence['calculations'], 'amount_minor', 'id') === $expectedCharges
+        && $area['scope'] === 'per_premises' && $evidence['calculations']['component:occupation']['scope'] === 'per_application',
+        'two activity charges and one of each shared charge');
+    $lineCount = count($expectedCharges);
+}
 $require($assessment->status === 'approved' && $assessment->approved_hash === hash('sha256', $assessment->snapshot_data), 'approved assessment hash');
 
 $payment = DB::table('business_permit_payment_requests')->where('assessment_id', $assessment->id)->sole();
@@ -51,7 +66,7 @@ $invoice = $order->invoices()->sole();
 $minor = fn ($amount) => (int) round((float) $amount * 100);
 $lines = fn ($items) => $items->mapWithKeys(fn ($item) => [$item->name => $minor($item->total)])->sortKeys()->all();
 $approvedLines = collect($snapshot['lines'])->mapWithKeys(fn ($line) => [$line['description'] => $minor($line['amount'])])->sortKeys()->all();
-$require(count($approvedLines) === 3 && $order->items->count() === 3 && $invoice->items->count() === 3
+$require(count($approvedLines) === $lineCount && $order->items->count() === $lineCount && $invoice->items->count() === $lineCount
     && $lines($order->items) === $approvedLines && $lines($invoice->items) === $approvedLines, 'order and invoice lines');
 $require($invoice->state === 'paid' && $minor($invoice->grand_total) === $total
     && $minor($order->grand_total) === $total && $minor($assessment->submitted_total) === $total, 'assessment, order and invoice totals');
@@ -64,4 +79,4 @@ echo json_encode([
         'confirmed_minor' => (int) $payment->provider_collected_minor, 'reference' => $payment->attempt_reference],
     'order' => ['id' => $order->id, 'total_minor' => $minor($order->grand_total)],
     'invoice' => ['id' => $invoice->id, 'state' => $invoice->state, 'total_minor' => $minor($invoice->grand_total)],
-], JSON_THROW_ON_ERROR);
+] + ($activities ? ['activities' => array_keys($activities)] : []), JSON_THROW_ON_ERROR);

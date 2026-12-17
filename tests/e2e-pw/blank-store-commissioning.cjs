@@ -7,17 +7,20 @@ const path = require('node:path');
 const publishWorkflow = require('./workflow-publication.cjs');
 const profile = process.env.PERMIT_RECORDING_PROFILE;
 const handoff = profile === 'operator-handoff';
-const measured = profile === 'measured-fees';
+const paired = profile === 'paired-measured-fees';
+const measured = paired || profile === 'measured-fees';
 const measuredLgu = process.env.PERMIT_MEASURED_FEE_LGU || 'ipil';
-if (measured) assert.ok(['ipil', 'riverglen'].includes(measuredLgu), 'Choose ipil or riverglen for PERMIT_MEASURED_FEE_LGU.');
+if (measured && !paired) assert.ok(['ipil', 'riverglen'].includes(measuredLgu), 'Choose ipil or riverglen for PERMIT_MEASURED_FEE_LGU.');
 const riverglen = handoff || profile === 'riverglen';
 const manifest = {
     ...require('../Fixtures/blank-store-commissioning/manifest.json'),
     ...(riverglen ? require('../Fixtures/blank-store-commissioning/riverglen/manifest.json') : {}),
     ...(handoff ? require('../Fixtures/blank-store-commissioning/operator-handoff/manifest.json') : {}),
-    ...(measured ? require('../Fixtures/blank-store-commissioning/measured-fees/manifest.json') : {}),
-    ...(measured && measuredLgu === 'riverglen' ? require('../Fixtures/blank-store-commissioning/measured-fees/riverglen.json') : {}),
+    ...(measured && !paired ? require('../Fixtures/blank-store-commissioning/measured-fees/manifest.json') : {}),
+    ...(measured && !paired && measuredLgu === 'riverglen' ? require('../Fixtures/blank-store-commissioning/measured-fees/riverglen.json') : {}),
+    ...(paired ? require('../Fixtures/blank-store-commissioning/paired-measured-fees/manifest.json') : {}),
 };
+const selectedActivities = paired ? Object.keys(manifest.activityChargesMinor) : [manifest.sku];
 const municipality = manifest.municipalityKey || 'browser-test';
 const templateName = manifest.templateName || 'Ipil reference design · Reviewer rehearsal';
 const input = key => path.resolve(__dirname, '../..', manifest[key]);
@@ -172,6 +175,7 @@ async function verifyMeasuredInvoice({ owner, id }, scenario, directory) {
     const evidence = JSON.parse(execFileSync('php', [
         path.join(__dirname, 'measured-fee-invoice-proof.php'), id, JSON.stringify({
             ...scenario, employeeCount: manifest.employeeCount, employeeFeeMinor: manifest.employeeFeeMinor,
+            activityChargesMinor: manifest.activityChargesMinor,
         }),
     ], {
         encoding: 'utf8',
@@ -182,7 +186,7 @@ async function verifyMeasuredInvoice({ owner, id }, scenario, directory) {
     const orderLink = link(owner, 'View Bagisto order');
     assert.equal(new URL(await orderLink.getAttribute('href'), base).pathname.split('/').at(-1), String(evidence.order.id));
     await orderLink.click();
-    await owner.getByText('Floor-area fee', { exact: false }).first().waitFor();
+    await owner.getByText(paired ? 'Shared premises fee' : 'Floor-area fee', { exact: false }).first().waitFor();
     await owner.getByText('Invoices', { exact: true }).first().click();
     await owner.getByText(/Invoice #/).filter({ visible: true }).first().waitFor();
     await owner.screenshot({ path: path.join(directory, 'Bagisto invoice.png'), fullPage: true });
@@ -362,12 +366,18 @@ async function verifyMeasuredInvoice({ owner, id }, scenario, directory) {
             await link(owner, 'New Business Permit').click();
             await owner.locator('#app[data-v-app]').waitFor({ state: 'attached' });
             const choices = owner.locator('input[name="classifications[]"]');
-            assert.equal(await choices.count(), manifest.classificationCount);
-            await owner.locator(`input[value="${manifest.sku}"]`).check();
+            assert.equal(await choices.count(), paired ? selectedActivities.length : manifest.classificationCount);
+            for (const sku of selectedActivities) {
+                await choices.and(owner.locator(`input[value="${sku}"]`)).check();
+            }
             await button(owner, 'Continue to questions').click();
             await owner.locator('#app[data-v-app]').waitFor({ state: 'attached' });
             await fill(owner, 'answers[employee_count]', manifest.employeeCount ?? '3');
-            if (area) await fill(owner, 'answers[floor_area_m2]', area);
+            if (area) {
+                assert.equal(await owner.locator('[name="answers[employee_count]"]').count(), 1);
+                assert.equal(await owner.locator('[name="answers[floor_area_m2]"]').count(), 1);
+                await fill(owner, 'answers[floor_area_m2]', area);
+            }
             if (record) await owner.screenshot({ path: captureDirectory + '/02 Browse a permit classification.png' });
             await button(owner, /Continue application/).click();
             await owner.waitForURL('**/customer/login**');
