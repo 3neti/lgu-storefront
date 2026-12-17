@@ -3,12 +3,13 @@
 @endpush
 <x-shop::layouts :has-header="false" :has-feature="false" :has-footer="false">
     <x-slot:title>Business permit application | Municipal services</x-slot:title>
+    @php $requiresSignature = $application->question_revision_id || $application->renews_issuance_id; @endphp
     <div class="civic-site">
         <header class="civic-header"><a class="civic-brand" href="{{ route('shop.home.index') }}"><span class="civic-mark">▦</span><span>Municipal<span>Services</span><small>YOUR LOCAL GOVERNMENT ONLINE</small></span></a><nav aria-label="Main navigation"><a href="{{ route('shop.home.index') }}#fee-catalogue">Fee catalogue</a><a href="{{ route('business-permits.index') }}">My applications</a></nav></header>
         <div class="civic-detail"><div class="civic-container civic-application">
             <a class="civic-detail__back" href="{{ route('business-permits.index') }}">← My applications</a>
             <span class="civic-label">BUSINESS PERMIT APPLICATION</span>
-            <h1>{{ $application->exists ? 'Continue your application' : 'Start your application' }}</h1>
+            <h1>{{ $application->renews_issuance_id ? 'Business permit renewal' : ($application->exists ? 'Continue your application' : 'Start your application') }}</h1>
             <p class="civic-application__intro">{{ ! $application->exists || $application->isEditable() ? 'Add your details and save before submitting.' : 'Your application is available to view.' }}</p>
             @if (session('status'))<div class="civic-application__success" role="status">{{ session('status') }}</div>@endif
             @if ($errors->any())<div class="civic-application__error" role="alert"><strong>Please review the following:</strong><ul>@foreach ($errors->all() as $error)<li>{{ $error }}</li>@endforeach</ul></div>@endif
@@ -20,6 +21,25 @@
                 <p><a class="civic-button" href="{{ route('business-permits.receipt', $application) }}">Download official receipt</a></p>
             @endif
             @if (($permit ?? null)?->released_at)<div class="civic-application__success" role="status">Permit {{ $permit->permit_number }} was recorded as released to {{ $permit->released_to }}. <a download href="{{ route('business-permits.document', $application) }}">Download permit PDF</a>. The PDF does not contain a digital signature; contact the issuing office for the signed permit.</div>@elseif ($permitPending ?? null)<p role="status">{{ $permitPending }}</p>@endif
+            @if ($canRenew ?? false)
+                <form method="POST" action="{{ route('business-permits.renew', $application) }}">
+                    @csrf
+                    <button type="submit" class="civic-button">Renew this permit</button>
+                </form>
+            @endif
+            @if ($renewalAssessment ?? null)
+                <section class="civic-application__success" aria-label="Approved renewal assessment">
+                    <h2>Approved renewal assessment</h2>
+                    <dl>
+                        @foreach ($renewalAssessment['lines'] as $line)
+                            <dt>{{ $line['description'] }}</dt>
+                            <dd>₱{{ number_format($line['amount'], 2) }}</dd>
+                        @endforeach
+                    </dl>
+                    <p><strong>Approved total ₱{{ number_format($renewalAssessment['total'], 2) }}</strong></p>
+                    <p>Online renewal payment is unavailable.</p>
+                </section>
+            @endif
             <div class="civic-application__grid">
                 <form method="POST" action="{{ $application->exists ? route('business-permits.update', $application) : route('business-permits.store') }}" class="civic-application__form">
                     @csrf
@@ -45,6 +65,14 @@
                         <input id="{{ $field }}" name="{{ $field }}" value="{{ old($field, $application->$field) }}" maxlength="255" @error($field) aria-invalid="true" aria-describedby="{{ $field }}-error" @enderror>
                         @error($field)<span class="civic-application__field-error" id="{{ $field }}-error">{{ $message }}</span>@enderror
                     @endforeach
+                    @if ($application->renews_issuance_id)
+                        @php $receipts = $application->renewal_receipts_minor; @endphp
+                        <h2>Gross receipts</h2>
+                        <label for="renewal_receipts_year">Receipts year</label>
+                        <input id="renewal_receipts_year" name="renewal_receipts_year" inputmode="numeric" maxlength="4" value="{{ old('renewal_receipts_year', $application->renewal_receipts_year) }}">
+                        <label for="renewal_receipts">Declared gross receipts (₱)</label>
+                        <input id="renewal_receipts" name="renewal_receipts" inputmode="decimal" maxlength="13" value="{{ old('renewal_receipts', $receipts === null ? null : sprintf('%d.%02d', intdiv($receipts, 100), $receipts % 100)) }}">
+                    @endif
                     </fieldset>
                     @if (! $application->exists || $application->isEditable())
                     <button class="civic-button" type="submit">Save draft <span>→</span></button>
@@ -61,7 +89,7 @@
                     @if (! empty($rulePin['business_labels']))
                         <p class="civic-fee-card__note">Lines of business · {{ implode(', ', $rulePin['business_labels']) }}</p>
                     @endif
-                    <div class="civic-fee-card__rule"></div><div class="civic-fee-card__info"><span>APPLICATION STATUS</span><strong>{{ $application->exists ? $application->status->label() : 'Draft · Not submitted' }}</strong></div>@if ($application->exists && $application->isEditable())<p class="civic-fee-card__note">Save your latest changes before submitting for review.</p><form method="{{ $application->question_revision_id ? 'GET' : 'POST' }}" action="{{ route($application->question_revision_id ? 'business-permits.review' : 'business-permits.submit', $application) }}">@unless($application->question_revision_id) @csrf @endunless
+                    <div class="civic-fee-card__rule"></div><div class="civic-fee-card__info"><span>APPLICATION STATUS</span><strong>{{ $application->exists ? $application->status->label() : 'Draft · Not submitted' }}</strong></div>@if ($application->exists && $application->isEditable())<p class="civic-fee-card__note">Save your latest changes before submitting for review.</p><form method="{{ $requiresSignature ? 'GET' : 'POST' }}" action="{{ route($requiresSignature ? 'business-permits.review' : 'business-permits.submit', $application) }}">@unless($requiresSignature) @csrf @endunless
                     @if ($application->status === \App\Domain\BusinessPermits\ApplicationStatus::Draft && ! $application->classification_selection)
                         @php
                             $businessOptions = array_diff_key(app(\App\Domain\BusinessPermits\FixedBusinessFees::class)->options($application->fee_sku), [$application->fee_sku => true]);
@@ -84,7 +112,7 @@
                             <label><input type="radio" name="premises_altered" value="no" @checked(old('premises_altered') === 'no')> No</label>
                         </fieldset>
                     @endif
-                    <button class="civic-button" type="submit">{{ $application->question_revision_id ? 'Review and sign' : 'Submit for review' }} <span>→</span></button></form>@endif<p class="civic-fee-card__note">Review does not approve a permit or establish an amount due.</p>@if ($paymentId ?? null)<a class="civic-button" href="{{ route('business-permits.payment.show', $paymentId) }}">Review assessment and payment →</a>@endif</aside>
+                    <button class="civic-button" type="submit">{{ $requiresSignature ? 'Review and sign' : 'Submit for review' }} <span>→</span></button></form>@endif<p class="civic-fee-card__note">Review does not approve a permit or establish an amount due.</p>@if ($paymentId ?? null)<a class="civic-button" href="{{ route('business-permits.payment.show', $paymentId) }}">Review assessment and payment →</a>@endif</aside>
             </div>
         </div></div>
     </div>

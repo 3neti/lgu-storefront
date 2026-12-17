@@ -44,6 +44,7 @@ class AssessmentController extends Controller
         abort_unless($record, 404);
         $pin = app(PermitRulePin::class)->find($record->application_id);
         $correction = $pin['correction'] ?? null;
+        $renewal = $pin['renewal'] ?? null;
         $measuredFees = $pin['measured_fee_evidence'] ?? null;
         $lines = DB::table('business_permit_assessment_lines')->where('assessment_id', $assessment)->orderBy('id')->get();
         $total = DB::table('business_permit_assessment_lines')->where('assessment_id', $assessment)->whereNull('voided_at')->selectRaw('COALESCE(SUM(amount), 0) as total')->value('total');
@@ -51,7 +52,7 @@ class AssessmentController extends Controller
 
         $payment = DB::table('business_permit_payment_requests')->where('assessment_id', $assessment)->first();
 
-        return view('business-permits.assessments.show', compact('record', 'correction', 'lines', 'total', 'events', 'payment', 'measuredFees'));
+        return view('business-permits.assessments.show', compact('record', 'correction', 'lines', 'total', 'events', 'payment', 'measuredFees', 'renewal'));
     }
 
     public function addLine(Request $request, int $assessment, AssessmentWorkflow $workflow): RedirectResponse

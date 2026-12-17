@@ -1,0 +1,145 @@
+<?php
+
+use App\Domain\BusinessPermits\ApplicationStatus;
+use App\Domain\BusinessPermits\ApplicationWorkflow;
+use App\Domain\BusinessPermits\AssessmentWorkflow;
+use App\Domain\BusinessPermits\BusinessPermitApplication;
+use App\Domain\BusinessPermits\PaymentWorkflow;
+use App\Domain\BusinessPermits\PermitDeclaration;
+use App\Domain\BusinessPermits\PermitIssuanceWorkflow;
+use App\Domain\BusinessPermits\PermitReleaseWorkflow;
+use App\Domain\BusinessPermits\PilotActivation;
+use App\Domain\BusinessPermits\TreasuryWorkflow;
+use App\Domain\BusinessPermits\WorkflowDefinitionRepository;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\ValidationException;
+use Tests\TestCase;
+use Webkul\Customer\Models\Customer;
+use Webkul\User\Models\Admin;
+
+uses(TestCase::class);
+
+test('an issued Fresh Fish Retailer permit carries forward into a signed renewal approved for 14535 pesos', function () {
+    $customer = Customer::factory()->create();
+    [$preparer, $verifier, $approver] = Admin::factory()->count(3)->create(['status' => true])->all();
+    $sku = 'MAYOR-FRESH-FISH-RETAILER';
+    $original = BusinessPermitApplication::factory()->create([
+        'customer_id' => $customer->id, 'status' => 'reviewed', 'fee_sku' => $sku, 'fee_name' => 'Fresh Fish Retailer',
+    ]);
+    $assessments = app(AssessmentWorkflow::class);
+    $sourceAssessmentId = $assessments->start($original->id, $preparer->id, $preparer->name);
+    $assessments->addLine($sourceAssessmentId, ['description' => 'Original fee', 'amount' => '5.00', 'source_reference' => 'Source permit'], $preparer->id, $preparer->name);
+    $assessments->submit($sourceAssessmentId, $preparer->id, $preparer->name);
+    $assessments->verify($sourceAssessmentId, $verifier->id, $verifier->name);
+    $assessments->approve($sourceAssessmentId, $approver->id, $approver->name);
+    $sourceHash = DB::table('business_permit_assessments')->find($sourceAssessmentId)->approved_hash;
+    $paymentId = app(PaymentWorkflow::class)->prepare($sourceAssessmentId, $preparer->id);
+    DB::table('business_permit_payment_requests')->where('id', $paymentId)->update([
+        'status' => 'provider_confirmed', 'attempt_reference' => 'renewal-source',
+        'provider_target_minor' => 500, 'provider_collected_minor' => 500,
+        'provider_checked_at' => now(), 'provider_confirmed_at' => now(),
+    ]);
+    $treasury = app(TreasuryWorkflow::class);
+    $treasury->recordCollection($paymentId, $preparer->id, $preparer->name);
+    $treasury->recordReceipt($paymentId, 'RENEW-SOURCE-OR', now()->toDateString(), $preparer->id, $preparer->name);
+    $release = app(PermitReleaseWorkflow::class);
+    $release->authorize($original->id, 'RENEW-SOURCE-AUTH', true, $preparer->id, $preparer->name);
+    $number = 'RENEW-SOURCE-PERMIT';
+    app(PermitIssuanceWorkflow::class)->issue($original->id, [
+        'permit_number' => $number, 'issued_on' => now()->toDateString(), 'valid_from' => now()->toDateString(),
+        'valid_until' => now()->addYear()->toDateString(), 'municipality' => 'Test Municipality',
+        'signatory_name' => 'Test Mayor', 'signatory_title' => 'Mayor', 'heading' => 'Business Permit',
+        'statement' => 'Test statement', 'issue_confirmed' => true,
+    ], $preparer->id, $preparer->name);
+
+    $definitions = app(WorkflowDefinitionRepository::class);
+    $definitionId = $definitions->storeDraft('renewal-test', file_get_contents(app_path('Domain/BusinessPermits/Definitions/staff-permit.v1.yaml')), $preparer->id);
+    $definitions->publish($definitionId, $preparer->id);
+    $this->artisan('permits:publish-development-renewal', ['definition' => $definitionId, 'actor' => $preparer->id])->assertSuccessful();
+    $revisionId = DB::table('permit_rule_revisions')->where('municipality_key', 'renewal-test')->sole()->id;
+    expect(fn () => app(PilotActivation::class)->review($revisionId, null))->toThrow(ValidationException::class, 'cannot activate checkout');
+    config(['permit-workflow.renewal_revision_id' => $revisionId]);
+
+    $url = route('business-permits.renew', $original);
+    $this->actingAs($customer, 'customer')->post($url)->assertNotFound();
+    $release->release($original->id, $number, $original->owner_name, $preparer->id, $preparer->name);
+    $issued = DB::table('business_permit_issuances')->where('permit_number', $number)->first();
+
+    $this->actingAs(Customer::factory()->create(), 'customer')->post($url)->assertNotFound();
+    $this->actingAs($customer, 'customer')->get(route('business-permits.edit', $original))->assertOk()->assertSee('Renew this permit');
+    $this->post($url)->assertRedirect();
+    $draft = BusinessPermitApplication::where('renews_issuance_id', $issued->id)->sole();
+    $edit = route('business-permits.edit', $draft);
+    $this->post($url)->assertRedirect($edit);
+    expect($draft->only(array_keys(PermitDeclaration::DETAILS)))
+        ->toBe($original->only(array_keys(PermitDeclaration::DETAILS)))
+        ->and($draft->classification_selection)->toBe([$sku => 'Fresh Fish Retailer']);
+
+    $review = route('business-permits.review', $draft);
+    $submit = route('business-permits.submit', $draft);
+    $this->get($review)->assertRedirect($edit)->assertSessionHasErrors('renewal_receipts_minor');
+    $this->put(route('business-permits.update', $draft), [
+        'renewal_receipts_year' => now()->subYear()->year, 'renewal_receipts' => '1300000.00',
+    ])->assertRedirect($edit);
+    $page = $this->get($review)->assertOk()->assertSee('Application for Business Permit Renewal')
+        ->assertSee($number)->assertSee('Fresh Fish Retailer')->assertSee('1,300,000.00');
+    $this->post($submit, ['undertaking' => '1', 'review_token' => $page->viewData('reviewToken')])
+        ->assertSessionHasErrors('signature');
+    $canvas = imagecreatetruecolor(600, 200);
+    imagefill($canvas, 0, 0, imagecolorallocate($canvas, 255, 255, 255));
+    imageline($canvas, 20, 100, 130, 50, imagecolorallocate($canvas, 0, 0, 0));
+    ob_start();
+    imagepng($canvas);
+    $signature = 'data:image/png;base64,'.base64_encode(ob_get_clean());
+    $this->put(route('business-permits.update', $draft), ['renewal_receipts' => '1300000.01'])->assertRedirect($edit);
+    $this->post($submit, ['undertaking' => '1', 'review_token' => $page->viewData('reviewToken'), 'signature' => $signature])
+        ->assertSessionHasErrors('signature');
+    $this->assertDatabaseMissing('permit_declarations', ['application_id' => $draft->id]);
+    $this->put(route('business-permits.update', $draft), ['renewal_receipts' => '1300000.00'])->assertRedirect($edit);
+    $page = $this->get($review)->assertOk();
+    $this->post($submit, ['undertaking' => '1', 'review_token' => $page->viewData('reviewToken'), 'signature' => $signature])
+        ->assertRedirect($edit)->assertSessionHasNoErrors();
+
+    $signed = DB::table('permit_declarations')->where('application_id', $draft->id)->sole();
+    $declaration = json_decode($signed->declaration, true, flags: JSON_THROW_ON_ERROR);
+    expect($declaration['renewal'])->toBe([
+        'issuance_id' => (int) $issued->id, 'permit_number' => $number,
+        'receipts_year' => now()->subYear()->year, 'declared_receipts_minor' => 130_000_000,
+    ]);
+    expect((int) DB::table('permit_workflow_runs')->where('application_id', $draft->id)->value('definition_id'))->toBe($definitionId);
+    config(['permit-workflow.renewal_revision_id' => null]);
+
+    $workflow = app(ApplicationWorkflow::class);
+    $workflow->review($draft->id, ApplicationStatus::UnderReview, $preparer->id, $preparer->name, null);
+    $workflow->review($draft->id, ApplicationStatus::Reviewed, $preparer->id, $preparer->name, null);
+    $assessmentId = $assessments->start($draft->id, $preparer->id, $preparer->name);
+    DB::beginTransaction();
+    try {
+        $assessments->addLine($assessmentId, ['description' => 'Unscheduled fee', 'amount' => '1.00', 'source_reference' => 'Unscheduled'], $preparer->id, $preparer->name);
+        expect(fn () => $assessments->submit($assessmentId, $preparer->id, $preparer->name))
+            ->toThrow(ValidationException::class, 'must match the pinned business fee lines');
+    } finally {
+        DB::rollBack();
+    }
+    $assessments->submit($assessmentId, $preparer->id, $preparer->name);
+    $assessments->verify($assessmentId, $verifier->id, $verifier->name);
+    $assessments->approve($assessmentId, $approver->id, $approver->name);
+    $approved = DB::table('business_permit_assessments')->find($assessmentId);
+    $assessments->assertApprovedSnapshot($approved);
+    $snapshot = json_decode($approved->snapshot_data, true, flags: JSON_THROW_ON_ERROR);
+    expect($approved->submitted_total)->toBe('14535.00')
+        ->and($snapshot['renewal']['revision_id'])->toEqual($revisionId)
+        ->and($snapshot['renewal']['declaration_fingerprint'])->toBe($signed->fingerprint)
+        ->and($snapshot['renewal']['calculation']['total_minor'])->toBe(1_453_500)
+        ->and(array_column($snapshot['lines'], 'amount', 'source_reference'))->toBe([
+            'Renewal fee / business-tax' => '10710.00', 'Renewal fee / health' => '100.00',
+            'Renewal fee / laminated-id' => '25.00', 'Renewal fee / mayors-permit' => '1000.00',
+            'Renewal fee / occupation' => '100.00', 'Renewal fee / solid-waste' => '2500.00',
+            'Renewal fee / weights-and-measures' => '100.00',
+        ]);
+    $this->get($edit)->assertOk()->assertSee('Approved total ₱14,535.00');
+    expect(fn () => app(PaymentWorkflow::class)->prepare($assessmentId, $preparer->id))->toThrow(ValidationException::class, 'Online payment is unavailable')
+        ->and(DB::table('business_permit_assessments')->find($sourceAssessmentId)->approved_hash)->toBe($sourceHash)
+        ->and(DB::table('business_permit_issuances')->find($issued->id)->pdf_hash)->toBe($issued->pdf_hash)
+        ->and(app(PilotActivation::class)->current())->toBeNull();
+});

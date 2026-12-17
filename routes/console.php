@@ -6,6 +6,7 @@ use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Validator;
 use Illuminate\Validation\ValidationException;
+use Symfony\Component\Yaml\Yaml;
 
 Artisan::command('permits:publish-staff-workflow {municipality} {actor} {--file=}', function (): void {
     $path = $this->option('file') ?: app_path('Domain/BusinessPermits/Definitions/staff-permit.v1.yaml');
@@ -24,6 +25,31 @@ Artisan::command('permits:publish-staff-workflow {municipality} {actor} {--file=
     });
     $this->info("Published staff workflow definition {$id}.");
 });
+
+Artisan::command('permits:publish-development-renewal {definition} {actor}', function (): void {
+    if (! app()->environment('local', 'testing')) {
+        throw new RuntimeException('The historical renewal specimen is available only in development.');
+    }
+
+    $definition = DB::table('permit_workflow_definitions')->where('workflow', 'staff_permit')
+        ->whereNotNull('published_at')->find((int) $this->argument('definition'));
+    $actor = DB::table('admins')->where('status', true)->find((int) $this->argument('actor'));
+    if (! $definition || ! $actor) {
+        throw new RuntimeException('Supply a published staff workflow and an active development admin.');
+    }
+
+    $rules = json_encode([
+        'kind' => 'renewal_development', 'definition_id' => $definition->id,
+        'skus' => ['MAYOR-FRESH-FISH-RETAILER' => Yaml::parseFile(base_path('tests/Fixtures/renewal-fresh-fish.yaml'))],
+    ], JSON_THROW_ON_ERROR);
+    $key = ['municipality_key' => $definition->municipality_key, 'fingerprint' => hash('sha256', $rules)];
+    DB::table('permit_rule_revisions')->insertOrIgnore($key + [
+        'rules' => $rules, 'published_by' => $actor->id, 'published_at' => now(),
+    ]);
+    $id = DB::table('permit_rule_revisions')->where($key)->sole()->id;
+
+    $this->info("Published development renewal revision {$id}.");
+})->purpose('Publish the local Fresh Fish Retailer renewal specimen');
 
 Artisan::command('permits:reconcile-instant', function (): void {
     $database = DB::class;

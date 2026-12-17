@@ -49,6 +49,10 @@ class PilotActivation
             throw ValidationException::withMessages(['pilot' => 'Select an intact published rule revision.']);
         }
 
+        if (data_get(json_decode($revision->rules, true, flags: JSON_THROW_ON_ERROR), 'kind') === 'renewal_development') {
+            throw ValidationException::withMessages(['pilot' => 'A development renewal revision cannot activate checkout.']);
+        }
+
         $results = app(CommissioningRulePublication::class)->review($revision->municipality_key, $revision->rules);
         $commissioning = app(PermitCommissioning::class);
         $policies = [];

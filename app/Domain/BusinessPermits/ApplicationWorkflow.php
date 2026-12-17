@@ -2,6 +2,7 @@
 
 namespace App\Domain\BusinessPermits;
 
+use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Validator;
 use Illuminate\Validation\ValidationException;
@@ -29,7 +30,13 @@ class ApplicationWorkflow
             $selection = $application->status === ApplicationStatus::Draft ? app(PermitCommissioning::class)->selection($application->fee_sku) : null;
             $definitionId = LocalPermitSimulation::staffDefinition($customerId, $application->fee_sku)
                 ?? $selection['definition_id'] ?? config('permit-workflow.staff_definition_id');
-            if ($application->status === ApplicationStatus::Draft) {
+            if ($application->renews_issuance_id) {
+                $pin = app(PermitRulePin::class)->find($applicationId);
+                if (! isset($pin['renewal'])) {
+                    throw ValidationException::withMessages(['renewal' => 'Review and sign the renewal before submitting.']);
+                }
+                $definitionId = $pin['definition_id'];
+            } elseif ($application->status === ApplicationStatus::Draft) {
                 $pin = app(PermitRulePin::class)->pin($application, null);
                 if (! isset($pin['fixed_business_lines'])) {
                     $definitionId = $pin['definition_id'] ?? (InstantCheckout::policy($application->fee_sku, $pin['pilot_activation_id'] ?? null)['definition_id'] ?? $definitionId);
@@ -59,6 +66,9 @@ class ApplicationWorkflow
                 throw ValidationException::withMessages(['workflow' => 'This action is no longer available for the current application status.']);
             }
             $target = $this->transition($application, $action);
+            if ($target === ApplicationStatus::ChangesRequested && $application->renews_issuance_id) {
+                throw ValidationException::withMessages(['renewal' => 'Returning a signed renewal for changes is unavailable.']);
+            }
             if ($target === ApplicationStatus::ChangesRequested && blank($note)) {
                 throw ValidationException::withMessages(['note' => 'Explain what the applicant needs to change.']);
             }
@@ -86,7 +96,17 @@ class ApplicationWorkflow
             if (! $application->isEditable()) {
                 throw ValidationException::withMessages(['workflow' => 'This action is no longer available for the current application status.']);
             }
-            $application->update($data);
+            if ($application->renews_issuance_id) {
+                if (array_key_exists('renewal_receipts_year', $data)) {
+                    $application->renewal_receipts_year = $data['renewal_receipts_year'];
+                }
+                if (array_key_exists('renewal_receipts', $data)) {
+                    $amount = $data['renewal_receipts'];
+                    [$pesos, $centavos] = array_pad(explode('.', $amount ?? '0', 2), 2, '0');
+                    $application->renewal_receipts_minor = $amount === null ? null : (int) $pesos * 100 + (int) str_pad($centavos, 2, '0');
+                }
+            }
+            $application->update(Arr::except($data, ['renewal_receipts_year', 'renewal_receipts']));
         });
     }
 

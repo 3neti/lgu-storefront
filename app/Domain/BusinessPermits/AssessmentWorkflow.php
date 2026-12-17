@@ -39,7 +39,7 @@ class AssessmentWorkflow
             }
 
             $pin = app(PermitRulePin::class)->find($applicationId);
-            foreach ($pin['fixed_business_lines'] ?? [] as $source => $line) {
+            foreach ($pin['fixed_business_lines'] ?? $pin['renewal_lines'] ?? [] as $source => $line) {
                 $this->addLine($id, [
                     'description' => $line['description'], 'amount' => $line['amount'], 'source_reference' => $source,
                 ], $actorId, $actorName);
@@ -120,8 +120,9 @@ class AssessmentWorkflow
             }
             $total = (clone $lines)->selectRaw('SUM(amount) as total')->value('total');
             $pin = app(PermitRulePin::class)->find((int) $assessment->application_id);
-            if (isset($pin['fixed_business_lines'])) {
-                $expected = array_map(fn ($line) => [$line['description'], $line['amount']], $pin['fixed_business_lines']);
+            $pinnedLines = $pin['fixed_business_lines'] ?? $pin['renewal_lines'] ?? null;
+            if ($pinnedLines !== null) {
+                $expected = array_map(fn ($line) => [$line['description'], $line['amount']], $pinnedLines);
                 $active = $lines->get();
                 $actual = $active->mapWithKeys(fn ($line) => [$line->source_reference => [$line->description, $line->amount]])->all();
                 if ($actual != $expected || $active->count() !== count($expected)) {
@@ -268,6 +269,9 @@ class AssessmentWorkflow
             if (isset($pin['measured_fee_evidence'])) {
                 $data['fixed_business_fees']['measured_fee_evidence'] = $pin['measured_fee_evidence'];
             }
+        }
+        if (isset($pin['renewal'])) {
+            $data['renewal'] = $pin['renewal'] + ['revision_id' => $pin['revision_id']];
         }
         if ($correction = $pin['correction'] ?? null) {
             $data['fee_sku'] = $correction->corrected_sku;

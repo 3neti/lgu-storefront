@@ -8,10 +8,14 @@
             <h2>Business permit services</h2>
             <p><a class="civic-button" href="{{ route('business-permits.start') }}">New Business Permit →</a></p>
             <h3>Renew Business Permit</h3>
-            <p>Online renewals are unavailable. Contact your municipal business permits and licensing office to renew an existing permit.</p>
+            @if (app(\App\Domain\BusinessPermits\PermitRenewals::class)->enabled())
+                <p>Open your released permit and choose Renew this permit to review your business details and declare gross receipts.</p>
+            @else
+                <p>Online renewals are unavailable. Contact your municipal business permits and licensing office to renew an existing permit.</p>
+            @endif
         </section>
         @forelse ($applications as $application)
-            <a class="civic-application__item" href="{{ route('business-permits.edit', $application) }}"><span><strong>{{ $application->business_name ?: 'Untitled application' }}</strong><small>{{ $application->fee_name }}</small><small>{{ $application->status->label() }}</small></span><span>View →</span></a>
+            <a class="civic-application__item" href="{{ route('business-permits.edit', $application) }}"><span><strong>{{ $application->business_name ?: 'Untitled application' }}</strong><small>{{ $application->fee_name }}</small><small>{{ $application->renews_issuance_id ? 'Renewal · ' : '' }}{{ $application->status->label() }}</small></span><span>View →</span></a>
         @empty
             <div class="civic-application__form"><h2>No applications yet</h2><p>Choose a fee classification to start your first draft.</p><a class="civic-button" href="{{ route('shop.home.index') }}#fee-catalogue">Browse fee catalogue →</a></div>
         @endforelse

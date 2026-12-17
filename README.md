@@ -93,6 +93,14 @@ The renewal calculator uses the adopted gross receipts for one activity and retu
 
 For these development schedules, band bounds are inclusive, and each next band begins one centavo above the preceding maximum. The Egg Dealer schedule retains the source minimum of ₱1.00 and reports smaller bases as uncovered. The calculator uses exact rational arithmetic and rounds the completed tax line once, to the nearest centavo with halves rounded up. These boundary and rounding choices are explicit in the development fixtures. The calculator has no checkout or pilot activation entry point.
 
+### Development renewal intake
+
+In a development database with migrations applied, run `php artisan permits:publish-development-renewal <staff-workflow-id> <admin-id>` with a published staff workflow and an active admin. Set `PERMIT_DEVELOPMENT_RENEWAL_REVISION_ID` to the returned revision ID in the local environment.
+
+In **My applications**, open a released Fresh Fish Retailer permit and choose **Renew this permit**. The renewal opens a separate draft with the issued business details and activities. Enter the receipts year and declared gross receipts, save, then review and sign. The signed declaration and selected schedule are pinned at submission. Staff review, prepare, verify, and approve the itemized assessment. The applicant can then see the approved amount in the renewal application.
+
+The development calculation uses declared gross receipts as the assessment basis and supports a single configured activity. Signed corrections, multi-activity calculation, and renewal checkout are outside this slice. This setup does not activate the pilot.
+
 ## Browser rehearsals
 
 Install the JavaScript dependencies and Chromium for Playwright:

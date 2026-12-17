@@ -33,7 +33,10 @@ class BusinessPermitApplication extends Model
 
     protected function casts(): array
     {
-        return ['status' => ApplicationStatus::class, 'question_answers' => 'array', 'classification_selection' => 'array'];
+        return [
+            'status' => ApplicationStatus::class, 'question_answers' => 'array', 'classification_selection' => 'array',
+            'renewal_receipts_year' => 'integer', 'renewal_receipts_minor' => 'integer',
+        ];
     }
 
     protected $fillable = [

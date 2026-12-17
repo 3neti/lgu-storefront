@@ -85,7 +85,9 @@ class PermitCommissioningController
             ->orderBy('municipality_key')->orderBy('workflow')->orderByDesc('version')->get(['id', 'municipality_key', 'workflow', 'version']);
         $modes = PermitCommissioning::MODES;
 
-        $revisions = DB::table('permit_rule_revisions')->latest('id')->get(['id', 'municipality_key', 'published_at']);
+        $revisions = DB::table('permit_rule_revisions')
+            ->where(fn ($query) => $query->whereNull('rules->kind')->orWhere('rules->kind', '!=', 'renewal_development'))
+            ->latest('id')->get(['id', 'municipality_key', 'published_at']);
         $activePilot = $pilot->current();
         $pilotSelection = $request->validate([
             'pilot_revision' => 'nullable|integer|min:1',

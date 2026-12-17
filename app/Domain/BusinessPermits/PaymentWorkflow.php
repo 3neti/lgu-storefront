@@ -28,6 +28,9 @@ class PaymentWorkflow
                 throw ValidationException::withMessages(['payment' => 'The approved amount must be positive.']);
             }
             $pin = app(PermitRulePin::class)->find($assessment->application_id);
+            if (isset($pin['renewal'])) {
+                throw ValidationException::withMessages(['payment' => 'Online payment is unavailable for renewal assessments.']);
+            }
             if (isset($pin['fixed_business_lines'])) {
                 app(PermitOrderWorkflow::class)->prepare($assessment, $pin['fixed_business_lines']);
             }

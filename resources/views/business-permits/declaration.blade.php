@@ -21,7 +21,7 @@
             <a class="civic-detail__back" href="{{ route('business-permits.edit', $application) }}">← Edit application</a>
             <header>
                 <p>Municipal Services</p>
-                <h1>Application for Business Permit</h1>
+                <h1>{{ isset($declaration['renewal']) ? 'Application for Business Permit Renewal' : 'Application for Business Permit' }}</h1>
                 <p>Review your application before signing and submitting it.</p>
             </header>
 
@@ -48,6 +48,14 @@
                 @endif
             </dl>
 
+            @if ($renewal = $declaration['renewal'] ?? null)
+                <h2>Prior permit and declared gross receipts</h2>
+                <dl>
+                    <dt>Prior permit number</dt><dd>{{ $renewal['permit_number'] }}</dd>
+                    <dt>Receipts year</dt><dd>{{ $renewal['receipts_year'] }}</dd>
+                    <dt>Declared gross receipts</dt><dd>₱{{ number_format($renewal['declared_receipts_minor'] / 100, 2) }}</dd>
+                </dl>
+            @endif
             <h2>Application answers</h2>
             <dl>
                 @foreach ($declaration['questions'] as $key => $question)

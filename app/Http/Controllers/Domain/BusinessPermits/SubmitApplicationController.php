@@ -8,11 +8,13 @@ use App\Domain\BusinessPermits\BusinessPermitApplication;
 use App\Domain\BusinessPermits\FixedBusinessFees;
 use App\Domain\BusinessPermits\InstantCheckout;
 use App\Domain\BusinessPermits\PermitDeclaration;
+use App\Domain\BusinessPermits\PermitRenewals;
 use App\Domain\BusinessPermits\PermitRulePin;
 use App\Http\Controllers\Controller;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\ValidationException;
 use Illuminate\View\View;
 
 class SubmitApplicationController extends Controller
@@ -23,7 +25,7 @@ class SubmitApplicationController extends Controller
         try {
             $input = $request->validate(['premises_altered' => 'nullable|in:yes,no', 'second_business' => 'nullable|string|max:80']);
             $declaration = $declarations->prepare($businessPermit, $input);
-        } catch (\Illuminate\Validation\ValidationException $exception) {
+        } catch (ValidationException $exception) {
             return redirect()->route('business-permits.edit', $businessPermit)->withErrors($exception->errors())->withInput();
         }
 
@@ -47,6 +49,15 @@ class SubmitApplicationController extends Controller
         $payment = DB::transaction(function () use ($workflow, $instant, $businessPermit, $customer, $input, $declarations) {
             $draft = BusinessPermitApplication::query()->lockForUpdate()->findOrFail($businessPermit->id);
             abort_unless($draft->customer_id === $customer->id, 404);
+            if ($draft->renews_issuance_id) {
+                $declaration = $declarations->prepare($draft, $input);
+                $declarations->record($declaration, $input);
+                app(PermitRenewals::class)->pin($draft, $declaration);
+                $workflow->submit($draft->id, $customer->id, trim($customer->first_name.' '.$customer->last_name));
+
+                return null;
+            }
+
             $answer = $input['premises_altered'] ?? null;
             $second = $input['second_business'] ?? null;
             $declaration = null;

@@ -4,12 +4,14 @@ namespace App\Http\Controllers;
 
 use App\Domain\BusinessPermits\ApplicationStatus;
 use App\Domain\BusinessPermits\ApplicationWorkflow;
+use App\Domain\BusinessPermits\AssessmentWorkflow;
 use App\Domain\BusinessPermits\BusinessPermitApplication;
 use App\Domain\BusinessPermits\OfficeTaskAssignments;
 use App\Domain\BusinessPermits\PermitClassifications;
+use App\Domain\BusinessPermits\PermitDeclaration;
 use App\Domain\BusinessPermits\PermitInbox;
 use App\Domain\BusinessPermits\PermitQuestionIntake;
-use App\Domain\BusinessPermits\PermitDeclaration;
+use App\Domain\BusinessPermits\PermitRenewals;
 use App\Domain\BusinessPermits\PermitRulePin;
 use App\Domain\BusinessPermits\ReceiptDocument;
 use App\Domain\BusinessPermits\StaffWorkflowExecution;
@@ -56,6 +58,13 @@ class BusinessPermitApplicationController extends Controller
         abort_unless($product, 404);
 
         return view('business-permits.form', ['application' => new BusinessPermitApplication, 'product' => $product]);
+    }
+
+    public function renew(BusinessPermitApplication $businessPermit, PermitRenewals $renewals): RedirectResponse
+    {
+        $draft = $renewals->start($businessPermit->id, (int) auth('customer')->id());
+
+        return redirect()->route('business-permits.edit', $draft);
     }
 
     public function store(SaveBusinessPermitApplicationRequest $request): RedirectResponse
@@ -119,8 +128,28 @@ class BusinessPermitApplicationController extends Controller
         $questionRevision = $businessPermit->question_revision_id
             ? DB::table('permit_question_revisions')->find($businessPermit->question_revision_id) : null;
         $intakeQuestions = app(PermitDeclaration::class)->questions($businessPermit, $questionRevision);
+        $renewals = app(PermitRenewals::class);
+        $canRenew = $renewals->enabled() && $permit?->released_at && $renewals->releasedIssuance($businessPermit->id);
 
-        return view('business-permits.form', ['intakeQuestions' => $intakeQuestions, 'rulePin' => $rulePin, 'application' => $businessPermit, 'product' => null, 'correction' => $correction, 'paymentId' => $paymentId, 'permit' => $permit, 'receiptAvailable' => $receiptAvailable, 'permitPending' => $permitPending, 'officeTask' => $officeTask, 'officeAssignment' => $officeAssignment, 'asksAboutAlterations' => $businessPermit->status === ApplicationStatus::Draft && app(PermitRulePin::class)->asksAboutAlterations($businessPermit->fee_sku, (int) $businessPermit->customer_id)]);
+        $renewalAssessment = null;
+        if ($businessPermit->renews_issuance_id) {
+            $approved = DB::table('business_permit_assessments')->where('application_id', $businessPermit->id)
+                ->where('status', 'approved')->first();
+            if ($approved) {
+                app(AssessmentWorkflow::class)->assertApprovedSnapshot($approved);
+                $renewalAssessment = json_decode($approved->snapshot_data, true, flags: JSON_THROW_ON_ERROR);
+            }
+        }
+
+        return view('business-permits.form', [
+            'application' => $businessPermit, 'product' => null, 'intakeQuestions' => $intakeQuestions,
+            'rulePin' => $rulePin, 'correction' => $correction, 'paymentId' => $paymentId, 'permit' => $permit,
+            'canRenew' => $canRenew, 'renewalAssessment' => $renewalAssessment,
+            'receiptAvailable' => $receiptAvailable, 'permitPending' => $permitPending,
+            'officeTask' => $officeTask, 'officeAssignment' => $officeAssignment,
+            'asksAboutAlterations' => ! $businessPermit->renews_issuance_id && $businessPermit->status === ApplicationStatus::Draft
+                && app(PermitRulePin::class)->asksAboutAlterations($businessPermit->fee_sku, (int) $businessPermit->customer_id),
+        ]);
     }
 
     public function update(SaveBusinessPermitApplicationRequest $request, BusinessPermitApplication $businessPermit, ApplicationWorkflow $workflow): RedirectResponse
