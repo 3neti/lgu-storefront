@@ -26,12 +26,16 @@ $db->unprepared("CREATE DATABASE `{$target}` CHARACTER SET utf8mb4 COLLATE utf8m
 try {
     $allowPrefixes = ['attribute_', 'categor', 'channel_', 'country_', 'product_', 'theme_'];
     $allowTables = ['attributes', 'products', 'channels', 'countries', 'currencies', 'currency_exchange_rates', 'customer_groups', 'inventory_sources', 'locales', 'migrations', 'tax_categories', 'tax_rates'];
+    $blank = getenv('PERMIT_RECORDING_PROFILE') === 'blank-store';
     foreach ($db->select('SHOW FULL TABLES WHERE Table_type = "BASE TABLE"') as $row) {
         $table = array_values((array) $row)[0];
         if (! preg_match('/\A[a-zA-Z0-9_]+\z/', $table)) {
             throw new RuntimeException('Unexpected table name.');
         }
         $db->unprepared("CREATE TABLE `{$target}`.`{$table}` LIKE `{$source}`.`{$table}`");
+        if ($blank && ($table === 'products' || str_starts_with($table, 'product_'))) {
+            continue;
+        }
         if (in_array($table, $allowTables, true) || collect($allowPrefixes)->contains(fn ($prefix) => str_starts_with($table, $prefix))) {
             $db->unprepared("INSERT INTO `{$target}`.`{$table}` SELECT * FROM `{$source}`.`{$table}`");
         }

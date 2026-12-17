@@ -82,6 +82,17 @@ PERMIT_RECORDING_PROFILE=staff-signed tests/e2e-pw/record-permit-scenario.sh
 
 The signed staff profile requires the Fresh Fish Retailer and Egg Dealer SKUs in the copied catalogue. It imports and publishes the question workbook, signs an Egg Dealer application, and captures the applicant, assessment staff, Treasury and release screens with simulated payment. Set `PERMIT_RECORDING_DIR` to retain available recordings and PDFs at a chosen location.
 
+To rehearse commissioning against a disposable Bagisto store with an empty product catalogue:
+
+```sh
+npm run build:workflow-editor
+PERMIT_RECORDING_PROFILE=blank-store tests/e2e-pw/record-permit-scenario.sh
+```
+
+The [input manifest](tests/Fixtures/blank-store-commissioning/manifest.json) lists the prepared catalogue CSV, classification and question workbooks, development fee rules, published Ipil v3 YAML and permit artwork. The profile copies Bagisto schema and reference data, then imports the products through Admin. It uses Poppler's `pdftotext` and `pdftoppm` and ZBar's `zbarimg` to check the issued documents and QR. It saves the actor recordings, screenshots, receipt, permit and published YAML to `PERMIT_RECORDING_DIR` or a new temporary directory.
+
+The browser run verifies the exact workflow hash, approval by three staff accounts, the ₱300.00 simulated QR Ph payment against the Bagisto invoice, both document downloads, public QR verification and denial of access from a different customer. It leaves the live store's pilot inactive.
+
 For the regular local `lgu.test` storefront, configure the local simulator and test staff as described in the [pilot runbook](INSTANT-CHECKOUT-PILOT.md), apply all migrations, then run:
 
 ```sh

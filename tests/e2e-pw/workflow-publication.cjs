@@ -1,6 +1,6 @@
 const assert = require('node:assert/strict');
 
-async function publishWorkflow(admin, base, templateName, workflow, templateVersion, recordingDir) {
+async function publishWorkflow(admin, base, templateName, workflow, templateVersion, recordingDir, edit = yaml => yaml) {
     await admin.goto(base + '/admin/permit-workflow/definitions');
     await admin.getByRole('link', { name: 'Create YAML draft', exact: true }).click();
     await admin.getByRole('link', { name: templateName, exact: true }).click();
@@ -11,7 +11,8 @@ async function publishWorkflow(admin, base, templateName, workflow, templateVers
     assert.match(template, new RegExp('^workflow: ' + workflow + '$', 'm'));
     assert.match(template, versionLine);
     const version = templateVersion + 1;
-    const yaml = template.replace(versionLine, 'version: ' + version).trim();
+    const yaml = edit(template.replace(versionLine, 'version: ' + version)).trim();
+    assert.match(yaml, new RegExp('^version: ' + version + '$', 'm'));
     const monaco = admin.getByRole('textbox', { name: 'Workflow YAML editor' });
     if (await monaco.isVisible()) {
         await monaco.focus();

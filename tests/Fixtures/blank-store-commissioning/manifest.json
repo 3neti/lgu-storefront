@@ -1,0 +1,15 @@
+{
+  "catalogueSource": "resources/catalog/mayor-permit-fees.xlsx",
+  "catalogue": "tests/Fixtures/blank-store-commissioning/catalogue.csv",
+  "classifications": "tests/Fixtures/blank-store-commissioning/classifications.xlsx",
+  "classificationCount": 60,
+  "officeAndRoleTemplates": "app/Domain/BusinessPermits/Definitions/commissioning-starters.v1.yaml",
+  "questions": "resources/catalog/permit-questions-all-60-classifications.xlsx",
+  "feeRules": "tests/Fixtures/blank-store-commissioning/fee-rules.yaml",
+  "sku": "MAYOR-MANUFACTURER-1",
+  "amountMinor": 30000,
+  "workflow": "app/Domain/BusinessPermits/Definitions/staff-permit.v3.yaml",
+  "workflowSha256": "8ae96d842a245b660e845b895f248feefc385142a83e95dcdea756d06a88cfba",
+  "permitArtwork": "resources/reference/permit-designs/ipil-reference-artwork.pdf",
+  "permitFieldMap": "app/Domain/BusinessPermits/IpilPermitMailMerge.php"
+}
