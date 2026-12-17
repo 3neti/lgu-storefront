@@ -68,6 +68,8 @@ In **Permit Workflow**, publish and select the application questions first. A pe
 
 In **Fee rules editor**, import the LGU’s fee YAML, review the draft, then publish and select the revision for new staff-reviewed applications. The review shows the selected question revision and sample calculations. It checks floor-area coverage against the allowed answers and checks the virtual Bagisto charge products. Signed answers, the applicable rules, and the calculated lines are frozen at submission and carried into the independently approved assessment.
 
+For a paired development application, use the [Fresh Fish Retailer and Egg Dealer questions](tests/Fixtures/lob-measured-questions.xlsx) and [fee rules](tests/Fixtures/lob-measured-fees.yaml). Register both classifications and create the four virtual charge products named in the YAML before importing. The example applies two activity charges and asks for employee count and floor area once. It charges the shared occupation and premises components once each.
+
 Run both cases in Chromium with the [measured-fee rehearsal profile](tests/Fixtures/blank-store-commissioning/measured-fees/manifest.json):
 
 ```sh

@@ -1,0 +1,26 @@
+# Synthetic amounts for a shared application and premises.
+default:
+  authority: Development measured fees for food retailers
+  components:
+    occupation:
+      { label: Shared occupation fee, office: treasury, outcome: per_employee, unit_minor: 50, scope: per_application, product_sku: TEST-MEASURED-OCCUPATION }
+    floor-area:
+      label: Shared premises fee
+      office: treasury
+      outcome: area_band
+      scope: per_premises
+      product_sku: TEST-MEASURED-AREA
+      bands:
+        - { min: '0.00', max: '100.00', minor: 200 }
+        - { min: '100.01', max: null, minor: 300 }
+categories:
+  food-retail: {}
+skus:
+  MAYOR-FRESH-FISH-RETAILER:
+    category: food-retail
+    components:
+      base: { label: Mayor’s Permit fee, office: treasury, outcome: fixed, minor: 200, scope: per_lob, product_sku: TEST-MEASURED-FISH }
+  MAYOR-EGG-DEALER:
+    category: food-retail
+    components:
+      base: { label: Mayor’s Permit fee, office: treasury, outcome: fixed, minor: 250, scope: per_lob, product_sku: TEST-MEASURED-EGG }

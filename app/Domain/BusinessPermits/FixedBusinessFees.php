@@ -293,7 +293,7 @@ final class FixedBusinessFees
     {
         $messages = array_values(array_filter(array_column($result['lines'], 'message')));
         $this->require($result['status'] === 'complete' && $result['total_minor'] > 0,
-            $messages[0] ?? 'The selected businesses need a complete positive assessment.', $errorField);
+            $messages[0] ?? $result['issues'][0] ?? 'The selected businesses need a complete positive assessment.', $errorField);
         $lines = [];
         $names = $labels + app(PermitCommissioning::class)->classificationNames();
         foreach ($result['lines'] as $id => $line) {

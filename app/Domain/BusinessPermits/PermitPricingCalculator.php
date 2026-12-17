@@ -65,7 +65,7 @@ final class PermitPricingCalculator
             return $this->gap('', 'Select at least one line of business.');
         }
 
-        $lines = $tasks = $issues = $conflicts = [];
+        $lines = $tasks = $issues = $conflicts = $scopes = $chargeKeys = [];
         $missing = $invalid = false;
         foreach (array_unique($skus) as $sku) {
             $result = $this->calculate($draft, $sku, $employees, $area, $altered);
@@ -76,12 +76,18 @@ final class PermitPricingCalculator
                 $tasks[json_encode($task, JSON_THROW_ON_ERROR)] = $task;
             }
             foreach ($result['lines'] as $id => $line) {
+                $scopes[$id] ??= $line['scope'];
+                if ($scopes[$id] !== $line['scope']) {
+                    $conflicts[$id] = 'Conflicting scope for '.$line['label'].'. Review the selected activities.';
+                }
                 if ($line['scope'] === 'per_lob') {
                     $key = $id.'@'.$sku;
+                    $chargeKeys[$id][] = $key;
                     $lines[$key] = array_replace($line, ['id' => $key, 'business_sku' => $sku]);
 
                     continue;
                 }
+                $chargeKeys[$id][] = $id;
                 if (isset($lines[$id]) && ($lines[$id]['rule'] != $line['rule'] || $lines[$id]['authority'] !== $line['authority'])) {
                     $conflicts[$id] = 'Conflicting shared rule for '.$line['label'].'. Review the selected activities.';
                 }
@@ -89,8 +95,12 @@ final class PermitPricingCalculator
             }
         }
 
+        foreach (array_keys($conflicts) as $id) {
+            $lines = array_diff_key($lines, array_flip($chargeKeys[$id]));
+        }
+
         return $this->summarize(
-            implode(', ', array_unique($skus)), array_diff_key($lines, $conflicts), array_values($tasks),
+            implode(', ', array_unique($skus)), $lines, array_values($tasks),
             array_values(array_unique([...$issues, ...array_values($conflicts)])), null, $missing, $invalid || $conflicts !== [],
         );
     }
