@@ -1,0 +1,15 @@
+default:
+  authority: Riverglen development fee schedule revision two
+categories:
+  manufacturing:
+    components:
+      mayors-permit:
+        label: 'Mayor’s Permit fee'
+        office: treasury
+        outcome: fixed
+        minor: 57500
+        scope: per_lob
+        product_sku: MAYOR-MANUFACTURER-1
+skus:
+  MAYOR-MANUFACTURER-1:
+    category: manufacturing

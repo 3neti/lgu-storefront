@@ -173,7 +173,7 @@ if (in_array($profile, ['instant', 'commissioned', 'development'], true)) {
         return true;
     }
 }
-if ($profile === false || $profile === '' || in_array($profile, ['staff', 'staff-signed', 'blank-store'], true)) {
+if ($profile === false || $profile === '' || in_array($profile, ['staff', 'staff-signed', 'blank-store', 'riverglen'], true)) {
     config([
         'permit-workflow.instant' => [], 'permit-workflow.rule_revision_id' => null,
         'permit-workflow.rule_office_definition_id' => null, 'permit-workflow.staff_definition_id' => null,

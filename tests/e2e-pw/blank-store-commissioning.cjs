@@ -5,12 +5,19 @@ const {execFileSync} = require('node:child_process');
 const fs = require('node:fs/promises');
 const path = require('node:path');
 const publishWorkflow = require('./workflow-publication.cjs');
-const manifest = require('../Fixtures/blank-store-commissioning/manifest.json');
+const riverglen = process.env.PERMIT_RECORDING_PROFILE === 'riverglen';
+const manifest = {
+    ...require('../Fixtures/blank-store-commissioning/manifest.json'),
+    ...(riverglen ? require('../Fixtures/blank-store-commissioning/riverglen/manifest.json') : {}),
+};
+const municipality = manifest.municipalityKey || 'browser-test';
+const templateName = manifest.templateName || 'Ipil reference design · Reviewer rehearsal';
 const input = key => path.resolve(__dirname, '../..', manifest[key]);
 
 const base = process.env.PERMIT_RECORDING_URL;
 const output = process.env.PERMIT_RECORDING_DIR;
-const amount = new Intl.NumberFormat('en-PH', { style: 'currency', currency: 'PHP' }).format(manifest.amountMinor / 100);
+const pesos = minor => new Intl.NumberFormat('en-PH', { style: 'currency', currency: 'PHP' }).format(minor / 100);
+const amount = pesos(manifest.amountMinor);
 const password = 'RecordingOnly2026!';
 const button = (page, name) => page.getByRole('button', { name });
 const link = (page, name) => page.getByRole('link', { name });
@@ -84,6 +91,58 @@ async function download(page, name, filename, role = 'link') {
     return { url: file.url(), hash: crypto.createHash('sha256').update(pdf).digest('hex') };
 }
 
+async function publishFeeRevision(page, fixture, name, captureDirectory) {
+    await page.goto(base + '/admin/permit-workflow/fees');
+    await page.locator('#app[data-v-app]').waitFor({ state: 'attached' });
+    await page.getByText('Import a fee draft', { exact: true }).click();
+    await fill(page, 'draft_name', name);
+    await fill(page, 'draft_yaml', await fs.readFile(fixture, 'utf8'));
+    await button(page, 'Save for preview').click();
+    await page.getByText('Saved for preview.', { exact: true }).waitFor({ timeout: 8000 });
+    await link(page, /Review draft.*fixed-fee publication/).click();
+    if (captureDirectory) await page.screenshot({ path: path.join(captureDirectory, '00c Fee schedule prepared.png') });
+    await button(page, 'Publish fixed-fee revision').click();
+    const published = page.getByText(/Published fixed-fee revision #\d+\./);
+    const revision = (await published.textContent()).match(/#(\d+)/)[1];
+    await page.locator('select[name="revision"]').selectOption(revision);
+    await button(page, 'Use for new applications').click();
+    await page.getByText(`Fixed-fee revision #${revision} selected for new staff-reviewed applications.`, { exact: true }).first().waitFor();
+    if (captureDirectory) await page.screenshot({ path: path.join(captureDirectory, '00d Fee revision selected.png') });
+}
+
+function recordState(id) {
+    return JSON.parse(execFileSync('php', [path.join(__dirname, 'blank-store-revision-proof.php'), id], {
+        encoding: 'utf8',
+        env: { ...process.env, APP_ENV: 'testing', DB_CONNECTION: 'mysql', DB_URL: '', DB_DATABASE: process.env.LGU_RECORDING_DB, CACHE_STORE: 'array' },
+    }));
+}
+
+async function verifyReplacementRevision(preparer, browser, id, submitApplicant) {
+    const original = recordState(id);
+    assert.equal(original.revision, original.selected);
+    assert.deepEqual(Object.values(original.lines).map(line => line.amount_minor), [manifest.amountMinor]);
+
+    await staff(browser, 'preparer', true, preparer);
+    await publishFeeRevision(preparer, input('replacementFeeRules'), 'Riverglen replacement development fee');
+    await preparer.goto(base + '/admin/permit-workflow/guide');
+    await preparer.getByText('Live pilot inactive', { exact: true }).waitFor();
+    await preparer.screenshot({ path: path.join(output, 'Commissioning guide after fee replacement.png') });
+    await staffSignOut(preparer);
+
+    const later = await submitApplicant('later-applicant@recording.test', 'TEST ONLY Replacement Fee Applicant', false);
+    const replacement = recordState(later.id);
+    assert.notEqual(replacement.revision, original.revision);
+    assert.equal(replacement.revision, replacement.selected);
+    assert.deepEqual(Object.values(replacement.lines).map(line => line.amount_minor), [manifest.replacementAmountMinor]);
+    const retained = recordState(id);
+    assert.equal(retained.hash, original.hash);
+    assert.equal(retained.revision, original.revision);
+    assert.deepEqual(retained.lines, original.lines);
+    await later.owner.context().close();
+    console.log(`PASS: Original application retained ${amount}; replacement application pinned to ${pesos(manifest.replacementAmountMinor)}.`);
+    return { original, replacementApplication: later.id, replacement };
+}
+
 (async () => {
     assert.match(process.env.LGU_RECORDING_DB || '', /^lgu_recording_[a-f0-9]{12}$/);
     assert.match(base || '', /^http:\/\/127\.0\.0\.1:\d+$/);
@@ -92,6 +151,7 @@ async function download(page, name, filename, role = 'link') {
     for (const key of ['catalogueSource', 'catalogue', 'classifications', 'officeAndRoleTemplates', 'questions', 'feeRules', 'workflow', 'permitArtwork', 'permitFieldMap']) {
         await fs.access(input(key));
     }
+    if (riverglen) await fs.access(input('replacementFeeRules'));
     const publishedV3 = await fs.readFile(input('workflow'), 'utf8');
     assert.equal(crypto.createHash('sha256').update(publishedV3).digest('hex'), manifest.workflowSha256);
     await fs.mkdir(output, { recursive: true });
@@ -103,7 +163,7 @@ async function download(page, name, filename, role = 'link') {
         await preparer.getByText('Import the service catalogue into Bagisto.', { exact: true }).waitFor();
         await preparer.getByText('No question revision selected.', { exact: true }).waitFor();
         await preparer.screenshot({ path: output + '/Commissioning guide before setup.png' });
-        const publication = await publishWorkflow(preparer, base, 'Staff review · Ipil rehearsal', 'staff_permit', 2, output, () => publishedV3.replaceAll('\r\n', '\n'));
+        const publication = await publishWorkflow(preparer, base, 'Staff review · Ipil rehearsal', 'staff_permit', 2, output, () => publishedV3.replaceAll('\r\n', '\n'), municipality);
         preparer.on('response', async response => {
             if (response.status() < 400 || !response.url().includes('data-transfer')) return;
             const error = await response.json().catch(() => ({}));
@@ -130,7 +190,7 @@ async function download(page, name, filename, role = 'link') {
 
         await preparer.goto(base + '/admin/permit-workflow/starters');
         await preparer.locator('#app[data-v-app]').waitFor({state:'attached'});
-        await fill(preparer, 'municipality', 'browser-test');
+        await fill(preparer, 'municipality', municipality);
         await button(preparer, 'Preview starter import').click();
         await button(preparer, 'Confirm starter import').click();
         await preparer.waitForLoadState();
@@ -145,35 +205,27 @@ async function download(page, name, filename, role = 'link') {
         await button(preparer, 'Apply reviewed import').click();
         await preparer.getByText('Reviewed classifications imported.', {exact:true}).waitFor();
 
-        await preparer.goto(base + '/admin/permit-workflow/fees');
-        await preparer.locator('#app[data-v-app]').waitFor({state:'attached'});
-        await preparer.getByText('Import a fee draft', {exact:true}).click();
-        await fill(preparer, 'draft_name', 'Ipil catalogue - Micro industry');
-        const feeYaml = await fs.readFile(input('feeRules'), 'utf8');
-        await fill(preparer, 'draft_yaml', feeYaml);
-        await button(preparer, 'Save for preview').click();
-        await preparer.getByText('Saved for preview.', {exact:true}).waitFor({timeout:8000});
-        await link(preparer, /Review draft.*fixed-fee publication/).click();
-        await preparer.screenshot({path: output + '/00c Fee schedule prepared.png'});
-        await button(preparer, 'Publish fixed-fee revision').click();
-        await preparer.locator('select[name="revision"]').selectOption({index:1});
-        await button(preparer, 'Use for new applications').click();
-        await preparer.getByText(/selected for new staff-reviewed applications/i).first().waitFor();
-        await preparer.screenshot({path: output + '/00d Fee revision selected.png'});
+        await publishFeeRevision(preparer, input('feeRules'), municipality + ' · Micro industry', output);
 
         await preparer.goto(base + '/admin/permit-workflow/templates');
         await preparer.locator('#app[data-v-app]').waitFor({state:'attached'});
-        await preparer.locator('#ipil-signature-preview').click();
-        await preparer.locator('#ipil-merge-preview[open]').waitFor();
-        await preparer.screenshot({path: output + '/01aa Synthetic signature preview.png'});
-        await preparer.keyboard.press('Escape');
-        await preparer.getByText('View field map', {exact:false}).first().click();
-        await preparer.locator('#ipil-layout-name').fill('Ipil reference design · Reviewer rehearsal');
-        await button(preparer, 'Save layout as draft').click();
+        if (riverglen) {
+            await preparer.locator('#permit-template-name').fill(templateName);
+            await preparer.locator('#permit-template-background').setInputFiles(input('permitArtwork'));
+            await button(preparer, 'Save draft').click();
+        } else {
+            await preparer.locator('#ipil-signature-preview').click();
+            await preparer.locator('#ipil-merge-preview[open]').waitFor();
+            await preparer.screenshot({path: output + '/01aa Synthetic signature preview.png'});
+            await preparer.keyboard.press('Escape');
+            await preparer.getByText('View field map', {exact:false}).first().click();
+            await preparer.locator('#ipil-layout-name').fill(templateName);
+            await button(preparer, 'Save layout as draft').click();
+        }
         const specimen = link(preparer, /Open specimen PDF/).first();
         const preview = await preparer.context().request.get(new URL(await specimen.getAttribute('href'), base).href);
         assert.equal(preview.status(), 200);
-        await fs.writeFile(output + '/Ipil design specimen.pdf', await preview.body());
+        await fs.writeFile(path.join(output, riverglen ? 'Riverglen template specimen.pdf' : 'Ipil design specimen.pdf'), await preview.body());
         await preparer.locator('#app[data-v-app]').waitFor({state:'attached'});
         await preparer.locator('[name="reviewed"]').check();
         await button(preparer, /^Publish$/).click();
@@ -202,7 +254,7 @@ async function download(page, name, filename, role = 'link') {
         await preparer.getByRole('cell', { name: /Multiple officers · staff_permit v3/ }).waitFor();
         await preparer.getByText(/Question revision #\d+ is selected/).waitFor();
         await preparer.getByText(/Fixed-fee revision #\d+ is selected/).waitFor();
-        await preparer.getByText(/Ipil reference design · Reviewer rehearsal · Version #\d+/).waitFor();
+        await preparer.getByText(templateName + ' · Version #', { exact: false }).waitFor();
         await preparer.getByText('Live pilot inactive', { exact: true }).waitFor();
         await preparer.screenshot({ path: output + '/Commissioning guide before publishing.png' });
         await link(preparer, 'Open workflow review').click();
@@ -211,47 +263,53 @@ async function download(page, name, filename, role = 'link') {
         await preparer.screenshot({ path: output + '/01 Published workflow.png' });
         await staffSignOut(preparer);
 
-        const owner = await openPage(browser, true);
-        await owner.goto(base);
-        await link(owner, 'New Business Permit').click();
-        const choices = owner.locator('input[name="classifications[]"]');
-        assert.equal(await choices.count(), 60);
-        await owner.locator(`input[value="${manifest.sku}"]`).check();
-        await button(owner, 'Continue to questions').click();
-        await fill(owner, 'answers[employee_count]', '3');
-        await owner.screenshot({ path: output + '/02 Browse a permit classification.png' });
-        await button(owner, /Continue application/).click();
-        await owner.waitForURL('**/customer/login**');
-        await customer(owner, 'applicant@recording.test');
-        await owner.waitForURL('**/business-permits');
-        await link(owner, /Untitled application/).first().click();
-        await owner.locator('#app[data-v-app]').waitFor({state:'attached'});
-        for (const [field, value] of Object.entries({
-            business_name: 'TEST ONLY Staff-reviewed Permit', owner_name: 'Scenario Applicant',
-            business_address: 'TEST ADDRESS', nature_of_business: 'Small-scale food manufacturing', contact_number: '0000000000',
-        })) await fill(owner, field, value);
-        const id = owner.url().match(/business-permits\/(\d+)\/edit/)[1];
-        const application = owner.url();
-        await owner.screenshot({ path: output + '/03 Complete application details.png' });
-        await button(owner, /Save draft/).click();
-        await owner.getByText(/Your draft has been saved/).waitFor();
-        await button(owner, /Review and sign/).click();
-        await owner.locator('[name="undertaking"]').check();
-        const canvas = owner.locator('#permit-signature');
-        await canvas.scrollIntoViewIfNeeded();
-        const box = await canvas.boundingBox();
-        await owner.mouse.move(box.x + 30, box.y + 35);
-        await owner.mouse.down();
-        await owner.mouse.move(box.x + 75, box.y + 65, { steps: 6 });
-        await owner.mouse.move(box.x + 130, box.y + 30, { steps: 8 });
-        await owner.mouse.up();
-        await owner.screenshot({ path: output + '/03b Sign the paper application.png' });
-        await button(owner, /Sign and submit/).click();
-        await status(owner, 'Your application has been submitted for review.');
-        await owner.screenshot({ path: output + '/04 Application submitted.png' });
-        await owner.goto(base + '/business-permits');
-        await button(owner, 'Sign out').click();
-        await owner.waitForURL(url => !url.pathname.startsWith('/business-permits'));
+        async function submitApplicant(email, businessName, record) {
+            const owner = await openPage(browser, record);
+            await owner.goto(base);
+            await link(owner, 'New Business Permit').click();
+            const choices = owner.locator('input[name="classifications[]"]');
+            assert.equal(await choices.count(), manifest.classificationCount);
+            await owner.locator(`input[value="${manifest.sku}"]`).check();
+            await button(owner, 'Continue to questions').click();
+            await fill(owner, 'answers[employee_count]', '3');
+            if (record) await owner.screenshot({ path: output + '/02 Browse a permit classification.png' });
+            await button(owner, /Continue application/).click();
+            await owner.waitForURL('**/customer/login**');
+            await customer(owner, email);
+            await owner.waitForURL('**/business-permits');
+            await link(owner, /Untitled application/).first().click();
+            await owner.locator('#app[data-v-app]').waitFor({state:'attached'});
+            for (const [field, value] of Object.entries({
+                business_name: businessName, owner_name: 'Scenario Applicant',
+                business_address: 'TEST ADDRESS', nature_of_business: 'Small-scale food manufacturing', contact_number: '0000000000',
+            })) await fill(owner, field, value);
+            const id = owner.url().match(/business-permits\/(\d+)\/edit/)[1];
+            const application = owner.url();
+            if (record) await owner.screenshot({ path: output + '/03 Complete application details.png' });
+            await button(owner, /Save draft/).click();
+            await owner.getByText(/Your draft has been saved/).waitFor();
+            await button(owner, /Review and sign/).click();
+            await owner.locator('[name="undertaking"]').check();
+            const canvas = owner.locator('#permit-signature');
+            await canvas.scrollIntoViewIfNeeded();
+            const box = await canvas.boundingBox();
+            await owner.mouse.move(box.x + 30, box.y + 35);
+            await owner.mouse.down();
+            await owner.mouse.move(box.x + 75, box.y + 65, { steps: 6 });
+            await owner.mouse.move(box.x + 130, box.y + 30, { steps: 8 });
+            await owner.mouse.up();
+            if (record) await owner.screenshot({ path: output + '/03b Sign the paper application.png' });
+            await button(owner, /Sign and submit/).click();
+            await status(owner, 'Your application has been submitted for review.');
+            if (record) await owner.screenshot({ path: output + '/04 Application submitted.png' });
+            await owner.goto(base + '/business-permits');
+            await button(owner, 'Sign out').click();
+            await owner.waitForURL(url => !url.pathname.startsWith('/business-permits'));
+            return { owner, id, application };
+        }
+
+        const { owner, id, application } = await submitApplicant('applicant@recording.test', 'TEST ONLY Staff-reviewed Permit', true);
+        const revisionProof = riverglen ? await verifyReplacementRevision(preparer, browser, id, submitApplicant) : null;
 
         const state = async () => {
             const response = await owner.context().request.get(base + '/__staff_state/' + id);
@@ -359,7 +417,7 @@ async function download(page, name, filename, role = 'link') {
         await owner.goto(application);
         await owner.getByText('Waiting for the permitting office to issue the permit.', { exact: true }).waitFor();
         for (const [field, value] of Object.entries({
-            permit_number: 'TEST-STAFF-PERMIT', municipality: 'TEST ONLY',
+            permit_number: 'TEST-STAFF-PERMIT', municipality: manifest.municipalityName || 'TEST ONLY',
             signatory_name: 'TEST ONLY', signatory_title: 'SIMULATED',
             heading: 'TEST PERMIT', issued_on: today,
             valid_from: today, valid_until: '2099-12-31',
@@ -416,7 +474,17 @@ async function download(page, name, filename, role = 'link') {
         await fs.writeFile(issuedPath, permitBytes);
         const issuedText = execFileSync('pdftotext', ['-layout', issuedPath, '-'], {encoding:'utf8'});
         const receiptText = execFileSync('pdftotext', ['-layout', output + '/Staff workflow receipt.pdf', '-'], {encoding:'utf8'});
-        assert.match(issuedText, /Owner or operator/);
+        assert.ok(receiptText.includes('PHP ' + (manifest.amountMinor / 100).toFixed(2)));
+        if (revisionProof) {
+            assert.ok(issuedText.includes(manifest.templateMarker));
+            const finalPin = recordState(id);
+            assert.equal(finalPin.hash, revisionProof.original.hash);
+            assert.equal(finalPin.revision, revisionProof.original.revision);
+            assert.equal(finalPin.template.background_hash, crypto.createHash('sha256').update(await fs.readFile(input('permitArtwork'))).digest('hex'));
+            await fs.writeFile(path.join(output, 'Revision and template proof.json'), JSON.stringify({ application: id, ...revisionProof, finalPin }, null, 2) + '\n');
+        } else {
+            assert.match(issuedText, /Owner or operator/);
+        }
         for (const number of ['TEST-OR-MICRO']) {
             assert.ok(issuedText.includes(number));
             assert.ok(receiptText.includes(number));

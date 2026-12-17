@@ -93,6 +93,14 @@ The [input manifest](tests/Fixtures/blank-store-commissioning/manifest.json) lis
 
 The browser run verifies the exact workflow hash, approval by three staff accounts, the ₱300.00 simulated QR Ph payment against the Bagisto invoice, both document downloads, public QR verification and denial of access from a different customer. It leaves the live store's pilot inactive.
 
+To rehearse commissioning a second LGU with different fees and artwork, use the fictional [Riverglen profile](tests/Fixtures/blank-store-commissioning/riverglen/manifest.json):
+
+```sh
+PERMIT_RECORDING_PROFILE=riverglen tests/e2e-pw/record-permit-scenario.sh
+```
+
+The first application retains its ₱425.00 fee snapshot and hash after Admin selects the ₱575.00 replacement revision. A second submission pins the new revision. The first application completes simulated checkout and downloads both PDFs. The run verifies the issued Riverglen artwork hash, the matching official receipt reference on both documents and the permit QR. The profile leaves the live pilot inactive and writes its evidence to the local recording directory.
+
 For the regular local `lgu.test` storefront, configure the local simulator and test staff as described in the [pilot runbook](INSTANT-CHECKOUT-PILOT.md), apply all migrations, then run:
 
 ```sh

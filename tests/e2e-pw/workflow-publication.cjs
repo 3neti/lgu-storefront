@@ -1,10 +1,10 @@
 const assert = require('node:assert/strict');
 
-async function publishWorkflow(admin, base, templateName, workflow, templateVersion, recordingDir, edit = yaml => yaml) {
+async function publishWorkflow(admin, base, templateName, workflow, templateVersion, recordingDir, edit = yaml => yaml, municipality = 'browser-test') {
     await admin.goto(base + '/admin/permit-workflow/definitions');
     await admin.getByRole('link', { name: 'Create YAML draft', exact: true }).click();
     await admin.getByRole('link', { name: templateName, exact: true }).click();
-    await admin.getByLabel('Municipality key').fill('browser-test');
+    await admin.getByLabel('Municipality key').fill(municipality);
     const editor = admin.locator('#workflow-yaml');
     const template = await editor.inputValue();
     const versionLine = new RegExp('^version: ' + templateVersion + '$', 'm');

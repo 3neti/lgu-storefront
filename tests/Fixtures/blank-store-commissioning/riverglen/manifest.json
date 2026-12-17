@@ -1,0 +1,12 @@
+{
+  "municipalityKey": "riverglen-development",
+  "municipalityName": "Riverglen Development",
+  "feeRules": "tests/Fixtures/blank-store-commissioning/riverglen/fees.yaml",
+  "amountMinor": 42500,
+  "replacementFeeRules": "tests/Fixtures/blank-store-commissioning/riverglen/replacement-fees.yaml",
+  "replacementAmountMinor": 57500,
+  "permitArtwork": "tests/Fixtures/blank-store-commissioning/riverglen/permit-artwork.pdf",
+  "templateName": "Riverglen blue · Development",
+  "templateMarker": "RIVERGLEN MUNICIPAL SERVICES",
+  "permitFieldMap": "app/Domain/BusinessPermits/PermitPdfMerge.php"
+}
