@@ -130,6 +130,16 @@ PERMIT_RECORDING_PROFILE=paired-renewal tests/e2e-pw/record-permit-scenario.sh
 
 The applicant declares receipts per activity and signs one renewal. The development revision calculates Fresh Fish Retailer tax of ₱10,710.00 on ₱1,300,000.00 and Egg Dealer tax of ₱6,583.50 on ₱2,100,000.00. The revision carries five activity fees totaling ₱1,325.00 and assigns the ₱2,500.00 solid-waste charge to shared premises once. The eight lines add up to ₱21,118.50. The rehearsal checks one simulated payment, Bagisto order and invoice, Treasury receipt, and renewed permit listing both activities.
 
+### Commission development renewal fees in Admin
+
+Open **Permit Workflow → Fee rules editor → Renewal fee rules**. Choose a published staff workflow, edit the YAML schedules and fees, and enter sample gross receipts in pesos. The preview shows the applicable bands, formula rates, and itemized assessment. Publishing selects the reviewed revision for new submissions. Previously signed renewals keep their original revision and amounts.
+
+```sh
+PERMIT_RECORDING_PROFILE=renewal-fee-editor tests/e2e-pw/record-permit-scenario.sh
+```
+
+The Chromium profile previews and publishes the ₱21,118.50 paired revision, takes a signed renewal through release, then publishes a ₱250.00 increase in the shared premises fee. A new signed renewal uses ₱21,368.50 while the released renewal keeps its original amount. The profile runs in a disposable store with the live pilot inactive.
+
 ## Browser rehearsals
 
 Install the JavaScript dependencies and Chromium for Playwright:

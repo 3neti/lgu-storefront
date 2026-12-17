@@ -14,7 +14,15 @@ final class PermitRenewals
 
     public function enabled(): bool
     {
-        return app()->environment('local', 'testing') && (int) config('permit-workflow.renewal_revision_id') > 0;
+        return app()->environment('local', 'testing') && $this->selectedRevisionId() !== null;
+    }
+
+    public function selectedRevisionId(): ?int
+    {
+        $id = DB::table('permit_commissioning_settings')->where('id', 1)->value('renewal_revision_id')
+            ?? config('permit-workflow.renewal_revision_id');
+
+        return $id ? (int) $id : null;
     }
 
     public function releasedIssuance(int $applicationId): ?object
@@ -100,8 +108,8 @@ final class PermitRenewals
 
     public function pin(BusinessPermitApplication $application, array $declaration): void
     {
-        $revision = $this->enabled() ? DB::table('permit_rule_revisions')
-            ->whereNotNull('published_at')->find((int) config('permit-workflow.renewal_revision_id')) : null;
+        $revision = app()->environment('local', 'testing') ? DB::table('permit_rule_revisions')
+            ->whereNotNull('published_at')->find($this->selectedRevisionId()) : null;
         if (! $revision || ! hash_equals($revision->fingerprint, hash('sha256', $revision->rules))) {
             throw ValidationException::withMessages(['renewal' => 'Select a published development renewal fee revision.']);
         }
@@ -119,7 +127,7 @@ final class PermitRenewals
         $signed = DB::table('permit_declarations')->where('application_id', $application->id)->sole();
         $input = $declaration['renewal'];
         try {
-            [$assessment, $lines] = $this->price($application, $input, $rules);
+            [$assessment, $lines] = $this->price($application->renewalActivities(), $input, $rules);
         } catch (DomainException|InvalidArgumentException $exception) {
             throw ValidationException::withMessages(['renewal' => $exception->getMessage()]);
         }
@@ -138,9 +146,8 @@ final class PermitRenewals
         ]);
     }
 
-    private function price(BusinessPermitApplication $application, array $input, array $rules): array
+    public function price(array $activities, array $input, array $rules): array
     {
-        $activities = $application->renewalActivities();
         $paired = count($activities) > 1;
         $skus = array_keys($activities);
         sort($skus);
@@ -156,11 +163,7 @@ final class PermitRenewals
         foreach ($activities as $sku => $label) {
             $schedule = $rules['skus'][$sku];
             $fees = $schedule['other_fees'] ?? [];
-            foreach (array_intersect_key($fees, $shared) as $code => $fee) {
-                if ($fee !== $shared[$code]) {
-                    throw new DomainException('A shared premises fee conflicts with an activity fee.');
-                }
-            }
+            // In a group, its explicit premises fee replaces activity fees with the same code.
             $calculation = $this->calculator->calculate(
                 $paired ? $input['activity_receipts_minor'][$sku] : $input['declared_receipts_minor'],
                 $schedule['schedule'],

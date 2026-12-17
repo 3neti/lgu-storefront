@@ -6,6 +6,9 @@
             <div>
                 <a class="permit-admin__back" href="{{ route('admin.permit-commissioning.show') }}">← Permit Workflow</a>
                 <h1>Fee rules editor</h1>
+                @if (app()->environment('local', 'testing'))
+                    <a class="permit-admin__back" href="{{ route('admin.permit-commissioning.renewal-fees.show') }}">Renewal fee rules →</a>
+                @endif
                 <p>Set the fees applicants should pay for each selected permit classification.</p>
                 <a class="permit-admin__back" href="#fee-calculator">Jump to fee preview ↓</a>
             </div>

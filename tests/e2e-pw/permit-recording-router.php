@@ -2,6 +2,7 @@
 
 use App\Domain\BusinessPermits\CommissioningRulePublication;
 use App\Domain\BusinessPermits\LocalPermitSimulation;
+use App\Domain\BusinessPermits\PermitRenewals;
 use App\Domain\BusinessPermits\WorkflowDefinitionRepository;
 use App\Domain\BusinessPermits\XChangePartnerClient;
 use Illuminate\Contracts\Console\Kernel;
@@ -60,8 +61,8 @@ $app->singleton(XChangePartnerClient::class, fn () => new class extends XChangeP
 });
 Http::preventStrayRequests();
 $profile = getenv('PERMIT_RECORDING_PROFILE');
-if (in_array($profile, ['fresh-fish-renewal', 'egg-dealer-renewal-band', 'egg-dealer-renewal-formula', 'paired-renewal'], true)) {
-    $revision = (int) config('permit-workflow.renewal_revision_id');
+if (in_array($profile, ['fresh-fish-renewal', 'egg-dealer-renewal-band', 'egg-dealer-renewal-formula', 'paired-renewal', 'renewal-fee-editor'], true)) {
+    $revision = app(PermitRenewals::class)->selectedRevisionId();
     $assessment = DB::table('business_permit_assessments as assessment')
         ->join('permit_application_rule_pins as pin', 'pin.application_id', '=', 'assessment.application_id')
         ->join('business_permit_applications as application', 'application.id', '=', 'assessment.application_id')

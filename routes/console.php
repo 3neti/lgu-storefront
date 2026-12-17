@@ -1,12 +1,12 @@
 <?php
 
 use App\Domain\BusinessPermits\InstantCheckout;
+use App\Domain\BusinessPermits\RenewalFeePublication;
 use App\Domain\BusinessPermits\WorkflowDefinitionRepository;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Validator;
 use Illuminate\Validation\ValidationException;
-use Symfony\Component\Yaml\Yaml;
 
 Artisan::command('permits:publish-staff-workflow {municipality} {actor} {--file=}', function (): void {
     $path = $this->option('file') ?: app_path('Domain/BusinessPermits/Definitions/staff-permit.v1.yaml');
@@ -38,24 +38,8 @@ Artisan::command('permits:publish-development-renewal {definition} {actor}', fun
         throw new RuntimeException('Supply a published staff workflow and an active development admin.');
     }
 
-    $freshFish = Yaml::parseFile(base_path('tests/Fixtures/renewal-fresh-fish.yaml'));
-    $rules = json_encode([
-        'kind' => 'renewal_development', 'definition_id' => $definition->id,
-        'skus' => [
-            'MAYOR-FRESH-FISH-RETAILER' => $freshFish,
-            'MAYOR-EGG-DEALER' => ['schedule' => Yaml::parseFile(base_path('tests/Fixtures/renewal-egg-dealer.yaml'))],
-        ],
-        'activity_groups' => [
-            'MAYOR-EGG-DEALER+MAYOR-FRESH-FISH-RETAILER' => [
-                'premises_fees' => ['solid-waste' => $freshFish['other_fees']['solid-waste']],
-            ],
-        ],
-    ], JSON_THROW_ON_ERROR);
-    $key = ['municipality_key' => $definition->municipality_key, 'fingerprint' => hash('sha256', $rules)];
-    DB::table('permit_rule_revisions')->insertOrIgnore($key + [
-        'rules' => $rules, 'published_by' => $actor->id, 'published_at' => now(),
-    ]);
-    $id = DB::table('permit_rule_revisions')->where($key)->sole()->id;
+    $publication = app(RenewalFeePublication::class);
+    $id = $publication->publish((int) $definition->id, $publication->example(), (int) $actor->id);
 
     $this->info("Published development renewal revision {$id}.");
 })->purpose('Publish the local Fresh Fish Retailer and Egg Dealer renewal schedules');

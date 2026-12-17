@@ -6,6 +6,7 @@ use App\Domain\BusinessPermits\PaymentWorkflow;
 use App\Domain\BusinessPermits\PermitIssuanceWorkflow;
 use App\Domain\BusinessPermits\PermitOrderWorkflow;
 use App\Domain\BusinessPermits\PermitReleaseWorkflow;
+use App\Domain\BusinessPermits\PermitRenewals;
 use App\Domain\BusinessPermits\PilotActivation;
 use App\Domain\BusinessPermits\PublicPermitVerification;
 use App\Domain\BusinessPermits\TreasuryWorkflow;
@@ -36,12 +37,14 @@ if (! $app->environment('testing') || $database !== getenv('LGU_RECORDING_DB')
 Http::preventStrayRequests();
 
 $cases = json_decode(file_get_contents(__DIR__.'/../Fixtures/renewal-browser-cases.json'), true, flags: JSON_THROW_ON_ERROR);
-$case = $cases[getenv('PERMIT_RECORDING_PROFILE')] ?? throw new RuntimeException('Unknown renewal rehearsal case.');
+$editor = getenv('PERMIT_RECORDING_PROFILE') === 'renewal-fee-editor';
+$case = $cases[$editor ? 'paired-renewal' : getenv('PERMIT_RECORDING_PROFILE')] ?? throw new RuntimeException('Unknown renewal rehearsal case.');
 
 if ($mode === 'setup') {
     $migrations = [
         'database/migrations/2026_12_17_100000_link_business_permit_renewals_to_issued_permits.php',
         'database/migrations/2026_12_18_100000_add_per_activity_renewal_receipts.php',
+        'database/migrations/2026_12_18_110000_select_renewal_fee_revision.php',
     ];
     if (Artisan::call('migrate', ['--path' => $migrations, '--force' => true]) !== 0) {
         throw new RuntimeException(Artisan::output());
@@ -204,7 +207,7 @@ $checks = [
     'three distinct staff performed the decisions' => (int) $record->submitted_by === $fixture['staff']['preparer']['id']
         && (int) $record->verified_by === $fixture['staff']['verifier']['id']
         && (int) $record->approved_by === $fixture['staff']['approver']['id'],
-    'scope is pinned to the fixture revision and workflow' => (int) $pin->revision_id === $fixture['revision']
+    'scope is pinned to the fixture revision and workflow' => (int) $pin->revision_id === ($result['firstRevision'] ?? $fixture['revision'])
         && (int) $run->definition_id === $fixture['definition'],
     'original assessment and permit remain intact' => DB::table('business_permit_assessments')->find($fixture['sourceAssessmentId'])->approved_hash === $fixture['sourceHash']
         && DB::table('business_permit_issuances')->find($fixture['issuance'])->pdf_hash === $fixture['pdfHash'],
@@ -233,4 +236,22 @@ foreach ($checks as $name => $passed) {
         throw new RuntimeException("Renewal verification failed: {$name}.");
     }
 }
+if ($editor) {
+    $replacement = DB::table('business_permit_assessments')->find($result['replacementAssessment']);
+    app(AssessmentWorkflow::class)->assertApprovedSnapshot($replacement);
+    $replacementPin = DB::table('permit_application_rule_pins')->where('application_id', $replacement->application_id)->sole();
+    $replacementLines = array_column(json_decode($replacement->snapshot_data, true, flags: JSON_THROW_ON_ERROR)['lines'], 'amount', 'source_reference');
+    $replacementExpected = array_replace($expected, ['Renewal fee / premises / solid-waste' => '2750.00']);
+    $replacementRules = json_decode(DB::table('permit_rule_revisions')->find($result['replacementRevision'])->rules, true, flags: JSON_THROW_ON_ERROR);
+    if ($replacementRules['skus']['MAYOR-FRESH-FISH-RETAILER']['other_fees']['solid-waste']['amount_minor'] !== 250000
+        || $result['firstRevision'] === $result['replacementRevision']
+        || (int) $replacementPin->revision_id !== $result['replacementRevision']
+        || app(PermitRenewals::class)->selectedRevisionId() !== $result['replacementRevision']
+        || $record->submitted_total !== '21118.50' || $replacement->submitted_total !== '21368.50'
+        || $replacementLines !== $replacementExpected) {
+        throw new RuntimeException('The assessed revisions did not preserve the original amount and apply the new shared fee.');
+    }
+    echo "Admin publication verified. Original renewal remains ₱21,118.50; new renewal uses ₱21,368.50.\n";
+}
+
 echo "Verified signed evidence, all approved charges, distinct staff, pinned revision, receipt, release, public verification, and inactive pilot.\n";
