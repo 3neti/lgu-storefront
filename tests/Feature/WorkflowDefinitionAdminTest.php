@@ -57,7 +57,13 @@ test('the Ipil workflow editor previews live transitions without saving or publi
     $before = DB::table('permit_workflow_definitions')->count();
 
     $this->actingAs($admin, 'admin')->get(route($route.'create', ['template' => 'ipil-rehearsal']))
-        ->assertOk()->assertSee('Workflow flowchart')->assertSee('version: 2');
+        ->assertOk()->assertSee('Workflow flowchart')->assertSee('version: 2')->assertSee('data-schema', false)
+        ->assertViewHas('editorSchema', function (array $schema): bool {
+            $step = $schema['properties']['steps']['additionalProperties'];
+            return in_array('review_application', $step['properties']['action']['enum'], true)
+                && in_array('bplo', $step['properties']['assigned_to']['enum'], true)
+                && $step['required'] === ['action', 'assigned_to', 'transitions'];
+        });
     $this->postJson(route($route.'preview'), ['yaml' => $yaml])->assertOk()
         ->assertJsonPath('workflow.steps.review.transitions.changes_requested', 'amend')
         ->assertJsonPath('workflow.steps.amend.transitions.resubmitted', 'review')

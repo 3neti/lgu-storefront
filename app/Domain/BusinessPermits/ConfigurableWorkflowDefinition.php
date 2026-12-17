@@ -18,6 +18,49 @@ class ConfigurableWorkflowDefinition
 
     private const ASSIGNMENTS = ['applicant', 'bplo', 'routed_offices', 'assessor', 'verifier', 'treasurer', 'treasury', 'permit_officer', 'system'];
 
+    public const WORKFLOWS = ['staff_permit', 'office_permit', 'instant_permit'];
+
+    public const MAX_VERSION = 4294967295;
+
+    private const STEP_ID = '^[a-z][a-z0-9_]{0,63}$';
+
+    public function editorSchema(): array
+    {
+        $stepId = ['type' => 'string', 'pattern' => self::STEP_ID];
+
+        return [
+            'type' => 'object',
+            'additionalProperties' => false,
+            'required' => ['workflow', 'version', 'start', 'steps'],
+            'properties' => [
+                'workflow' => ['description' => 'Select the workflow profile.', 'enum' => self::WORKFLOWS],
+                'version' => ['description' => 'Increase this number to create a new version.', 'type' => 'integer', 'minimum' => 1, 'maximum' => self::MAX_VERSION],
+                'start' => ['description' => 'ID of the first step.', ...$stepId],
+                'steps' => [
+                    'description' => 'Each key is a step ID.',
+                    'type' => 'object',
+                    'minProperties' => 1,
+                    'propertyNames' => $stepId,
+                    'additionalProperties' => [
+                        'type' => 'object',
+                        'additionalProperties' => false,
+                        'required' => ['action', 'assigned_to', 'transitions'],
+                        'properties' => [
+                            'action' => ['description' => 'Operation the permit workflow performs.', 'enum' => self::ACTIONS],
+                            'assigned_to' => ['description' => 'Role responsible for this step.', 'enum' => self::ASSIGNMENTS],
+                            'transitions' => [
+                                'description' => 'Map each outcome to the ID of its next step. Use an empty mapping for completion.',
+                                'type' => 'object',
+                                'propertyNames' => $stepId,
+                                'additionalProperties' => $stepId,
+                            ],
+                        ],
+                    ],
+                ],
+            ],
+        ];
+    }
+
     /** @return array<string, mixed> */
     public function validatePinned(string $yaml, string $expectedHash): array
     {

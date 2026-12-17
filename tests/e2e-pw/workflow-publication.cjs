@@ -5,14 +5,26 @@ async function publishWorkflow(admin, base, templateName, workflow, templateVers
     await admin.getByRole('link', { name: 'Create YAML draft', exact: true }).click();
     await admin.getByRole('link', { name: templateName, exact: true }).click();
     await admin.getByLabel('Municipality key').fill('browser-test');
-    const editor = admin.getByLabel('Workflow YAML');
+    const editor = admin.locator('#workflow-yaml');
     const template = await editor.inputValue();
     const versionLine = new RegExp('^version: ' + templateVersion + '$', 'm');
     assert.match(template, new RegExp('^workflow: ' + workflow + '$', 'm'));
     assert.match(template, versionLine);
     const version = templateVersion + 1;
     const yaml = template.replace(versionLine, 'version: ' + version).trim();
-    await editor.fill(yaml);
+    const monaco = admin.getByRole('textbox', { name: 'Workflow YAML editor' });
+    if (await monaco.isVisible()) {
+        await monaco.focus();
+        await admin.keyboard.press('ControlOrMeta+A');
+        await monaco.evaluate((element, value) => {
+            const clipboardData = new DataTransfer();
+            clipboardData.setData('text/plain', value);
+            element.dispatchEvent(new ClipboardEvent('paste', { clipboardData, bubbles: true, cancelable: true }));
+        }, yaml);
+        assert.equal(await editor.inputValue(), yaml);
+    } else {
+        await editor.fill(yaml);
+    }
     await admin.getByRole('button', { name: 'Save and review draft', exact: true }).click();
     await admin.getByRole('heading', { name: 'Steps and transitions' }).waitFor();
     await admin.getByText(/Validation passed/).waitFor();

@@ -32,6 +32,8 @@
                 <label for="workflow-yaml">Workflow YAML
                     <textarea id="workflow-yaml" class="permit-admin__yaml" name="yaml" rows="20" maxlength="65536" required spellcheck="false" autocapitalize="off" dir="ltr">{{ old('yaml', $yaml) }}</textarea>
                 </label>
+                <div id="workflow-monaco" class="permit-workflow-monaco" data-schema="{{ json_encode($editorSchema, JSON_THROW_ON_ERROR) }}" hidden></div>
+                <p id="workflow-editor-help" class="permit-admin__muted" hidden>Use Ctrl+Space for suggestions.</p>
                 <div><button class="primary-button">Save and review draft</button></div>
             </form>
 
@@ -53,4 +55,9 @@
             </div>
         </details>
     </div>
+    @push('scripts')
+        @if (is_file(public_path('workflow-editor/manifest.json')) && ! \Illuminate\Support\Facades\Vite::isRunningHot())
+            @vite('resources/js/permit-workflow-editor.js', 'workflow-editor')
+        @endif
+    @endpush
 </x-admin::layouts>

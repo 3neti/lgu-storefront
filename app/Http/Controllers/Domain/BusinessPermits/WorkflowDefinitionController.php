@@ -32,7 +32,7 @@ class WorkflowDefinitionController
         return view('business-permits.workflow-definitions', compact('definitions'));
     }
 
-    public function create(Request $request): View
+    public function create(Request $request, ConfigurableWorkflowDefinition $schema): View
     {
         $data = $request->validate([
             'template' => ['nullable', Rule::in(array_keys(self::TEMPLATES))],
@@ -53,6 +53,7 @@ class WorkflowDefinitionController
 
         return view('business-permits.workflow-definition-create', [
             'template' => $template, 'templates' => array_map(fn ($item) => $item[0], self::TEMPLATES),
+            'editorSchema' => $schema->editorSchema(),
             'yaml' => $yaml, 'municipality' => $municipality, 'municipalities' => $municipalities, 'source' => $source,
         ]);
     }
@@ -145,10 +146,10 @@ class WorkflowDefinitionController
     private function validateDefinition(string $yaml, StaffWorkflowEvidenceValidator $evidence): array
     {
         $workflow = $evidence->validate($yaml);
-        if ($workflow['version'] > 4294967295) {
+        if ($workflow['version'] > ConfigurableWorkflowDefinition::MAX_VERSION) {
             throw new RuntimeException('The version number exceeds the supported range.');
         }
-        if (! in_array($workflow['workflow'], ['staff_permit', 'office_permit', 'instant_permit'], true)) {
+        if (! in_array($workflow['workflow'], ConfigurableWorkflowDefinition::WORKFLOWS, true)) {
             throw new RuntimeException('Use a supported workflow name: staff_permit, office_permit, or instant_permit.');
         }
         $actions = array_column($workflow['steps'], 'action');

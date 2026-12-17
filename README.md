@@ -58,6 +58,10 @@ php artisan permits:scenario --no-interaction
 
 This exercises the permit lifecycle with synthetic data and simulated payment, then rolls back its database changes. It does not make a real payment.
 
+## Workflow YAML editor
+
+Build the Bagisto Admin editor with `npm install` followed by `npm run build:workflow-editor`. The workflow screen loads these assets when available and provides the plain YAML field as a fallback. Both editors use the same server-side preview and save validation.
+
 ## Browser rehearsals
 
 Install the JavaScript dependencies and Chromium for Playwright:

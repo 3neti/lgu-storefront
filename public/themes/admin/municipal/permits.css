@@ -337,3 +337,10 @@
 @media (max-width: 1050px) {
     .permit-workflow-studio { grid-template-columns: minmax(0, 1fr); }
 }
+
+.permit-workflow-monaco {
+    height: 32rem;
+    border: 1px solid #aac0d3;
+    border-radius: .65rem;
+    overflow: hidden;
+}
