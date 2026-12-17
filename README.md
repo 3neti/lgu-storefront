@@ -170,6 +170,14 @@ PERMIT_RECORDING_PROFILE=renewal-supplemental-receipt tests/e2e-pw/record-permit
 
 The Chromium profile reconciles the original ₱14,535.00 and the supplemental ₱630.00 to the revised ₱15,165.00. It retries the receipt request, releases the permit, checks both receipt references in the PDF, and opens public verification from the decoded QR.
 
+Run the ₱630.00 Treasury decrease through simulated credit and refund in separate disposable stores:
+
+```sh
+PERMIT_RECORDING_PROFILE=renewal-treasury-decrease tests/e2e-pw/record-permit-scenario.sh
+```
+
+The Chromium profile checks that a wrong amount holds release, an identical retry records one decision, and the original Bagisto invoice and official receipt stay at ₱14,535.00. The revised amount reconciles to ₱13,905.00 and the released permit QR opens public verification.
+
 ## Browser rehearsals
 
 Install the JavaScript dependencies and Chromium for Playwright:

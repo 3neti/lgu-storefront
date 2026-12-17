@@ -41,7 +41,8 @@ $editor = getenv('PERMIT_RECORDING_PROFILE') === 'renewal-fee-editor';
 $correction = getenv('PERMIT_RECORDING_PROFILE') === 'renewal-correction';
 $supplemental = getenv('PERMIT_RECORDING_PROFILE') === 'renewal-supplemental-receipt';
 $issuedQr = getenv('PERMIT_RECORDING_PROFILE') === 'renewal-issued-qr';
-$case = $cases[$editor || $correction ? 'paired-renewal' : ($supplemental || $issuedQr ? 'fresh-fish-renewal' : getenv('PERMIT_RECORDING_PROFILE'))] ?? throw new RuntimeException('Unknown renewal rehearsal case.');
+$treasuryDecrease = getenv('PERMIT_RECORDING_PROFILE') === 'renewal-treasury-decrease';
+$case = $cases[$editor || $correction ? 'paired-renewal' : ($supplemental || $issuedQr || $treasuryDecrease ? 'fresh-fish-renewal' : getenv('PERMIT_RECORDING_PROFILE'))] ?? throw new RuntimeException('Unknown renewal rehearsal case.');
 
 if ($mode === 'setup') {
     $migrations = [
@@ -348,6 +349,18 @@ if ($supplemental) {
         && (int) $adjustment->revised_minor === 1_516_500 && (int) $extra->amount_minor === 63_000
         && $extra->receipt_number === $result['supplementalReceipt']
         && (int) $receipt->amount_minor + (int) $extra->amount_minor === 1_516_500;
+}
+if ($treasuryDecrease) {
+    $adjustment = DB::table('permit_renewal_treasury_adjustments')->where('payment_id', $payment->id)->sole();
+    $resolution = DB::table('permit_renewal_treasury_resolutions')->where('adjustment_id', $adjustment->id)->sole();
+    $checks['one exact overpayment decision reconciles without replacing the original invoice or receipt'] =
+        $adjustment->status === 'reconciled' && (int) $adjustment->original_minor === 1_453_500
+        && (int) $adjustment->revised_minor === 1_390_500 && (int) $adjustment->delta_minor === -63_000
+        && (int) $resolution->amount_minor === 63_000 && $resolution->disposition === getenv('PERMIT_RECORDING_TREASURY_DECISION')
+        && $resolution->reference === $result['resolution']['reference']
+        && (int) $receipt->amount_minor === 1_453_500
+        && DB::table('business_permit_receipts')->where('collection_id', $collection->id)->count() === 1
+        && DB::table('business_permit_assessments')->where('application_id', $draft->id)->count() === 1;
 }
 foreach ($checks as $name => $passed) {
     if (! $passed) {

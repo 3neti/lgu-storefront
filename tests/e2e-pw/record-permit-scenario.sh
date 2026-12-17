@@ -18,6 +18,14 @@ if [[ "${PERMIT_RECORDING_PROFILE:-}" == renewal-issued-qr && -z "${PERMIT_RECOR
     done
     exit 0
 fi
+if [[ "${PERMIT_RECORDING_PROFILE:-}" == renewal-treasury-decrease && -z "${PERMIT_RECORDING_TREASURY_DECISION:-}" ]]; then
+    root="${PERMIT_RECORDING_DIR:-$(mktemp -d "${TMPDIR:-/tmp}/lgu-treasury-decrease.XXXXXXXX")}"
+    for decision in credit refund; do
+        PERMIT_RECORDING_TREASURY_DECISION="$decision" PERMIT_RECORDING_DIR="$root/$decision" \
+            bash tests/e2e-pw/record-permit-scenario.sh
+    done
+    exit 0
+fi
 database="lgu_recording_$(php -r 'echo bin2hex(random_bytes(6));')"
 server_pid=''
 worker_pid=''
@@ -29,7 +37,7 @@ case "${PERMIT_RECORDING_PROFILE:-}" in
         export PERMIT_RECORDING_DIR="${PERMIT_RECORDING_DIR:-$(mktemp -d "${TMPDIR:-/tmp}/lgu-blank-store.XXXXXXXX")}"
         mkdir -p "$PERMIT_RECORDING_DIR"
         ;;
-    fresh-fish-renewal|egg-dealer-renewal-band|egg-dealer-renewal-formula|paired-renewal|renewal-fee-editor|renewal-correction|renewal-supplemental-receipt|renewal-issued-qr)
+    fresh-fish-renewal|egg-dealer-renewal-band|egg-dealer-renewal-formula|paired-renewal|renewal-fee-editor|renewal-correction|renewal-supplemental-receipt|renewal-issued-qr|renewal-treasury-decrease)
         export LGU_RECORDING_DB="$database"
         export PERMIT_RECORDING_DIR="${PERMIT_RECORDING_DIR:-$(mktemp -d "${TMPDIR:-/tmp}/lgu-renewal.XXXXXXXX")}"
         mkdir -p "$PERMIT_RECORDING_DIR"
@@ -61,7 +69,7 @@ renewal_rehearsal() {
         php tests/e2e-pw/renewal-rehearsal.php "$@"
 }
 case "${PERMIT_RECORDING_PROFILE:-}" in
-    fresh-fish-renewal|egg-dealer-renewal-band|egg-dealer-renewal-formula|paired-renewal|renewal-fee-editor|renewal-correction|renewal-supplemental-receipt|renewal-issued-qr)
+    fresh-fish-renewal|egg-dealer-renewal-band|egg-dealer-renewal-formula|paired-renewal|renewal-fee-editor|renewal-correction|renewal-supplemental-receipt|renewal-issued-qr|renewal-treasury-decrease)
         renewal_revision="$(renewal_rehearsal setup)"
         if [[ ! "$renewal_revision" =~ ^[1-9][0-9]*$ ]]; then
             echo 'Could not prepare the disposable renewal fixture.' >&2
@@ -93,7 +101,7 @@ case "${PERMIT_RECORDING_PROFILE:-}" in
         worker_pid=$!
         node tests/e2e-pw/blank-store-commissioning.cjs
         ;;
-    fresh-fish-renewal|egg-dealer-renewal-band|egg-dealer-renewal-formula|paired-renewal|renewal-fee-editor|renewal-correction|renewal-supplemental-receipt|renewal-issued-qr)
+    fresh-fish-renewal|egg-dealer-renewal-band|egg-dealer-renewal-formula|paired-renewal|renewal-fee-editor|renewal-correction|renewal-supplemental-receipt|renewal-issued-qr|renewal-treasury-decrease)
         node tests/e2e-pw/renewal-checkout.cjs
         renewal_rehearsal verify
         echo "Renewal captures saved in $PERMIT_RECORDING_DIR"

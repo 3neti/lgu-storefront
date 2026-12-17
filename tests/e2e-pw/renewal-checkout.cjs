@@ -33,10 +33,11 @@ const editor = process.env.PERMIT_RECORDING_PROFILE === 'renewal-fee-editor';
 const correction = process.env.PERMIT_RECORDING_PROFILE === 'renewal-correction';
 const supplemental = process.env.PERMIT_RECORDING_PROFILE === 'renewal-supplemental-receipt';
 const issuedQr = process.env.PERMIT_RECORDING_PROFILE === 'renewal-issued-qr';
+const treasuryDecrease = process.env.PERMIT_RECORDING_PROFILE === 'renewal-treasury-decrease';
 const scenario = require('../Fixtures/renewal-browser-cases.json')[
     editor || correction
         ? 'paired-renewal'
-        : supplemental || issuedQr
+        : supplemental || issuedQr || treasuryDecrease
           ? 'fresh-fish-renewal'
           : process.env.PERMIT_RECORDING_PROFILE
 ];
@@ -73,7 +74,7 @@ async function issueQr(owner, approver, edit, capture = '05-simulated-qr.png') {
     return payment;
 }
 
-async function verifyInvoice(owner, approver, expectedTotal) {
+async function verifyInvoice(owner, approver, expectedTotal, capture = '06-paid-bagisto-invoice.png') {
     const invoiceTotal = new RegExp(expectedTotal.replace('.', '\\.'));
     const orderLink = owner.getByRole('link', { name: 'View Bagisto order' });
     const orderId = new URL(await orderLink.getAttribute('href'), base).pathname.split('/').at(-1);
@@ -92,8 +93,9 @@ async function verifyInvoice(owner, approver, expectedTotal) {
         await items.first().waitFor();
         assert.equal(await items.count(), invoiceSkus.filter((code) => code === sku).length);
     }
-    await approver.screenshot({ path: path.join(output, '06-paid-bagisto-invoice.png'), fullPage: true });
+    await approver.screenshot({ path: path.join(output, capture), fullPage: true });
     console.log('Verified exact simulated QR Ph and opened the native Bagisto invoice.');
+    return approver.url();
 }
 
 async function payAndVerifyInvoice(owner, approver, edit, expectedTotal = totalLabel, capture) {
@@ -141,6 +143,64 @@ async function reconcileSupplement(approver, owner, edit, application, payment, 
     return number;
 }
 
+async function resolveTreasuryDecrease(approver, owner, edit, application, payment) {
+    const disposition = process.env.PERMIT_RECORDING_TREASURY_DECISION;
+    assert.ok(['credit', 'refund'].includes(disposition));
+    const treasury = base + '/admin/permit-treasury/' + payment;
+    const releasePage = base + '/admin/permit-release/' + application;
+    await approver.goto(treasury);
+    await field(approver, 'gross_receipts').fill('1200000.00');
+    await field(approver, 'reason').fill('Correct the confirmed Fresh Fish Retailer assessment after receipt.');
+    await button(approver, 'Record Treasury correction').click();
+    await approver.getByText('Awaiting Treasury decision on the overpayment.').waitFor();
+
+    const form = approver.locator('form[action$="/renewal-decrease/resolve"]');
+    const endpoint = await form.getAttribute('action');
+    const token = await field(form, '_token').inputValue();
+    const reference = 'TEST-RENEWAL-' + disposition.toUpperCase();
+    async function enterDecision(amount) {
+        await field(form, 'disposition').selectOption(disposition);
+        await field(form, 'reference').fill(reference);
+        await field(form, 'amount').fill(amount);
+        await field(form, 'confirmed').check();
+        await button(form, 'Record Treasury decision').click();
+    }
+    await enterDecision('629.99');
+    await approver.getByText('The Treasury decision must equal the confirmed overpayment.').waitFor();
+    await approver.getByText('Permit release is on hold.', { exact: true }).waitFor();
+    await approver.screenshot({ path: path.join(output, '08-wrong-amount-hold.png'), fullPage: true });
+    await owner.goto(edit);
+    await owner.getByText('Permit release is on hold for a Treasury renewal correction.').waitFor();
+    await approver.goto(releasePage);
+    await approver.getByText('Permit release is on hold for a Treasury renewal correction.').waitFor();
+    assert.equal(await button(approver, 'Record authorization').count(), 0);
+    const blocked = await approver.request.post(releasePage + '/authorize', {
+        headers: { referer: releasePage },
+        form: { _token: token, authorization_reference: 'TEST-BLOCKED-AUTH', requirements_confirmed: '1' },
+    });
+    assert.equal(blocked.status(), 200);
+    assert.match(await blocked.text(), /Permit release is on hold for a Treasury renewal correction/);
+
+    await approver.goto(treasury);
+    await enterDecision('630.00');
+    await approver.getByText('Reconciled total ₱13,905.00', { exact: true }).waitFor();
+    const decision = { _token: token, disposition, reference, amount: '630.00', confirmed: '1' };
+    const replay = await approver.request.post(endpoint, { form: decision });
+    assert.equal(replay.status(), 200);
+    assert.match(await replay.text(), /Treasury decision recorded\. Permit release hold cleared\./);
+    const conflict = await approver.request.post(endpoint, {
+        headers: { referer: treasury },
+        form: { ...decision, reference: 'TEST-CONFLICTING-DECISION' },
+    });
+    assert.equal(conflict.status(), 200);
+    assert.match(await conflict.text(), /A different Treasury decision is already recorded/);
+    await approver.reload();
+    await approver.getByText('Reconciled. Permit release can proceed.').waitFor();
+    await approver.getByText('Simulated ' + disposition + ' ₱630.00 · ' + reference).waitFor();
+    await approver.screenshot({ path: path.join(output, '09-treasury-decision.png'), fullPage: true });
+    return { disposition, reference };
+}
+
 async function receiptAndRelease(browser, owner, approver, edit, application, payment) {
     const receipt = 'TEST-RENEWAL-OR';
     const permit = 'TEST-RENEWED-PERMIT';
@@ -160,6 +220,9 @@ async function receiptAndRelease(browser, owner, approver, edit, application, pa
 
     const supplementalReceipt = supplemental
         ? await reconcileSupplement(approver, owner, edit, application, payment, today)
+        : null;
+    const resolution = treasuryDecrease
+        ? await resolveTreasuryDecrease(approver, owner, edit, application, payment)
         : null;
     await approver.goto(base + '/admin/permit-release/' + application);
     await field(approver, 'authorization_reference').fill('TEST-RENEWAL-AUTH');
@@ -212,7 +275,16 @@ async function receiptAndRelease(browser, owner, approver, edit, application, pa
     }
     await anonymous.screenshot({ path: path.join(output, '07-public-verification.png'), fullPage: true });
     console.log('Verified the Treasury receipt, released permit, prior permit, dates, and anonymous QR lookup.');
-    return { receipt, supplementalReceipt, permit, validFrom, validUntil, qr };
+    if (resolution) {
+        await owner.goto(edit);
+        const originalAgain = await downloadPdf(
+            owner,
+            'Download official receipt',
+            'Original Treasury receipt after release.pdf'
+        );
+        assert.equal(execFileSync('pdftotext', ['-layout', originalAgain, '-'], { encoding: 'utf8' }), receiptText);
+    }
+    return { receipt, supplementalReceipt, permit, validFrom, validUntil, qr, resolution };
 }
 
 async function signRenewal(owner, source, priorPermit, capture) {
@@ -491,7 +563,18 @@ async function reconcileIssuedQr(browser, owner, approver, edit, application, as
             return;
         }
         const payment = await payAndVerifyInvoice(owner, approver, edit);
+        const originalInvoiceUrl = treasuryDecrease ? approver.url() : null;
         const release = await receiptAndRelease(browser, owner, approver, edit, application, payment);
+        if (treasuryDecrease) {
+            await owner.goto(base + '/permit-payments/' + payment);
+            const releasedInvoiceUrl = await verifyInvoice(
+                owner,
+                approver,
+                totalLabel,
+                '10-original-invoice-after-release.png'
+            );
+            assert.equal(releasedInvoiceUrl, originalInvoiceUrl);
+        }
         let revisionProof = {};
         if (editor) {
             const replacementRevision = await publishRules(editorPage, true);
