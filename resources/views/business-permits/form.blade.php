@@ -72,8 +72,16 @@
                         <h2>Gross receipts</h2>
                         <label for="renewal_receipts_year">Receipts year</label>
                         <input id="renewal_receipts_year" name="renewal_receipts_year" inputmode="numeric" maxlength="4" value="{{ old('renewal_receipts_year', $application->renewal_receipts_year) }}">
-                        <label for="renewal_receipts">Declared gross receipts (₱)</label>
-                        <input id="renewal_receipts" name="renewal_receipts" inputmode="decimal" maxlength="13" value="{{ old('renewal_receipts', $receipts === null ? null : sprintf('%d.%02d', intdiv($receipts, 100), $receipts % 100)) }}">
+                        @if (count($application->classification_selection ?? []) > 1)
+                            @foreach ($application->classification_selection as $sku => $label)
+                                @php $minor = $application->renewal_activity_receipts[$sku] ?? null; @endphp
+                                <label for="renewal-receipts-{{ $sku }}">Declared gross receipts for {{ $label }} (₱)</label>
+                                <input id="renewal-receipts-{{ $sku }}" name="renewal_activity_receipts[{{ $sku }}]" inputmode="decimal" maxlength="13" value="{{ old('renewal_activity_receipts.'.$sku, $minor === null ? null : sprintf('%d.%02d', intdiv($minor, 100), $minor % 100)) }}">
+                            @endforeach
+                        @else
+                            <label for="renewal_receipts">Declared gross receipts (₱)</label>
+                            <input id="renewal_receipts" name="renewal_receipts" inputmode="decimal" maxlength="13" value="{{ old('renewal_receipts', $receipts === null ? null : sprintf('%d.%02d', intdiv($receipts, 100), $receipts % 100)) }}">
+                        @endif
                     @endif
                     </fieldset>
                     @if (! $application->exists || $application->isEditable())

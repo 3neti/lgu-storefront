@@ -37,5 +37,33 @@
             "base_minor": 629475,
             "rate": { "numerator": 231, "denominator": 80000, "excess_over_minor": 200000000 }
         }
+    },
+    "paired-renewal": {
+        "sku": "MAYOR-FRESH-FISH-RETAILER",
+        "classification": "Fresh Fish Retailer",
+        "nature": "Fresh fish and egg retail",
+        "activities": {
+            "MAYOR-FRESH-FISH-RETAILER": "Fresh Fish Retailer",
+            "MAYOR-EGG-DEALER": "Egg Dealer"
+        },
+        "grossByActivity": {
+            "MAYOR-FRESH-FISH-RETAILER": 130000000,
+            "MAYOR-EGG-DEALER": 210000000
+        },
+        "totalMinor": 2111850,
+        "lines": {
+            "MAYOR-FRESH-FISH-RETAILER / business-tax": "10710.00",
+            "MAYOR-FRESH-FISH-RETAILER / health": "100.00",
+            "MAYOR-FRESH-FISH-RETAILER / laminated-id": "25.00",
+            "MAYOR-FRESH-FISH-RETAILER / mayors-permit": "1000.00",
+            "MAYOR-FRESH-FISH-RETAILER / occupation": "100.00",
+            "MAYOR-FRESH-FISH-RETAILER / weights-and-measures": "100.00",
+            "MAYOR-EGG-DEALER / business-tax": "6583.50",
+            "premises / solid-waste": "2500.00"
+        },
+        "taxByActivity": {
+            "MAYOR-FRESH-FISH-RETAILER": 1071000,
+            "MAYOR-EGG-DEALER": 658350
+        }
     }
 }

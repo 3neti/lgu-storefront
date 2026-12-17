@@ -88,7 +88,7 @@ class PermitIssuanceWorkflow
                     throw new \RuntimeException('The permit PDF could not be generated.');
                 }
 
-                $verificationFacts = PublicPermitVerification::facts($source['application'], (object) [...$data, 'pdf_hash' => hash('sha256', $pdf)], $authorization->evidence_hash, $reference, $priorPermitNumber);
+                $verificationFacts = PublicPermitVerification::facts($source['application'], (object) [...$data, 'pdf_hash' => hash('sha256', $pdf)], $authorization->evidence_hash, $reference, $priorPermitNumber, $source['businessLines']);
 
                 $id = DB::table('business_permit_issuances')->insertGetId([
                     'authorization_id' => $authorization->id, 'permit_number' => $data['permit_number'], 'issued_on' => $data['issued_on'],

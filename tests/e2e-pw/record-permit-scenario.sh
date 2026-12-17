@@ -21,7 +21,7 @@ case "${PERMIT_RECORDING_PROFILE:-}" in
         export PERMIT_RECORDING_DIR="${PERMIT_RECORDING_DIR:-$(mktemp -d "${TMPDIR:-/tmp}/lgu-blank-store.XXXXXXXX")}"
         mkdir -p "$PERMIT_RECORDING_DIR"
         ;;
-    fresh-fish-renewal|egg-dealer-renewal-band|egg-dealer-renewal-formula)
+    fresh-fish-renewal|egg-dealer-renewal-band|egg-dealer-renewal-formula|paired-renewal)
         export LGU_RECORDING_DB="$database"
         export PERMIT_RECORDING_DIR="${PERMIT_RECORDING_DIR:-$(mktemp -d "${TMPDIR:-/tmp}/lgu-renewal.XXXXXXXX")}"
         mkdir -p "$PERMIT_RECORDING_DIR"
@@ -52,14 +52,16 @@ renewal_rehearsal() {
     APP_ENV=testing APP_URL="$PERMIT_RECORDING_URL" DB_CONNECTION=mysql DB_URL='' DB_DATABASE="$database" CACHE_STORE=array MAIL_MAILER=array \
         php tests/e2e-pw/renewal-rehearsal.php "$@"
 }
-if [[ "${PERMIT_RECORDING_PROFILE:-}" == fresh-fish-renewal || "${PERMIT_RECORDING_PROFILE:-}" == egg-dealer-renewal-* ]]; then
-    renewal_revision="$(renewal_rehearsal setup)"
-    if [[ ! "$renewal_revision" =~ ^[1-9][0-9]*$ ]]; then
-        echo 'Could not prepare the disposable renewal fixture.' >&2
-        exit 1
-    fi
-    export PERMIT_DEVELOPMENT_RENEWAL_REVISION_ID="$renewal_revision"
-fi
+case "${PERMIT_RECORDING_PROFILE:-}" in
+    fresh-fish-renewal|egg-dealer-renewal-band|egg-dealer-renewal-formula|paired-renewal)
+        renewal_revision="$(renewal_rehearsal setup)"
+        if [[ ! "$renewal_revision" =~ ^[1-9][0-9]*$ ]]; then
+            echo 'Could not prepare the disposable renewal fixture.' >&2
+            exit 1
+        fi
+        export PERMIT_DEVELOPMENT_RENEWAL_REVISION_ID="$renewal_revision"
+        ;;
+esac
 APP_ENV=testing APP_DEBUG=false APP_URL="$PERMIT_RECORDING_URL" DB_CONNECTION=mysql DB_URL='' DB_DATABASE="$database" SESSION_DRIVER=database CACHE_STORE=array RESPONSE_CACHE_DRIVER=array MAIL_MAILER=log QUEUE_CONNECTION="$queue_connection" \
     php -S 127.0.0.1:8765 -t public tests/e2e-pw/permit-recording-router.php > /private/tmp/lgu-permit-recording-server.log 2>&1 &
 server_pid=$!
@@ -83,7 +85,7 @@ case "${PERMIT_RECORDING_PROFILE:-}" in
         worker_pid=$!
         node tests/e2e-pw/blank-store-commissioning.cjs
         ;;
-    fresh-fish-renewal|egg-dealer-renewal-band|egg-dealer-renewal-formula)
+    fresh-fish-renewal|egg-dealer-renewal-band|egg-dealer-renewal-formula|paired-renewal)
         node tests/e2e-pw/renewal-checkout.cjs
         renewal_rehearsal verify
         echo "Renewal captures saved in $PERMIT_RECORDING_DIR"

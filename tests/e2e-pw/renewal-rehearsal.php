@@ -39,8 +39,11 @@ $cases = json_decode(file_get_contents(__DIR__.'/../Fixtures/renewal-browser-cas
 $case = $cases[getenv('PERMIT_RECORDING_PROFILE')] ?? throw new RuntimeException('Unknown renewal rehearsal case.');
 
 if ($mode === 'setup') {
-    $migration = 'database/migrations/2026_12_17_100000_link_business_permit_renewals_to_issued_permits.php';
-    if (Artisan::call('migrate', ['--path' => $migration, '--force' => true]) !== 0) {
+    $migrations = [
+        'database/migrations/2026_12_17_100000_link_business_permit_renewals_to_issued_permits.php',
+        'database/migrations/2026_12_18_100000_add_per_activity_renewal_receipts.php',
+    ];
+    if (Artisan::call('migrate', ['--path' => $migrations, '--force' => true]) !== 0) {
         throw new RuntimeException(Artisan::output());
     }
 
@@ -66,9 +69,35 @@ if ($mode === 'setup') {
         $original = BusinessPermitApplication::factory()->create($details + [
             'customer_id' => $customer->id, 'status' => 'reviewed', 'fee_sku' => $sku, 'fee_name' => $case['classification'],
         ]);
+        $municipality = 'renewal-rehearsal';
+        $definitions = app(WorkflowDefinitionRepository::class);
+        $definitionId = $definitions->storeDraft($municipality, file_get_contents(app_path('Domain/BusinessPermits/Definitions/staff-permit.v1.yaml')), $preparer->id);
+        $definitions->publish($definitionId, $preparer->id);
+        $exit = Artisan::call('permits:publish-development-renewal', ['definition' => $definitionId, 'actor' => $preparer->id]);
+        abort_unless($exit === 0, 409);
+        $revision = DB::table('permit_rule_revisions')->where('municipality_key', $municipality)->sole()->id;
+
+        if (isset($case['activities'])) {
+            $sourceProduct = Product::factory()->virtual()->create();
+            $effective = json_encode([
+                'sku' => $sku, 'tasks' => [], 'businesses' => array_keys($case['activities']),
+                'business_labels' => array_values($case['activities']),
+                'fixed_business_lines' => [
+                    'Source permit' => ['description' => 'Original fee', 'amount' => '5.00', 'product_sku' => $sourceProduct->sku],
+                ],
+            ], JSON_THROW_ON_ERROR);
+            DB::table('permit_application_rule_pins')->insert([
+                'application_id' => $original->id, 'revision_id' => $revision,
+                'fingerprint' => DB::table('permit_rule_revisions')->find($revision)->fingerprint,
+                'effective_rules' => $effective, 'effective_hash' => hash('sha256', $effective), 'created_at' => now(),
+            ]);
+        }
+
         $assessments = app(AssessmentWorkflow::class);
         $sourceAssessmentId = $assessments->start($original->id, $preparer->id, $preparer->name);
-        $assessments->addLine($sourceAssessmentId, ['description' => 'Original fee', 'amount' => '5.00', 'source_reference' => 'Source permit'], $preparer->id, $preparer->name);
+        if (! isset($case['activities'])) {
+            $assessments->addLine($sourceAssessmentId, ['description' => 'Original fee', 'amount' => '5.00', 'source_reference' => 'Source permit'], $preparer->id, $preparer->name);
+        }
         $assessments->submit($sourceAssessmentId, $preparer->id, $preparer->name);
         $assessments->verify($sourceAssessmentId, $verifier->id, $verifier->name);
         $assessments->approve($sourceAssessmentId, $approver->id, $approver->name);
@@ -94,16 +123,8 @@ if ($mode === 'setup') {
 
         $release->release($original->id, $number, $original->owner_name, $preparer->id, $preparer->name);
         $issued = DB::table('business_permit_issuances')->where('permit_number', $number)->sole();
-        $municipality = 'renewal-rehearsal';
-        $definitions = app(WorkflowDefinitionRepository::class);
-        $definitionId = $definitions->storeDraft($municipality, file_get_contents(app_path('Domain/BusinessPermits/Definitions/staff-permit.v1.yaml')), $preparer->id);
-        $definitions->publish($definitionId, $preparer->id);
-        $exit = Artisan::call('permits:publish-development-renewal', ['definition' => $definitionId, 'actor' => $preparer->id]);
-        abort_unless($exit === 0, 409);
-        $revision = DB::table('permit_rule_revisions')->where('municipality_key', $municipality)->sole()->id;
-
         foreach (array_keys($case['lines']) as $code) {
-            $sku = 'DEV-RENEWAL-'.strtoupper($code);
+            $sku = 'DEV-RENEWAL-'.strtoupper(str_contains($code, ' / ') ? substr($code, strrpos($code, ' / ') + 3) : $code);
             if (! Product::query()->where('sku', $sku)->where('type', 'virtual')->exists()) {
                 Product::factory()->virtual()->create(['sku' => $sku]);
             }
@@ -165,14 +186,21 @@ $checks = [
         && $declaration['classification'] === $case['classification'],
     'signed receipts identify the permit, year, and amount' => $declaration['renewal']['permit_number'] === $fixture['permit']
         && $declaration['renewal']['receipts_year'] === $fixture['year']
-        && $declaration['renewal']['declared_receipts_minor'] === $case['grossMinor'],
+        && (isset($case['activities'])
+            ? $declaration['renewal']['activity_receipts_minor'] === $case['grossByActivity']
+                && $declaration['renewal']['activities'] === $case['activities']
+            : $declaration['renewal']['declared_receipts_minor'] === $case['grossMinor']),
     'assessment binds the saved signature' => $png !== false && str_starts_with($png, "\x89PNG")
         && $signed->fingerprint === hash('sha256', $signed->declaration.hash('sha256', $png))
         && $snapshot['renewal']['declaration_fingerprint'] === $signed->fingerprint,
     'approved total and line amounts match' => $snapshot['renewal']['calculation']['total_minor'] === $case['totalMinor'] && $lines === $expected,
-    'the frozen calculation used the expected band and tax' => (! isset($case['band']) || $snapshot['renewal']['calculation']['tax']['band'] === $case['band'])
-        && $snapshot['renewal']['calculation']['adopted_receipts_minor'] === $case['grossMinor']
-        && $snapshot['renewal']['calculation']['tax']['amount_minor'] === (int) str_replace('.', '', $case['lines']['business-tax']),
+    'the frozen calculation used the expected band and tax' => isset($case['activities'])
+        ? array_map(fn (array $activity) => $activity['tax']['amount_minor'], $snapshot['renewal']['calculation']['activities']) === $case['taxByActivity']
+            && array_column($snapshot['renewal']['calculation']['activities'], 'adopted_receipts_minor') === array_values($case['grossByActivity'])
+            && array_keys($snapshot['renewal']['calculation']['premises_fees']) === ['solid-waste']
+        : (! isset($case['band']) || $snapshot['renewal']['calculation']['tax']['band'] === $case['band'])
+            && $snapshot['renewal']['calculation']['adopted_receipts_minor'] === $case['grossMinor']
+            && $snapshot['renewal']['calculation']['tax']['amount_minor'] === (int) str_replace('.', '', $case['lines']['business-tax']),
     'three distinct staff performed the decisions' => (int) $record->submitted_by === $fixture['staff']['preparer']['id']
         && (int) $record->verified_by === $fixture['staff']['verifier']['id']
         && (int) $record->approved_by === $fixture['staff']['approver']['id'],
@@ -195,6 +223,7 @@ $checks = [
         && $publicFacts['permit_number'] === $result['permit'] && $publicFacts['prior_permit_number'] === $fixture['permit']
         && $publicFacts['issued_on'] === $fixture['today']
         && $publicFacts['valid_from'] === $result['validFrom'] && $publicFacts['valid_until'] === $result['validUntil']
+        && (! isset($case['activities']) || $publicFacts['classification'] === implode(', ', $case['activities']))
         && $publicFacts['date_status'] === 'not_yet_started'
         && $result['qr'] === route('permits.verify', ['reference' => $issuance->verification_reference]),
     'the live pilot is inactive' => app(PilotActivation::class)->current() === null,

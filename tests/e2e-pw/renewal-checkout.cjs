@@ -31,7 +31,8 @@ async function login(browser, path, email) {
 }
 const scenario = require('../Fixtures/renewal-browser-cases.json')[process.env.PERMIT_RECORDING_PROFILE];
 const evidence = scenario.lines;
-const gross = (scenario.grossMinor / 100).toFixed(2);
+const activities = Object.values(scenario.activities || { [scenario.sku]: scenario.classification });
+const receipts = Object.entries(scenario.grossByActivity || { [scenario.sku]: scenario.grossMinor });
 const amount = (scenario.totalMinor / 100).toFixed(2);
 const formatted = (value) =>
     Number(value).toLocaleString('en-PH', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
@@ -74,8 +75,11 @@ async function payAndVerifyInvoice(owner, approver, edit) {
     }
     await invoiceLink.click();
     await approver.getByText(totalPattern).first().waitFor();
-    for (const code of Object.keys(evidence)) {
-        await approver.getByText('SKU - DEV-RENEWAL-' + code.toUpperCase(), { exact: true }).waitFor();
+    const invoiceSkus = Object.keys(evidence).map((code) => code.split(' / ').at(-1).toUpperCase());
+    for (const sku of new Set(invoiceSkus)) {
+        const items = approver.getByText('SKU - DEV-RENEWAL-' + sku, { exact: true });
+        await items.first().waitFor();
+        assert.equal(await items.count(), invoiceSkus.filter((code) => code === sku).length);
     }
     await approver.screenshot({ path: path.join(output, '06-paid-bagisto-invoice.png'), fullPage: true });
     console.log('Verified exact simulated QR Ph and opened the native Bagisto invoice.');
@@ -126,14 +130,7 @@ async function receiptAndRelease(browser, owner, approver, edit, application, pa
     await owner.goto(edit);
     const permitFile = await downloadPdf(owner, 'Download permit PDF', 'Renewed business permit.pdf');
     const permitText = execFileSync('pdftotext', ['-layout', permitFile, '-'], { encoding: 'utf8' });
-    for (const value of [
-        permit,
-        fixture.permit,
-        scenario.classification,
-        receipt,
-        today,
-        validFrom + ' to ' + validUntil,
-    ]) {
+    for (const value of [permit, fixture.permit, ...activities, receipt, today, validFrom + ' to ' + validUntil]) {
         assert.ok(permitText.includes(value), 'Released permit is missing ' + value);
     }
     const qrImage = path.join(output, 'Permit QR check');
@@ -150,6 +147,7 @@ async function receiptAndRelease(browser, owner, approver, edit, application, pa
     assert.equal((await anonymous.goto(qr)).status(), 200);
     const card = anonymous.locator('.civic-fee-card');
     await card.getByText('Validity has not started').waitFor();
+    await card.getByText('Classification: ' + activities.join(', '), { exact: true }).waitFor();
     for (const value of [permit, fixture.permit, today, validFrom + ' to ' + validUntil]) {
         await card.getByText(value, { exact: false }).waitFor();
     }
@@ -166,6 +164,13 @@ async function receiptAndRelease(browser, owner, approver, edit, application, pa
         await owner.goto(base + source);
         await owner.locator('#app[data-v-app]').waitFor({ state: 'attached' });
         await owner.getByText(new RegExp('Permit ' + fixture.permit + ' was recorded as released', 'i')).waitFor();
+        if (scenario.activities) {
+            const file = await downloadPdf(owner, 'Download permit PDF', 'Prior business permit.pdf');
+            const text = execFileSync('pdftotext', ['-layout', file, '-'], { encoding: 'utf8' });
+            for (const activity of activities) {
+                assert.ok(text.includes(activity), 'Prior permit is missing ' + activity);
+            }
+        }
         await button(owner, 'Renew this permit').click();
         await owner.waitForURL((u) => u.pathname !== source && u.pathname.endsWith('/edit'));
         await owner.locator('#app[data-v-app]').waitFor({ state: 'attached' });
@@ -174,20 +179,39 @@ async function receiptAndRelease(browser, owner, approver, edit, application, pa
         for (const [key, value] of Object.entries(fixture.details)) {
             assert.equal(await field(owner, key).inputValue(), value, key);
         }
-        await owner.getByText(scenario.classification, { exact: true }).first().waitFor();
+        for (const activity of activities) {
+            if (scenario.activities) {
+                await owner.getByLabel('Declared gross receipts for ' + activity + ' (₱)', { exact: true }).waitFor();
+            } else {
+                await owner.getByText(activity, { exact: true }).first().waitFor();
+            }
+        }
         await owner.screenshot({ path: path.join(output, '01-renewal-draft.png'), fullPage: true });
         console.log(
             scenario.classification + ' and five carried-forward business fields verified on renewal #' + application
         );
         await field(owner, 'renewal_receipts_year').fill(String(fixture.year));
-        await field(owner, 'renewal_receipts').fill(gross);
+        if (scenario.activities) {
+            const [sku, minor] = receipts[0];
+            await field(owner, 'renewal_activity_receipts[' + sku + ']').fill((minor / 100).toFixed(2));
+            await button(owner, /Save draft/).click();
+            await owner.getByText(/Your draft has been saved/).waitFor();
+            await button(owner, /Review and sign/).click();
+            await owner.getByText('Enter gross receipts for each line of business before signing.').waitFor();
+        }
+        for (const [sku, minor] of receipts) {
+            const name = scenario.activities ? 'renewal_activity_receipts[' + sku + ']' : 'renewal_receipts';
+            await field(owner, name).fill((minor / 100).toFixed(2));
+        }
         await button(owner, /Save draft/).click();
         await owner.getByText(/Your draft has been saved/).waitFor();
         await button(owner, /Review and sign/).click();
         await owner.waitForURL((u) => u.pathname.endsWith('/review'));
         await owner.locator('#app[data-v-app]').waitFor({ state: 'attached' });
         await owner.getByText(fixture.permit, { exact: true }).waitFor();
-        await owner.getByText('₱' + formatted(gross), { exact: true }).waitFor();
+        for (const [, minor] of receipts) {
+            await owner.getByText('₱' + formatted(minor / 100), { exact: true }).waitFor();
+        }
         await owner.getByText(fixture.details.business_name, { exact: true }).waitFor();
         await field(owner, 'undertaking').check();
         const pad = owner.locator('#permit-signature');

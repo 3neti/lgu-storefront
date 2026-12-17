@@ -38,11 +38,17 @@ Artisan::command('permits:publish-development-renewal {definition} {actor}', fun
         throw new RuntimeException('Supply a published staff workflow and an active development admin.');
     }
 
+    $freshFish = Yaml::parseFile(base_path('tests/Fixtures/renewal-fresh-fish.yaml'));
     $rules = json_encode([
         'kind' => 'renewal_development', 'definition_id' => $definition->id,
         'skus' => [
-            'MAYOR-FRESH-FISH-RETAILER' => Yaml::parseFile(base_path('tests/Fixtures/renewal-fresh-fish.yaml')),
+            'MAYOR-FRESH-FISH-RETAILER' => $freshFish,
             'MAYOR-EGG-DEALER' => ['schedule' => Yaml::parseFile(base_path('tests/Fixtures/renewal-egg-dealer.yaml'))],
+        ],
+        'activity_groups' => [
+            'MAYOR-EGG-DEALER+MAYOR-FRESH-FISH-RETAILER' => [
+                'premises_fees' => ['solid-waste' => $freshFish['other_fees']['solid-waste']],
+            ],
         ],
     ], JSON_THROW_ON_ERROR);
     $key = ['municipality_key' => $definition->municipality_key, 'fingerprint' => hash('sha256', $rules)];

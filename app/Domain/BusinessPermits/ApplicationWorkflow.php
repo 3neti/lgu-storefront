@@ -102,12 +102,24 @@ class ApplicationWorkflow
                 }
                 if (array_key_exists('renewal_receipts', $data)) {
                     $amount = $data['renewal_receipts'];
-                    [$pesos, $centavos] = array_pad(explode('.', $amount ?? '0', 2), 2, '0');
-                    $application->renewal_receipts_minor = $amount === null ? null : (int) $pesos * 100 + (int) str_pad($centavos, 2, '0');
+                    $application->renewal_receipts_minor = $this->receiptCentavos($amount);
+                }
+                if (array_key_exists('renewal_activity_receipts', $data)) {
+                    $application->renewal_activity_receipts = array_map($this->receiptCentavos(...), $data['renewal_activity_receipts']);
                 }
             }
-            $application->update(Arr::except($data, ['renewal_receipts_year', 'renewal_receipts']));
+            $application->update(Arr::except($data, ['renewal_receipts_year', 'renewal_receipts', 'renewal_activity_receipts']));
         });
+    }
+
+    private function receiptCentavos(?string $amount): ?int
+    {
+        if ($amount === null || $amount === '') {
+            return null;
+        }
+        [$pesos, $centavos] = array_pad(explode('.', $amount, 2), 2, '0');
+
+        return (int) $pesos * 100 + (int) str_pad($centavos, 2, '0');
     }
 
     private function transition(BusinessPermitApplication $application, string $action): ApplicationStatus

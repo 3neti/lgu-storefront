@@ -41,7 +41,13 @@
             <section class="permit-admin__card">
                 <h2 class="text-lg font-semibold">Signed renewal evidence</h2>
                 <p>Prior permit {{ $renewal['permit_number'] }} · Receipts year {{ $renewal['receipts_year'] }}</p>
-                <p>Declared gross receipts ₱{{ number_format($renewal['declared_receipts_minor'] / 100, 2) }}</p>
+                @if (isset($renewal['activities']))
+                    @foreach ($renewal['activities'] as $sku => $label)
+                        <p>{{ $label }} · Declared gross receipts ₱{{ number_format($renewal['activity_receipts_minor'][$sku] / 100, 2) }}</p>
+                    @endforeach
+                @else
+                    <p>Declared gross receipts ₱{{ number_format($renewal['declared_receipts_minor'] / 100, 2) }}</p>
+                @endif
                 <p>{{ $renewalSimulation ? 'Simulated QR Ph is enabled for this assessment.' : 'Live renewal payment is unavailable.' }}</p>
             </section>
         @endif

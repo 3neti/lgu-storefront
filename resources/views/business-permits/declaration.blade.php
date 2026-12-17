@@ -53,7 +53,13 @@
                 <dl>
                     <dt>Prior permit number</dt><dd>{{ $renewal['permit_number'] }}</dd>
                     <dt>Receipts year</dt><dd>{{ $renewal['receipts_year'] }}</dd>
-                    <dt>Declared gross receipts</dt><dd>₱{{ number_format($renewal['declared_receipts_minor'] / 100, 2) }}</dd>
+                    @if (isset($renewal['activities']))
+                        @foreach ($renewal['activities'] as $sku => $label)
+                            <dt>Declared gross receipts for {{ $label }}</dt><dd>₱{{ number_format($renewal['activity_receipts_minor'][$sku] / 100, 2) }}</dd>
+                        @endforeach
+                    @else
+                        <dt>Declared gross receipts</dt><dd>₱{{ number_format($renewal['declared_receipts_minor'] / 100, 2) }}</dd>
+                    @endif
                 </dl>
             @endif
             <h2>Application answers</h2>

@@ -47,15 +47,17 @@ final class PermitRenewals
             }
 
             $snapshot = json_decode($assessment->snapshot_data, true, flags: JSON_THROW_ON_ERROR);
-            $businesses = $snapshot['fixed_business_fees']['businesses'] ?? [$snapshot['fee_sku']];
-            $labels = $snapshot['fixed_business_fees']['business_labels'] ?? [$snapshot['fee_name']];
+            $activities = $snapshot['renewal']['activities'] ?? array_combine(
+                $snapshot['fixed_business_fees']['businesses'] ?? [$snapshot['fee_sku']],
+                $snapshot['fixed_business_fees']['business_labels'] ?? [$snapshot['fee_name']],
+            );
             $renewal = new BusinessPermitApplication(array_intersect_key($snapshot, PermitDeclaration::DETAILS));
             $renewal->forceFill([
                 'customer_id' => $customerId,
                 'renews_issuance_id' => $issuance->id,
-                'fee_sku' => $businesses[0],
-                'fee_name' => $labels[0],
-                'classification_selection' => array_combine($businesses, $labels),
+                'fee_sku' => array_key_first($activities),
+                'fee_name' => reset($activities),
+                'classification_selection' => $activities,
             ])->save();
 
             return $renewal;
@@ -64,23 +66,36 @@ final class PermitRenewals
 
     public function signedInputs(BusinessPermitApplication $application): array
     {
-        $receiptData = Validator::make([
-            'renewal_receipts_year' => $application->renewal_receipts_year,
-            'renewal_receipts_minor' => $application->renewal_receipts_minor,
-        ], [
-            'renewal_receipts_year' => ['required', 'integer', 'digits:4', 'max:'.now()->year],
-            'renewal_receipts_minor' => ['required', 'integer', 'min:0', 'max:999999999999'],
-        ], [
+        $activities = $application->renewalActivities();
+        $paired = count($activities) > 1;
+        $input = ['receipts_year' => $application->renewal_receipts_year];
+        $rules = ['receipts_year' => ['required', 'integer', 'digits:4', 'max:'.now()->year]];
+        $amountRule = ['required', 'integer', 'min:0', 'max:999999999999'];
+        if ($paired) {
+            $input['activity_receipts_minor'] = array_replace(
+                array_fill_keys(array_keys($activities), null),
+                $application->renewal_activity_receipts ?? [],
+            );
+            $rules['activity_receipts_minor'] = ['required', 'array:'.implode(',', array_keys($activities))];
+            $rules['activity_receipts_minor.*'] = $amountRule;
+        } else {
+            $input['renewal_receipts_minor'] = $application->renewal_receipts_minor;
+            $rules['renewal_receipts_minor'] = $amountRule;
+        }
+        $validated = Validator::make($input, $rules, [
+            'activity_receipts_minor.*.required' => 'Enter gross receipts for each line of business before signing.',
             'renewal_receipts_minor.required' => 'Enter gross receipts before signing the renewal.',
         ])->validate();
+        $amounts = $paired
+            ? ['activity_receipts_minor' => $validated['activity_receipts_minor'], 'activities' => $activities]
+            : ['declared_receipts_minor' => $validated['renewal_receipts_minor']];
         $issuance = DB::table('business_permit_issuances')->find($application->renews_issuance_id);
         abort_unless($issuance, 404);
 
         return [
             'issuance_id' => (int) $issuance->id, 'permit_number' => $issuance->permit_number,
-            'receipts_year' => (int) $receiptData['renewal_receipts_year'],
-            'declared_receipts_minor' => (int) $receiptData['renewal_receipts_minor'],
-        ];
+            'receipts_year' => (int) $validated['receipts_year'],
+        ] + $amounts;
     }
 
     public function pin(BusinessPermitApplication $application, array $declaration): void
@@ -91,9 +106,8 @@ final class PermitRenewals
             throw ValidationException::withMessages(['renewal' => 'Select a published development renewal fee revision.']);
         }
         $rules = json_decode($revision->rules, true, flags: JSON_THROW_ON_ERROR);
-        $schedule = $rules['skus'][$application->fee_sku] ?? null;
-        if (($rules['kind'] ?? null) !== 'renewal_development' || ! $schedule || count($application->classification_selection) !== 1) {
-            throw ValidationException::withMessages(['renewal' => 'This development schedule supports one configured activity per renewal.']);
+        if (($rules['kind'] ?? null) !== 'renewal_development') {
+            throw ValidationException::withMessages(['renewal' => 'Select a published development renewal fee revision.']);
         }
         $definition = DB::table('permit_workflow_definitions')->where('workflow', 'staff_permit')
             ->where('municipality_key', $revision->municipality_key)->whereNotNull('published_at')
@@ -105,25 +119,15 @@ final class PermitRenewals
         $signed = DB::table('permit_declarations')->where('application_id', $application->id)->sole();
         $input = $declaration['renewal'];
         try {
-            $assessment = $this->calculator->calculate($input['declared_receipts_minor'], $schedule['schedule'], $schedule['other_fees'] ?? []);
+            [$assessment, $lines] = $this->price($application, $input, $rules);
         } catch (DomainException|InvalidArgumentException $exception) {
             throw ValidationException::withMessages(['renewal' => $exception->getMessage()]);
         }
         if ($assessment['total_minor'] <= 0 || $assessment['total_minor'] > 999_999_999_999) {
             throw ValidationException::withMessages(['renewal' => 'The calculated assessment total is outside the supported range.']);
         }
-        $lines = [];
-        foreach ($assessment['lines'] as $code => $line) {
-            $minor = $line['amount_minor'];
-            if ($minor > 0) {
-                $lines['Renewal fee / '.$code] = [
-                    'description' => $line['label'],
-                    'amount' => sprintf('%d.%02d', intdiv($minor, 100), $minor % 100),
-                ];
-            }
-        }
         $snapshot = json_encode([
-            'sku' => $application->fee_sku, 'tasks' => [], 'business_labels' => array_values($application->classification_selection),
+            'sku' => $application->fee_sku, 'tasks' => [], 'business_labels' => array_values($application->renewalActivities()),
             'renewal' => $input + ['declaration_fingerprint' => $signed->fingerprint, 'calculation' => $assessment],
             'renewal_lines' => $lines,
         ], JSON_THROW_ON_ERROR);
@@ -132,5 +136,64 @@ final class PermitRenewals
             'fingerprint' => $revision->fingerprint, 'effective_rules' => $snapshot,
             'effective_hash' => hash('sha256', $snapshot), 'created_at' => now(),
         ]);
+    }
+
+    private function price(BusinessPermitApplication $application, array $input, array $rules): array
+    {
+        $activities = $application->renewalActivities();
+        $paired = count($activities) > 1;
+        $skus = array_keys($activities);
+        sort($skus);
+        $pair = $paired ? ($rules['activity_groups'][implode('+', $skus)] ?? null) : null;
+        if (($paired && $pair === null) || array_diff_key($activities, $rules['skus'] ?? [])) {
+            throw new DomainException('The published revision does not cover these renewal activities together.');
+        }
+
+        $shared = $pair['premises_fees'] ?? [];
+        $breakdown = [];
+        $lines = [];
+        $total = 0;
+        foreach ($activities as $sku => $label) {
+            $schedule = $rules['skus'][$sku];
+            $fees = $schedule['other_fees'] ?? [];
+            foreach (array_intersect_key($fees, $shared) as $code => $fee) {
+                if ($fee !== $shared[$code]) {
+                    throw new DomainException('A shared premises fee conflicts with an activity fee.');
+                }
+            }
+            $calculation = $this->calculator->calculate(
+                $paired ? $input['activity_receipts_minor'][$sku] : $input['declared_receipts_minor'],
+                $schedule['schedule'],
+                array_diff_key($fees, $shared),
+            );
+            $breakdown[$sku] = $calculation;
+            $total += $calculation['total_minor'];
+            foreach ($calculation['lines'] as $code => $line) {
+                $key = $paired ? $sku.' / '.$code : $code;
+                $this->addCharge($lines, $key, $code, $line, $paired ? $label : null);
+            }
+        }
+        foreach ($shared as $code => $line) {
+            if ($code === 'business-tax' || ! is_int($line['amount_minor'] ?? null) || $line['amount_minor'] < 0
+                || ! is_string($line['label'] ?? null) || $line['label'] === '') {
+                throw new DomainException('Invalid shared premises fee in the published renewal revision.');
+            }
+            $total += $line['amount_minor'];
+            $this->addCharge($lines, 'premises / '.$code, $code, $line, 'Shared premises');
+        }
+
+        return [$paired ? ['activities' => $breakdown, 'premises_fees' => $shared, 'total_minor' => $total] : reset($breakdown), $lines];
+    }
+
+    private function addCharge(array &$lines, string $key, string $code, array $line, ?string $scope): void
+    {
+        $minor = $line['amount_minor'];
+        if ($minor > 0) {
+            $lines['Renewal fee / '.$key] = [
+                'description' => $line['label'].($scope === null ? '' : ' · '.$scope),
+                'amount' => sprintf('%d.%02d', intdiv($minor, 100), $minor % 100),
+                'product_sku' => 'DEV-RENEWAL-'.strtoupper($code),
+            ];
+        }
     }
 }

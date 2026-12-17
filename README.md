@@ -99,7 +99,7 @@ In a development database with migrations applied, run `php artisan permits:publ
 
 In **My applications**, open a released Fresh Fish Retailer or Egg Dealer permit and choose **Renew this permit**. The renewal opens a separate draft with the issued business details and activities. Enter the receipts year and declared gross receipts, save, then review and sign. The signed declaration and selected schedule are pinned at submission. Staff review, prepare, verify, and approve the itemized assessment. The applicant can then see the approved amount in the renewal application.
 
-The development calculation uses declared gross receipts as the assessment basis and supports a single configured activity. Signed corrections, multi-activity calculation, and live renewal checkout are outside this slice. A local simulation can use `PERMIT_LOCAL_SIMULATION_RENEWAL_ASSESSMENT` to select one approved development Fresh Fish Retailer or Egg Dealer assessment on `lgu.test`. It uses the mapped virtual `DEV-RENEWAL-*` products and the local QR Ph simulator while the live pilot is inactive. This setup does not activate the pilot.
+The development calculation uses declared gross receipts as the assessment basis and supports a single configured activity or the published Fresh Fish Retailer and Egg Dealer pairing. Signed corrections and live renewal checkout are outside this slice. A local simulation can use `PERMIT_LOCAL_SIMULATION_RENEWAL_ASSESSMENT` to select one approved development Fresh Fish Retailer or Egg Dealer assessment on `lgu.test`. It uses the mapped virtual `DEV-RENEWAL-*` products and the local QR Ph simulator while the live pilot is inactive. This setup does not activate the pilot.
 
 Run the Fresh Fish Retailer renewal rehearsal with Chromium:
 
@@ -121,6 +121,14 @@ PERMIT_RECORDING_PROFILE=egg-dealer-renewal tests/e2e-pw/record-permit-scenario.
 | ₱2,100,000.00 | ₱6,294.75 plus 0.28875% of the ₱100,000.00 excess | ₱6,583.50 |
 
 The Egg Dealer specimen specifies business tax only. Each case checks the frozen band and tax, exact simulated payment, native Bagisto order and paid invoice, Treasury receipt, and public verification of the released permit. Captures go to the `band` and `formula` subfolders of the local output directory.
+
+Run the paired renewal from a released permit listing both activities:
+
+```sh
+PERMIT_RECORDING_PROFILE=paired-renewal tests/e2e-pw/record-permit-scenario.sh
+```
+
+The applicant declares receipts per activity and signs one renewal. The development revision calculates Fresh Fish Retailer tax of ₱10,710.00 on ₱1,300,000.00 and Egg Dealer tax of ₱6,583.50 on ₱2,100,000.00. The revision carries five activity fees totaling ₱1,325.00 and assigns the ₱2,500.00 solid-waste charge to shared premises once. The eight lines add up to ₱21,118.50. The rehearsal checks one simulated payment, Bagisto order and invoice, Treasury receipt, and renewed permit listing both activities.
 
 ## Browser rehearsals
 

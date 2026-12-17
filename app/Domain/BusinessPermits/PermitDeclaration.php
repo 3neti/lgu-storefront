@@ -31,13 +31,14 @@ class PermitDeclaration
         )->validate();
 
         if ($application->renews_issuance_id) {
-            $second = array_keys($application->classification_selection)[1] ?? null;
+            $activities = $application->renewalActivities();
+            $second = array_keys($activities)[1] ?? null;
 
             return [
                 'application_id' => (int) $application->id, 'customer_id' => (int) $application->customer_id,
                 'status' => $application->status->value, 'workflow_definition_hash' => $application->workflow_definition_hash,
                 'details' => $details, 'sku' => $application->fee_sku, 'classification' => $application->fee_name,
-                'second_business' => $second, 'second_label' => $application->classification_selection[$second] ?? null,
+                'second_business' => $second, 'second_label' => $activities[$second] ?? null,
                 'premises_altered' => null, 'questions' => [], 'answers' => [], 'undertaking' => self::UNDERTAKING,
                 'renewal' => app(PermitRenewals::class)->signedInputs($application),
             ];

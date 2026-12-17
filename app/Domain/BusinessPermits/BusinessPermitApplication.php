@@ -26,6 +26,13 @@ class BusinessPermitApplication extends Model
         return $definition['states'][$this->status->value]['editable'];
     }
 
+    public function renewalActivities(): array
+    {
+        $selection = $this->classification_selection ?? [];
+
+        return [$this->fee_sku => $selection[$this->fee_sku] ?? $this->fee_name] + $selection;
+    }
+
     protected static function newFactory(): BusinessPermitApplicationFactory
     {
         return BusinessPermitApplicationFactory::new();
@@ -35,7 +42,7 @@ class BusinessPermitApplication extends Model
     {
         return [
             'status' => ApplicationStatus::class, 'question_answers' => 'array', 'classification_selection' => 'array',
-            'renewal_receipts_year' => 'integer', 'renewal_receipts_minor' => 'integer',
+            'renewal_receipts_year' => 'integer', 'renewal_receipts_minor' => 'integer', 'renewal_activity_receipts' => 'array',
         ];
     }
 

@@ -37,7 +37,7 @@ class PublicPermitVerification
         if (! is_string($pdf) || ! str_starts_with($pdf, '%PDF-') || ! hash_equals($issuance->pdf_hash, hash('sha256', $pdf))) {
             return null;
         }
-        $facts = self::facts($source['application'], $issuance, $issuance->evidence_hash, $reference, $source['priorPermitNumber']);
+        $facts = self::facts($source['application'], $issuance, $issuance->evidence_hash, $reference, $source['priorPermitNumber'], $source['businessLines']);
         if (! hash_equals($issuance->verification_hash, self::fingerprint($facts))) {
             return null;
         }
@@ -50,9 +50,9 @@ class PublicPermitVerification
     }
 
     /** @return array<string, string> */
-    public static function facts(object $application, object $issuance, string $evidenceHash, string $reference, ?string $priorPermitNumber): array
+    public static function facts(object $application, object $issuance, string $evidenceHash, string $reference, ?string $priorPermitNumber, array $businessLines): array
     {
-        return ['reference' => $reference, 'business_name' => $application->business_name, 'classification' => $application->fee_name,
+        return ['reference' => $reference, 'business_name' => $application->business_name, 'classification' => $priorPermitNumber !== null && count($businessLines) > 1 ? implode(', ', $businessLines) : $application->fee_name,
             'permit_number' => $issuance->permit_number, 'municipality' => $issuance->municipality, 'issued_on' => $issuance->issued_on,
             'valid_from' => $issuance->valid_from, 'valid_until' => $issuance->valid_until, 'evidence_hash' => $evidenceHash, 'pdf_hash' => $issuance->pdf_hash]
             + ($priorPermitNumber === null ? [] : ['prior_permit_number' => $priorPermitNumber]);

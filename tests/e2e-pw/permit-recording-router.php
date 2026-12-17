@@ -60,10 +60,12 @@ $app->singleton(XChangePartnerClient::class, fn () => new class extends XChangeP
 });
 Http::preventStrayRequests();
 $profile = getenv('PERMIT_RECORDING_PROFILE');
-if (in_array($profile, ['fresh-fish-renewal', 'egg-dealer-renewal-band', 'egg-dealer-renewal-formula'], true)) {
+if (in_array($profile, ['fresh-fish-renewal', 'egg-dealer-renewal-band', 'egg-dealer-renewal-formula', 'paired-renewal'], true)) {
     $revision = (int) config('permit-workflow.renewal_revision_id');
     $assessment = DB::table('business_permit_assessments as assessment')
         ->join('permit_application_rule_pins as pin', 'pin.application_id', '=', 'assessment.application_id')
+        ->join('business_permit_applications as application', 'application.id', '=', 'assessment.application_id')
+        ->whereNotNull('application.renews_issuance_id')
         ->where('pin.revision_id', $revision)->where('assessment.status', 'approved')->pluck('assessment.id');
     config(['permit-workflow.simulation.renewal_assessment_id' => $assessment->count() === 1 ? (int) $assessment->sole() : null]);
     $app->singleton(XChangePartnerClient::class, fn () => new class extends LocalPermitSimulation
