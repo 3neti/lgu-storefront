@@ -335,6 +335,7 @@ if ($excavation) {
 }
 
 if ($demolition) {
+    $baselinePins = [];
     foreach (['building' => app(BuildingPermits::class), 'excavation' => app(ExcavationPermits::class)] as $key => $baselineService) {
         $selection = $baselineService->selected();
         $applicationId = $fixture[$key.'Application'];
@@ -346,6 +347,12 @@ if ($demolition) {
             || $prior['fees']['engineering']['minor'] !== ($key === 'building' ? 42500 : 65000)) {
             throw new RuntimeException('Publishing Demolition Permit changed an existing project permit selection or pin.');
         }
+        $baselinePins[$key] = [
+            'application' => $applicationId, 'selected_revision' => (int) $selection->id,
+            'pinned_revision' => (int) $prior['revision_id'], 'revision_hash' => $saved->fingerprint,
+            'pin_hash' => $saved->effective_hash, 'template_id' => $prior['building']['template']['id'],
+            'fee_minor' => $prior['fees']['engineering']['minor'],
+        ];
     }
     $template = json_decode($issuance->template_snapshot, true, flags: JSON_THROW_ON_ERROR);
     if (array_keys($pin['building']['document_hashes']) !== DemolitionPermits::DEFAULT_DOCUMENTS
@@ -356,6 +363,33 @@ if ($demolition) {
         || $service->storefrontLabel() !== $fixture['storefrontLabel'] || ! $service->storefrontVisible()) {
         throw new RuntimeException('The Demolition checkout did not preserve its commissioned checklist or template.');
     }
+    $operators = DB::table('admins')->get(['id', 'name', 'email'])->keyBy('email');
+    $drafter = $operators['preparer@recording.test'];
+    $publisher = $operators['verifier@recording.test'];
+    $publishedTemplate = DB::table('permit_pdf_templates')->whereNotNull('published_at')->find($result['templateId']);
+    $publishedRevision = DB::table('permit_rule_revisions')->find($result['pinnedRevision']);
+    $savedPin = DB::table('permit_application_rule_pins')->where('application_id', $application)->sole();
+    if (! $publishedTemplate || (int) $publishedTemplate->created_by !== (int) $drafter->id
+        || (int) $publishedTemplate->published_by !== (int) $publisher->id
+        || (int) $publishedRevision->published_by !== (int) $publisher->id
+        || $publishedRevision->fingerprint !== $savedPin->fingerprint) {
+        throw new RuntimeException('The second operator did not publish the Demolition template and the revision pinned by the application.');
+    }
+    file_put_contents($directory.'/Demolition handoff audit.json', json_encode([
+        'draft_created_by' => $drafter->name,
+        'template_published_by' => $publisher->name,
+        'first_demolition_configuration_published_by' => $publisher->name,
+        'building' => $baselinePins['building'],
+        'excavation' => $baselinePins['excavation'],
+        'demolition' => [
+            'application' => $application, 'pinned_revision' => (int) $pin['revision_id'],
+            'selected_revision' => (int) $service->selected()->id, 'revision_hash' => $savedPin->fingerprint,
+            'pin_hash' => $savedPin->effective_hash, 'template_id' => (int) $publishedTemplate->id,
+            'fee_minor' => $fixture['amountMinor'], 'permit_number' => $result['permitNumber'],
+        ],
+        'live_pilot_active' => false,
+    ], JSON_THROW_ON_ERROR | JSON_PRETTY_PRINT).PHP_EOL);
+    echo "Verified second-operator Demolition template and revision publication.\n";
     echo "Verified reusable Demolition commissioning, storefront visibility, pinned ₱850.00 checkout, and preserved Building and Excavation selections and pins.\n";
 }
 
