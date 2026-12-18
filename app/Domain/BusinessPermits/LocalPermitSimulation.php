@@ -37,7 +37,7 @@ class LocalPermitSimulation extends XChangePartnerClient
 
         $pin = app(PermitRulePin::class)->find($assessment->application_id);
 
-        return isset($pin['building']) && $pin['sku'] === BuildingPermits::SKU && $pin['pilot_activation_id'] === null;
+        return isset($pin['building']) && BuildingPermits::forSku($pin['sku']) !== null && $pin['pilot_activation_id'] === null;
     }
 
     protected function supportsRenewalSku(string $sku): bool
@@ -169,7 +169,9 @@ class LocalPermitSimulation extends XChangePartnerClient
         if ($assessment && $this->buildingCheckoutEnabled($assessment)) {
             app(PaymentWorkflow::class)->validateCurrent($payment);
 
-            return 'SIM-BUILDING-'.$payment->id;
+            $sku = app(PermitRulePin::class)->find($assessment->application_id)['sku'];
+
+            return ($sku === ExcavationPermits::SKU ? 'SIM-EXCAVATION-' : 'SIM-BUILDING-').$payment->id;
         }
         if ($assessment && $this->renewalCheckoutEnabled($assessment)) {
             app(PaymentWorkflow::class)->validateCurrent($payment);

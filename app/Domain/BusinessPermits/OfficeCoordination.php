@@ -52,7 +52,7 @@ class OfficeCoordination
         $pin = app(PermitRulePin::class)->find($applicationId);
         $instructions = 'Site visit: confirm the alterations to the premises and record the outcome.';
         if (isset($pin['building'])) {
-            $documents = array_intersect_key(BuildingPermits::DOCUMENTS, $pin['building']['document_hashes']);
+            $documents = array_intersect_key((BuildingPermits::forSku($pin['sku']))::DOCUMENTS, $pin['building']['document_hashes']);
             $instructions = 'Review the submitted '.implode(', ', array_map('strtolower', $documents)).', then record the Engineering outcome.';
         }
         $this->route($applicationId, PermitSystemActor::ID, 'Published rule revision #'.$pin['revision_id'], [(int) $office => $instructions]);

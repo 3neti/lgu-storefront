@@ -35,7 +35,7 @@
             <section class="permit-admin__card permit-admin__stack">
                 <h2 class="font-semibold">{{ $item->office_name }}</h2>
                 <p>{{ $item->instructions }}</p>
-                @if ($building && $item->may_act)
+                @if ($projectService && $item->may_act)
                     <ul>@foreach ($requiredBuildingDocuments as $kind => $label)
                         <li><a href="{{ route('admin.business-permits.building-document', [$application, $kind]) }}">{{ $label }} (PDF)</a></li>
                     @endforeach</ul>

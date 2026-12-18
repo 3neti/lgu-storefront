@@ -152,7 +152,7 @@ class BusinessPermitApplicationController extends Controller
             ? DB::table('permit_question_revisions')->find($businessPermit->question_revision_id) : null;
         $intakeQuestions = app(PermitDeclaration::class)->questions($businessPermit, $questionRevision);
         $renewals = app(PermitRenewals::class);
-        $canRenew = $businessPermit->fee_sku !== BuildingPermits::SKU && $renewals->enabled() && $permit?->released_at && $renewals->releasedIssuance($businessPermit->id);
+        $canRenew = BuildingPermits::forSku($businessPermit->fee_sku) === null && $renewals->enabled() && $permit?->released_at && $renewals->releasedIssuance($businessPermit->id);
 
         $renewalAssessment = null;
         if ($businessPermit->isRenewal()) {

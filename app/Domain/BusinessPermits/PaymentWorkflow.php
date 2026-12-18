@@ -244,7 +244,7 @@ class PaymentWorkflow
     {
         if (isset($pin['building']) && (! $this->client instanceof LocalPermitSimulation
             || ! $this->client->buildingCheckoutEnabled($assessment))) {
-            throw ValidationException::withMessages(['payment' => 'Building Permit payment requires the development simulator.']);
+            throw ValidationException::withMessages(['payment' => 'This permit payment requires the development simulator.']);
         }
 
         if (isset($pin['renewal']) && (! $this->client instanceof LocalPermitSimulation

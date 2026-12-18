@@ -46,9 +46,9 @@ class PermitIssuanceWorkflow
                 if (DB::table('business_permit_authorizations')->where('permit_number', $data['permit_number'])->exists()) {
                     throw ValidationException::withMessages(['permit_number' => 'This permit number is already recorded.']);
                 }
-                $building = $source['application']->fee_sku === BuildingPermits::SKU;
-                if ($building) {
-                    $data['heading'] = 'Building Permit';
+                $service = BuildingPermits::forSku($source['application']->fee_sku);
+                if ($service) {
+                    $data['heading'] = $service::NAME;
                     $data['statement'] = 'Development specimen. '.$data['statement'];
                 }
                 $template = ['version' => 'municipal-permit-v2', 'municipality' => $data['municipality'], 'heading' => $data['heading'], 'statement' => $data['statement']];
@@ -61,13 +61,13 @@ class PermitIssuanceWorkflow
                 if ($priorPermitNumber !== null) {
                     $template['prior_permit_number'] = $priorPermitNumber;
                 }
-                $selected = $building ? null : $this->templates->active();
-                if ($building) {
+                $selected = $service ? null : $this->templates->active();
+                if ($service) {
                     $pin = app(PermitRulePin::class)->find($source['application']->id)['building']['template'] ?? null;
                     if ($pin) {
                         $selected = DB::table('permit_pdf_templates')->whereNotNull('published_at')->find($pin['id']);
                         if (! $selected || $selected->background_hash !== $pin['background_hash'] || $selected->field_map_hash !== $pin['field_map_hash']) {
-                            throw ValidationException::withMessages(['document' => 'The pinned Building Permit template failed its integrity check.']);
+                            throw ValidationException::withMessages(['document' => 'The pinned '.$service::NAME.' template failed its integrity check.']);
                         }
                     }
                 }

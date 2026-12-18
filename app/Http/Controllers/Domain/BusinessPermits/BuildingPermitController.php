@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Domain\BusinessPermits;
 use App\Domain\BusinessPermits\BuildingDocumentCorrections;
 use App\Domain\BusinessPermits\BuildingPermits;
 use App\Domain\BusinessPermits\BusinessPermitApplication;
+use App\Domain\BusinessPermits\ExcavationPermits;
 use App\Domain\BusinessPermits\OfficeTaskAssignments;
 use App\Domain\BusinessPermits\PermitDeclaration;
 use Illuminate\Http\RedirectResponse;
@@ -16,19 +17,21 @@ use Spatie\ResponseCache\Facades\ResponseCache;
 
 final class BuildingPermitController
 {
-    public function show(BuildingPermits $building): View
+    public function show(Request $request, BuildingPermits $building): View
     {
+        $building = $request->routeIs('excavation-permits.*') ? app(ExcavationPermits::class) : $building;
         $revision = $building->selected();
         abort_unless($revision, 404);
 
-        return view('business-permits.building-intake', ['documents' => BuildingPermits::requiredDocuments($revision), 'revision' => $revision]);
+        return view('business-permits.building-intake', ['documents' => $building::requiredDocuments($revision), 'revision' => $revision, 'service' => $building]);
     }
 
     public function submit(Request $request, BuildingPermits $building): RedirectResponse
     {
+        $building = $request->routeIs('excavation-permits.*') ? app(ExcavationPermits::class) : $building;
         $revision = $building->selected();
         abort_unless($revision, 404);
-        $requirements = BuildingPermits::requiredDocuments($revision);
+        $requirements = $building::requiredDocuments($revision);
         $fields = array_keys(PermitDeclaration::DETAILS);
         $input = $request->validate(array_fill_keys($fields, 'required|string|max:255')
             + array_fill_keys(array_keys($requirements), 'required|file|mimes:pdf|max:2048')
@@ -41,23 +44,24 @@ final class BuildingPermitController
         $permit = $building->submit($customer->id, trim($customer->first_name.' '.$customer->last_name),
             array_intersect_key($input, array_flip($fields)), $documents, (int) $revision->id);
 
-        return redirect()->route('business-permits.edit', $permit)->with('status', 'Your Building Permit application was submitted for review.');
+        return redirect()->route('business-permits.edit', $permit)->with('status', 'Your '.$building::NAME.' application was submitted for review.');
     }
 
     public function commission(Request $request, BuildingPermits $building): RedirectResponse
     {
+        $building = $request->routeIs('admin.permit-commissioning.excavation.publish') ? app(ExcavationPermits::class) : $building;
         $input = $request->validate([
             'definition' => 'required|integer|min:1', 'fee_minor' => 'required|integer|min:1|max:99999999999',
             'confirmed' => 'accepted', 'documents' => 'sometimes|required|array',
-            'documents.*' => 'required|string|distinct|in:'.implode(',', array_keys(BuildingPermits::DOCUMENTS)),
+            'documents.*' => 'required|string|distinct|in:'.implode(',', array_keys($building::DOCUMENTS)),
             'template' => 'nullable|integer|min:1',
         ]);
         $id = $building->commission((int) $input['definition'], (int) $input['fee_minor'], (int) auth('admin')->id(),
-            $input['documents'] ?? BuildingPermits::DEFAULT_DOCUMENTS, isset($input['template']) ? (int) $input['template'] : null);
+            $input['documents'] ?? $building::DEFAULT_DOCUMENTS, isset($input['template']) ? (int) $input['template'] : null);
 
         ResponseCache::forget(route('shop.home.index'));
 
-        return redirect()->route('admin.permit-commissioning.guide')->with('status', "Building Permit fee revision #{$id} selected.");
+        return redirect()->route('admin.permit-commissioning.guide')->with('status', $building::NAME." fee revision #{$id} selected.");
     }
 
     public function replace(Request $request, BusinessPermitApplication $businessPermit, BuildingDocumentCorrections $corrections): RedirectResponse
@@ -71,7 +75,8 @@ final class BuildingPermitController
 
     public function document(Request $request, BusinessPermitApplication $businessPermit, string $kind, BuildingPermits $building, OfficeTaskAssignments $assignments): Response
     {
-        abort_unless($businessPermit->fee_sku === BuildingPermits::SKU && isset(BuildingPermits::DOCUMENTS[$kind]), 404);
+        $building = BuildingPermits::forSku($businessPermit->fee_sku);
+        abort_unless($building && isset($building::DOCUMENTS[$kind]), 404);
         $actor = (int) auth('admin')->id();
         $work = DB::table('permit_office_work as work')->join('permit_office_routings as routing', 'routing.id', '=', 'work.routing_id')
             ->where('routing.application_id', $businessPermit->id)->first(['work.*']);

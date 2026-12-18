@@ -6,6 +6,7 @@ use App\Domain\BusinessPermits\BuildingPermits;
 use App\Domain\BusinessPermits\CommissioningFeeForm;
 use App\Domain\BusinessPermits\CommissioningRulePreview;
 use App\Domain\BusinessPermits\CommissioningRulePublication;
+use App\Domain\BusinessPermits\ExcavationPermits;
 use App\Domain\BusinessPermits\FixedBusinessFees;
 use App\Domain\BusinessPermits\PermitClassifications;
 use App\Domain\BusinessPermits\PermitCommissioning;
@@ -50,15 +51,15 @@ class PermitCommissioningController
             ? $this->renewalReadiness($request, $activeClassifications)
             : null;
 
-        $buildingSettings = $building->developmentEnabled() ? [
-            'revision' => $building->selected(),
+        $projectServices = array_filter([$building, app(ExcavationPermits::class)], fn (BuildingPermits $service) => $service->commissioningAvailable());
+        $projectSettings = $projectServices ? [
             'templates' => DB::table('permit_pdf_templates')->latest('id')->get(['id', 'name', 'published_at']),
             'workflows' => $building->workflows()->orderBy('municipality_key')->orderByDesc('version')->get(['id', 'municipality_key', 'version']),
         ] : null;
 
         return view('business-permits.commissioning-guide', compact(
             'draft', 'published', 'definitions', 'activeClassifications', 'productCount', 'officeCount',
-            'roleCount', 'staffReady', 'readiness', 'activePilot', 'renewal', 'buildingSettings'
+            'roleCount', 'staffReady', 'readiness', 'activePilot', 'renewal', 'projectServices', 'projectSettings'
         ) + $this->selectedCommissioningInputs());
     }
 

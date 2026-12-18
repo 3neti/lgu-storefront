@@ -1,14 +1,14 @@
 @push('styles')<link rel="stylesheet" href="{{ asset('themes/municipal-storefront.css') }}">@endpush
 <x-shop::layouts :has-header="false" :has-feature="false" :has-footer="false">
-    <x-slot:title>Building Permit | Municipal services</x-slot:title>
+    <x-slot:title>{{ $service::NAME }} | Municipal services</x-slot:title>
     <div class="civic-site civic-detail"><main class="civic-container civic-application">
         <a class="civic-detail__back" href="{{ route('business-permits.index') }}">← My applications</a>
-        <h1>Apply for a Building Permit</h1>
+        <h1>Apply for a {{ $service::NAME }}</h1>
         <p class="civic-application__intro">Development service. Engineering reviews the project and its supporting documents before assessment.</p>
         @if ($errors->any())
             <ul role="alert" class="civic-application__error">@foreach ($errors->all() as $error)<li>{{ $error }}</li>@endforeach</ul>
         @endif
-        <form method="POST" enctype="multipart/form-data" action="{{ route('building-permits.submit') }}" class="civic-application__form">
+        <form method="POST" enctype="multipart/form-data" action="{{ route($service::SLUG.'s.submit') }}" class="civic-application__form">
             @csrf
             <input type="hidden" name="revision" value="{{ $revision->id }}">
             <h2>Project details</h2>
@@ -23,7 +23,7 @@
                 <input id="building-{{ $kind }}" type="file" name="{{ $kind }}" accept=".pdf,application/pdf" required>
             @endforeach
             <label><input type="checkbox" name="confirmed" value="1" required> I confirm that the details and supporting documents are correct.</label>
-            <button class="civic-button" type="submit">Submit Building Permit application</button>
+            <button class="civic-button" type="submit">Submit {{ $service::NAME }} application</button>
         </form>
     </main></div>
 </x-shop::layouts>

@@ -26,7 +26,7 @@ $db->unprepared("CREATE DATABASE `{$target}` CHARACTER SET utf8mb4 COLLATE utf8m
 try {
     $allowPrefixes = ['attribute_', 'categor', 'channel_', 'country_', 'product_', 'theme_'];
     $allowTables = ['attributes', 'products', 'channels', 'countries', 'currencies', 'currency_exchange_rates', 'customer_groups', 'inventory_sources', 'locales', 'migrations', 'tax_categories', 'tax_rates'];
-    $blank = in_array(getenv('PERMIT_RECORDING_PROFILE'), ['blank-store', 'riverglen', 'operator-handoff', 'measured-fees', 'paired-measured-fees', 'riverglen-renewal', 'riverglen-prior-renewal', 'riverglen-broader-renewal', 'building-permit', 'building-browser', 'riverglen-building', 'building-corrections', 'building-approved-corrections', 'building-issued-qr', 'building-treasury'], true);
+    $blank = in_array(getenv('PERMIT_RECORDING_PROFILE'), ['blank-store', 'riverglen', 'operator-handoff', 'measured-fees', 'paired-measured-fees', 'riverglen-renewal', 'riverglen-prior-renewal', 'riverglen-broader-renewal', 'building-permit', 'building-browser', 'riverglen-building', 'excavation-permit', 'building-corrections', 'building-approved-corrections', 'building-issued-qr', 'building-treasury'], true);
     foreach ($db->select('SHOW FULL TABLES WHERE Table_type = "BASE TABLE"') as $row) {
         $table = array_values((array) $row)[0];
         if (! preg_match('/\A[a-zA-Z0-9_]+\z/', $table)) {

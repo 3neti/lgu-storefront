@@ -149,6 +149,16 @@ PERMIT_RECORDING_PROFILE=building-treasury tests/e2e-pw/record-permit-scenario.s
 
 The three Chromium cases use disposable stores to exercise a ₱50.00 increase, a ₱50.00 credit, and a ₱50.00 refund. They verify wrong-amount rejection, release holds, safe retries, and public QR verification. The pilot stays inactive.
 
+## Excavation Permit commissioning
+
+Use the Excavation Permit section in Guided Commissioning to select its Engineering workflow, required PDFs, fixed development fee, and published permit template. The service uses a separate virtual SKU, `SERVICE-EXCAVATION-PERMIT`. Its selection is independent of Building Permit.
+
+```sh
+PERMIT_RECORDING_PROFILE=excavation-permit tests/e2e-pw/record-permit-scenario.sh
+```
+
+The clean-store Chromium rehearsal commissions Riverglen’s excavation and restoration plans, ₱650.00 fee, and excavation artwork. It verifies Engineering and assessment gates, simulated QR Ph, the matching Bagisto invoice, Treasury receipt, and the released permit’s public QR. It also compares the existing Building Permit’s recorded fee, documents, template, and revision fingerprint before and after commissioning Excavation Permit.
+
 ## Renewal calculator
 
 The renewal calculator uses the adopted gross receipts for one activity and returns an itemized tax and fee estimate in centavos. The [Fresh Fish Retailer fixture](tests/Fixtures/renewal-fresh-fish.yaml) reproduces historical assessment CAL-2026-001 at ₱14,535.00, including ₱10,710.00 in business tax and ₱3,825.00 in other fees. The [Egg Dealer fixture](tests/Fixtures/renewal-egg-dealer.yaml) preserves the 23 fixed amounts and the final base-plus-rate formula from the legacy catalogue.

@@ -39,7 +39,7 @@ final class PermitRenewals
 
         return DB::transaction(function () use ($applicationId, $customerId) {
             $source = BusinessPermitApplication::query()->where('customer_id', $customerId)->lockForUpdate()->findOrFail($applicationId);
-            abort_if($source->fee_sku === BuildingPermits::SKU, 404);
+            abort_if(BuildingPermits::forSku($source->fee_sku) !== null, 404);
             $issuance = $this->releasedIssuance($source->id);
             abort_unless($issuance, 404);
             $existing = BusinessPermitApplication::query()->where('renews_issuance_id', $issuance->id)->first();

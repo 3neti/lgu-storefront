@@ -81,6 +81,7 @@ class AppServiceProvider extends ServiceProvider
                 'admin.permit-commissioning.show',
                 'admin.permit-commissioning.guide',
                 'admin.permit-commissioning.building.publish',
+                'admin.permit-commissioning.excavation.publish',
                 'admin.permit-classifications.index',
                 'admin.permit-classifications.store',
                 'admin.permit-classifications.template',

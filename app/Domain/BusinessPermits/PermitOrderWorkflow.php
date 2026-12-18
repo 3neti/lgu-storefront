@@ -27,7 +27,7 @@ final class PermitOrderWorkflow
     public function assessmentFees(?array $pin): ?array
     {
         if (isset($pin['building'])) {
-            return ['Commissioned rule #'.$pin['revision_id'].' / engineering' => ['product_sku' => BuildingPermits::SKU]];
+            return ['Commissioned rule #'.$pin['revision_id'].' / engineering' => ['product_sku' => $pin['sku']]];
         }
         if (isset($pin['renewal_lines'])) {
             $products = [];

@@ -61,7 +61,7 @@ $app->singleton(XChangePartnerClient::class, fn () => new class extends XChangeP
 });
 Http::preventStrayRequests();
 $profile = getenv('PERMIT_RECORDING_PROFILE');
-if (in_array($profile, ['building-browser', 'riverglen-building', 'building-corrections', 'building-approved-corrections', 'building-issued-qr', 'building-treasury'], true)) {
+if (in_array($profile, ['building-browser', 'riverglen-building', 'excavation-permit', 'building-corrections', 'building-approved-corrections', 'building-issued-qr', 'building-treasury'], true)) {
     $app->singleton(XChangePartnerClient::class, fn () => new class extends LocalPermitSimulation
     {
         public function enabled(): bool

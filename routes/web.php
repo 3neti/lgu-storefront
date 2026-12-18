@@ -43,7 +43,11 @@ Route::post('/business-permits/configure', PermitQuestionIntakeController::class
 Route::get('/services/building-permit', [BuildingPermitController::class, 'show'])
     ->middleware([NoCacheMiddleware::class, RememberPermitApplicationDestination::class, AuthenticateCustomer::class])->name('building-permits.start');
 
+Route::get('/services/excavation-permit', [BuildingPermitController::class, 'show'])
+    ->middleware([NoCacheMiddleware::class, RememberPermitApplicationDestination::class, AuthenticateCustomer::class])->name('excavation-permits.start');
+
 Route::middleware([AuthenticateCustomer::class, NoCacheMiddleware::class])->group(function () {
+    Route::post('/services/excavation-permit', [BuildingPermitController::class, 'submit'])->middleware('throttle:10,1')->name('excavation-permits.submit');
     Route::post('/services/building-permit', [BuildingPermitController::class, 'submit'])->middleware('throttle:10,1')->name('building-permits.submit');
     Route::get('/business-permits', [BusinessPermitApplicationController::class, 'index'])->name('business-permits.index');
     Route::get('/business-permits/inbox', [PermitInboxController::class, 'index'])->name('business-permits.inbox');
@@ -130,6 +134,7 @@ Route::prefix(config('app.admin_url'))->middleware(['admin', NoCacheMiddleware::
     Route::post('/permit-workflow/rules/publish', [PermitCommissioningController::class, 'publishRules'])->name('admin.permit-commissioning.rules.publish');
     Route::post('/permit-workflow/review', [PermitCommissioningController::class, 'review'])->name('admin.permit-commissioning.review');
     Route::post('/permit-workflow/publish', [PermitCommissioningController::class, 'publish'])->name('admin.permit-commissioning.publish');
+    Route::post('/permit-workflow/excavation-permit', [BuildingPermitController::class, 'commission'])->name('admin.permit-commissioning.excavation.publish');
     Route::post('/permit-workflow/building-permit', [BuildingPermitController::class, 'commission'])->name('admin.permit-commissioning.building.publish');
     Route::get('/business-permits/{businessPermit}/building-documents/{kind}', [BuildingPermitController::class, 'document'])->name('admin.business-permits.building-document');
     Route::get('/business-permits', [StaffReviewController::class, 'index'])->name('admin.business-permits.index');

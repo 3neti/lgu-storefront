@@ -50,7 +50,7 @@ class AssessmentWorkflow
                     if ($fee['outcome'] === 'fixed') {
                         $minor = $fee['minor'];
                         $this->addLine($id, [
-                            'description' => isset($pin['building']) ? 'Building Permit fee' : ucfirst($office).' commissioned fee',
+                            'description' => isset($pin['building']) ? $application->fee_name.' fee' : ucfirst($office).' commissioned fee',
                             'amount' => sprintf('%d.%02d', intdiv($minor, 100), $minor % 100),
                             'source_reference' => 'Commissioned rule #'.$pin['revision_id'].' / '.$office,
                         ], $actorId, $actorName);

@@ -2,8 +2,8 @@
 <html lang="en">
 <head>
     <meta charset="utf-8">
-    @php $building = $application->fee_sku === \App\Domain\BusinessPermits\BuildingPermits::SKU; @endphp
-    <title>{{ $building ? 'Building Permit' : 'Business permit' }} record</title>
+    @php $building = \App\Domain\BusinessPermits\BuildingPermits::forSku($application->fee_sku); @endphp
+    <title>{{ $building ? $building::NAME : 'Business permit' }} record</title>
     <style>
         @page { margin: 42px 48px; }
         body { font-family: DejaVu Sans, sans-serif; color: #193048; font-size: 10pt; line-height: 1.5; }
@@ -25,7 +25,7 @@
 <body>
     <div class="topline">
         <div class="eyebrow">Municipal services · {{ $building ? 'Building permits' : 'Business permits' }}</div>
-        <h1>{{ $building ? 'Building Permit' : 'Business permit' }}</h1>
+        <h1>{{ $building ? $building::NAME : 'Business permit' }}</h1>
         <p class="subheading">{{ $authorization->released_at ? 'Released permit record copy' : 'Authorization-stage preview' }}</p>
     </div>
     <div class="notice"><strong>{{ $authorization->released_at ? 'RECORD COPY' : 'PREVIEW - NOT ISSUED' }}</strong> · This document summarizes recorded information. It is not the signed municipal permit and does not establish permit validity.</div>

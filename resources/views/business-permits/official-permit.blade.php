@@ -8,7 +8,7 @@
 <body><div class="border">
     <div class="center"><div class="eyebrow">{{ $template['municipality'] }}</div><h1>{{ $template['heading'] }}</h1><div>Permit No. {{ $details['permit_number'] }}</div></div>
     <div class="rule"></div>
-    @php $building = $application->fee_sku === \App\Domain\BusinessPermits\BuildingPermits::SKU; @endphp
+    @php $building = \App\Domain\BusinessPermits\BuildingPermits::forSku($application->fee_sku); @endphp
     <p class="statement">{{ $template['statement'] }}</p>
     @if ($priorPermitNumber !== null)
         <div class="center">Prior permit No. {{ $priorPermitNumber }}</div>

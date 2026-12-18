@@ -2,7 +2,9 @@
 
 use App\Domain\BusinessPermits\AssessmentWorkflow;
 use App\Domain\BusinessPermits\BuildingPermits;
+use App\Domain\BusinessPermits\ExcavationPermits;
 use App\Domain\BusinessPermits\PermitOrderWorkflow;
+use App\Domain\BusinessPermits\PermitPdfTemplates;
 use App\Domain\BusinessPermits\PermitRulePin;
 use App\Domain\BusinessPermits\PilotActivation;
 use App\Domain\BusinessPermits\StaffWorkflowExecution;
@@ -26,14 +28,16 @@ if (! $app->environment('testing') || $database !== getenv('LGU_RECORDING_DB')
 }
 
 $riverglen = getenv('PERMIT_RECORDING_PROFILE') === 'riverglen-building';
+$excavation = getenv('PERMIT_RECORDING_PROFILE') === 'excavation-permit';
+$service = $excavation ? app(ExcavationPermits::class) : app(BuildingPermits::class);
 $fixturePath = $directory.'/Building rehearsal fixture.json';
 if (($argv[1] ?? '') === 'setup') {
-    if (Product::query()->exists() || DB::table('business_permit_applications')->exists() || app(BuildingPermits::class)->selected()) {
+    if (Product::query()->exists() || DB::table('business_permit_applications')->exists() || app(BuildingPermits::class)->selected() || app(ExcavationPermits::class)->selected()) {
         throw new RuntimeException('The Building Permit browser rehearsal must start with an empty catalogue and no applications or selected rules.');
     }
-    $fixture = DB::transaction(function () use ($riverglen) {
+    $fixture = DB::transaction(function () use ($riverglen, $excavation) {
         $staff = DB::table('admins')->pluck('id', 'email');
-        $municipality = $riverglen ? 'riverglen-development' : 'building-browser';
+        $municipality = ($riverglen || $excavation) ? 'riverglen-development' : 'building-browser';
         $office = DB::table('permit_offices')->insertGetId(['municipality_key' => $municipality, 'code' => 'engineering', 'name' => 'Engineering']);
         DB::table('permit_office_memberships')->insert(['office_id' => $office, 'admin_id' => $staff['approver@recording.test']]);
         $definitions = app(WorkflowDefinitionRepository::class);
@@ -44,7 +48,30 @@ if (($argv[1] ?? '') === 'setup') {
             Customer::factory()->create(['email' => $email, 'password' => Hash::make('RecordingOnly2026!'), 'status' => true, 'is_verified' => true]);
         }
 
-        return ['definition' => $id, 'engineering' => $staff['approver@recording.test'], 'today' => now()->toDateString()];
+        $fixture = ['definition' => $id, 'engineering' => $staff['approver@recording.test'], 'today' => now()->toDateString()];
+        if ($excavation) {
+            Product::factory()->virtual()->create(['sku' => ExcavationPermits::SKU]);
+            $actor = $staff['preparer@recording.test'];
+            $artwork = file_get_contents(base_path('tests/Fixtures/blank-store-commissioning/riverglen/permit-artwork.pdf'));
+            $template = app(PermitPdfTemplates::class)->store('Riverglen Building baseline', $artwork, $actor);
+            DB::table('permit_pdf_templates')->where('id', $template)->update(['published_at' => now(), 'published_by' => $actor]);
+            $building = app(BuildingPermits::class);
+            $revision = $building->commission($id, 42500, $actor, ['site_plan', 'construction_scope'], $template);
+            $applicant = Customer::where('email', 'building@recording.test')->sole();
+            $application = $building->submit($applicant->id, 'Test applicant', [
+                'business_name' => 'Building Permit baseline', 'owner_name' => 'Test applicant',
+                'business_address' => 'Riverglen Civic Annex', 'nature_of_business' => 'One-storey extension',
+                'contact_number' => '09000000000',
+            ], [
+                'site_plan' => Pdf::loadHTML('<h1>Baseline building plan</h1>')->output(),
+                'construction_scope' => Pdf::loadHTML('<h1>Baseline construction scope</h1>')->output(),
+            ]);
+            $pin = DB::table('permit_application_rule_pins')->where('application_id', $application->id)->sole();
+            $fixture += ['buildingApplication' => $application->id, 'buildingRevision' => $revision,
+                'buildingTemplate' => $template, 'buildingPin' => $pin->effective_hash, 'buildingRevisionHash' => $pin->fingerprint];
+        }
+
+        return $fixture;
     });
     $fixture += $riverglen ? [
         'amountMinor' => 42500, 'replacementMinor' => 57500,
@@ -52,7 +79,17 @@ if (($argv[1] ?? '') === 'setup') {
         'templateMarker' => 'RIVERGLEN MUNICIPAL SERVICES',
         'artwork' => base_path('tests/Fixtures/blank-store-commissioning/riverglen/permit-artwork.pdf'),
     ] : ['amountMinor' => 30030, 'replacementMinor' => 35030];
-    foreach (BuildingPermits::DOCUMENTS as $kind => $label) {
+    if ($excavation) {
+        $artwork = $directory.'/Riverglen excavation artwork.pdf';
+        file_put_contents($artwork, Pdf::loadHTML('<style>@page{margin:12mm}h1{color:#79532c;font-size:17pt}hr{color:#79532c}</style><h1>RIVERGLEN EXCAVATION SERVICES</h1><hr>')->setPaper('a4')->output());
+        $fixture = [
+            'amountMinor' => 65000, 'replacementMinor' => 72500,
+            'templateName' => 'Riverglen Excavation Permit · Development',
+            'templateMarker' => 'RIVERGLEN EXCAVATION SERVICES',
+            'artwork' => $artwork,
+        ] + $fixture;
+    }
+    foreach ($service::DOCUMENTS as $kind => $label) {
         file_put_contents($directory.'/'.$kind.'.pdf', Pdf::loadHTML('<h1>Development specimen: '.$label.'</h1>')->output());
     }
     if (in_array(getenv('PERMIT_RECORDING_PROFILE'), ['building-corrections', 'building-approved-corrections', 'building-issued-qr'], true)) {
@@ -109,22 +146,22 @@ $line = $snapshot['lines'][0];
 $orderItem = $order->items->sole();
 $invoiceItem = $invoice->items->sole();
 if ((int) $pin['revision_id'] !== $result['pinnedRevision']
-    || (int) app(BuildingPermits::class)->selected()->id !== $result['replacementRevision']
+    || (int) $service->selected()->id !== $result['replacementRevision']
     || $result['pinnedRevision'] === $result['replacementRevision']
     || (int) $run->definition_id !== $fixture['definition'] || ! $run->completed_at
     || (int) $work->ordered_by !== $fixture['engineering'] || (int) $work->certified_by !== $fixture['engineering']
     || $snapshot['building']['revision_id'] != $pin['revision_id']
-    || count($snapshot['lines']) !== 1 || $line['description'] !== 'Building Permit fee'
+    || count($snapshot['lines']) !== 1 || $line['description'] !== $service::NAME.' fee'
     || $line['amount'] !== $amount || $assessment->submitted_total !== $amount
-    || $payment->status !== 'provider_confirmed' || $payment->attempt_reference !== 'SIM-BUILDING-'.$payment->id
+    || $payment->status !== 'provider_confirmed' || $payment->attempt_reference !== ($excavation ? 'SIM-EXCAVATION-' : 'SIM-BUILDING-').$payment->id
     || ! hash_equals($assessment->approved_hash, $payment->assessment_hash)
     || (int) $payment->amount_minor !== $fixture['amountMinor'] || (int) $payment->provider_collected_minor !== $fixture['amountMinor']
-    || $orderItem->sku !== BuildingPermits::SKU || (string) $orderItem->additional['permit_assessment_line_id'] !== $line['id']
+    || $orderItem->sku !== $service::SKU || (string) $orderItem->additional['permit_assessment_line_id'] !== $line['id']
     || (int) $invoiceItem->order_item_id !== (int) $orderItem->id || $invoice->state !== 'paid'
     || (int) round($order->grand_total * 100) !== $fixture['amountMinor'] || (int) round($invoice->grand_total * 100) !== $fixture['amountMinor']
     || (int) round($invoiceItem->total * 100) !== $fixture['amountMinor']
     || (int) $receipt->amount_minor !== $fixture['amountMinor'] || ! $authorization->released_at
-    || hash_file('sha256', $directory.'/Building Permit.pdf') !== $issuance->pdf_hash) {
+    || hash_file('sha256', $directory.'/'.$service::NAME.'.pdf') !== $issuance->pdf_hash) {
     throw new RuntimeException('The browser checkout, approved fees, office work, or released documents did not match the pinned Building Permit.');
 }
 if (in_array(getenv('PERMIT_RECORDING_PROFILE'), ['building-corrections', 'building-approved-corrections'], true) || $issuedOutcome === 'final_unpaid') {
@@ -177,6 +214,28 @@ if ($issuedOutcome === 'confirmed') {
         throw new RuntimeException('Confirmed Building Permit reconciliation must retain one payment and invoice without reopening review.');
     }
     echo "Verified confirmed Building Permit QR reconciled once, retained one invoice, and proceeded through Treasury and release.\n";
+}
+
+if ($excavation) {
+    $building = app(BuildingPermits::class)->selected();
+    $buildingPin = DB::table('permit_application_rule_pins')->where('application_id', $fixture['buildingApplication'])->sole();
+    $baseline = app(PermitRulePin::class)->find($fixture['buildingApplication']);
+    $template = json_decode($issuance->template_snapshot, true, flags: JSON_THROW_ON_ERROR);
+    if ($building->id != $fixture['buildingRevision'] || $buildingPin->revision_id != $fixture['buildingRevision']
+        || $buildingPin->effective_hash !== $fixture['buildingPin'] || $buildingPin->fingerprint !== $fixture['buildingRevisionHash']
+        || $building->fingerprint !== $fixture['buildingRevisionHash'] || $baseline['fees']['engineering']['minor'] !== 42500
+        || $baseline['building']['template']['id'] != $fixture['buildingTemplate']
+        || array_keys($baseline['building']['document_hashes']) !== ['site_plan', 'construction_scope']
+        || array_keys($pin['building']['document_hashes']) !== ExcavationPermits::DEFAULT_DOCUMENTS
+        || $pin['building']['document_hashes']['site_restoration_plan'] !== hash_file('sha256', $directory.'/site_restoration_plan.pdf')
+        || $snapshot['building']['document_hashes'] !== $pin['building']['document_hashes']
+        || $template['heading'] !== ExcavationPermits::NAME || $template['admin_version_id'] != $result['templateId']
+        || $template['background_hash'] !== hash_file('sha256', $fixture['artwork'])
+        || $pin['building']['template']['id'] != $result['templateId']
+        || $fixture['buildingTemplate'] == $result['templateId']) {
+        throw new RuntimeException('Excavation Permit issuance or Building Permit revision isolation failed.');
+    }
+    echo "Verified distinct Excavation Permit checklist and artwork and the unchanged Building Permit selection, fee, template and pin.\n";
 }
 
 if ($riverglen) {

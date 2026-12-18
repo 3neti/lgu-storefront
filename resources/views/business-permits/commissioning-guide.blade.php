@@ -102,48 +102,55 @@
         @if ($renewal)
             @include('business-permits.commissioning-renewal-readiness')
         @endif
-        @if ($buildingSettings)
-            <section id="building-permit" class="permit-admin__card permit-admin__stack" aria-labelledby="building-title">
-                <h2 id="building-title">Building Permit commissioning</h2>
-                <p>Publish the standard office workflow, assign Engineering staff, and create the virtual product <code>SERVICE-BUILDING-PERMIT</code>. Choose the required PDFs and the template for new applications.</p>
-                @php $buildingRules = $buildingSettings['revision'] ? json_decode($buildingSettings['revision']->rules, true) : []; @endphp
-                @if ($buildingSettings['revision'])
-                    <p>Selected revision #{{ $buildingSettings['revision']->id }} · Workflow #{{ $buildingRules['definition_id'] }} · ₱{{ number_format($buildingRules['fee_minor'] / 100, 2) }}</p>
+        @foreach ($projectServices as $service)
+            @php
+                $serviceKey = $service::SLUG;
+                $routeKey = $serviceKey === 'building-permit' ? 'building' : 'excavation';
+                $serviceRevision = $service->selected();
+                $previousInput = old('commissioning_service') === $serviceKey;
+            @endphp
+            <section id="{{ $serviceKey }}" class="permit-admin__card permit-admin__stack" aria-labelledby="{{ $serviceKey }}-title">
+                <h2 id="{{ $serviceKey }}-title">{{ $service::NAME }} commissioning</h2>
+                <p>Publish the standard office workflow, assign Engineering staff, and create the virtual product <code>{{ $service::SKU }}</code>. Choose the required PDFs and the template for new applications.</p>
+                @php $buildingRules = $serviceRevision ? json_decode($serviceRevision->rules, true) : []; @endphp
+                @if ($serviceRevision)
+                    <p>Selected revision #{{ $serviceRevision->id }} · Workflow #{{ $buildingRules['definition_id'] }} · ₱{{ number_format($buildingRules['fee_minor'] / 100, 2) }}</p>
                 @endif
                 @if (session('status'))<p role="status">{{ session('status') }}</p>@endif
                 @if ($errors->any())<ul role="alert">@foreach ($errors->all() as $error)<li>{{ $error }}</li>@endforeach</ul>@endif
-                <form action="{{ route('admin.permit-commissioning.building.publish') }}" method="POST" class="permit-admin__stack">
+                <form action="{{ route('admin.permit-commissioning.'.$routeKey.'.publish') }}" method="POST" class="permit-admin__stack">
                     @csrf
-                    <label for="building-workflow">Published office workflow</label>
-                    <select name="definition" id="building-workflow" required>
+                    <input type="hidden" name="commissioning_service" value="{{ $serviceKey }}">
+                    <label for="{{ $serviceKey }}-workflow">Published office workflow</label>
+                    <select name="definition" id="{{ $serviceKey }}-workflow" required>
                         <option value="">Choose an office workflow</option>
-                        @foreach ($buildingSettings['workflows'] as $workflow)
-                            <option value="{{ $workflow->id }}" @selected((int) old('definition', $buildingRules['definition_id'] ?? 0) === (int) $workflow->id)>{{ $workflow->municipality_key }} · v{{ $workflow->version }} (#{{ $workflow->id }})</option>
+                        @foreach ($projectSettings['workflows'] as $workflow)
+                            <option value="{{ $workflow->id }}" @selected((int) ($previousInput ? old('definition') : ($buildingRules['definition_id'] ?? 0)) === (int) $workflow->id)>{{ $workflow->municipality_key }} · v{{ $workflow->version }} (#{{ $workflow->id }})</option>
                         @endforeach
                     </select>
-                    <label for="building-fee">Fixed development fee (centavos)</label>
-                    <input id="building-fee" name="fee_minor" type="number" min="1" required value="{{ old('fee_minor', $buildingRules['fee_minor'] ?? '') }}">
+                    <label for="{{ $serviceKey }}-fee">Fixed development fee (centavos)</label>
+                    <input id="{{ $serviceKey }}-fee" name="fee_minor" type="number" min="1" required value="{{ $previousInput ? old('fee_minor') : ($buildingRules['fee_minor'] ?? '') }}">
                     <fieldset class="permit-admin__stack">
                         <legend>Required PDFs</legend>
-                        @foreach (\App\Domain\BusinessPermits\BuildingPermits::DOCUMENTS as $kind => $label)
-                            <label><input name="documents[]" value="{{ $kind }}" type="checkbox" @checked(in_array($kind, old('documents', $buildingRules['documents'] ?? \App\Domain\BusinessPermits\BuildingPermits::DEFAULT_DOCUMENTS), true))> {{ $label }}</label>
+                        @foreach ($service::DOCUMENTS as $kind => $label)
+                            <label><input name="documents[]" value="{{ $kind }}" type="checkbox" @checked(in_array($kind, ($previousInput ? old('documents', []) : ($buildingRules['documents'] ?? $service::DEFAULT_DOCUMENTS)), true))> {{ $label }}</label>
                         @endforeach
                     </fieldset>
-                    <label for="building-template">Published Building Permit template</label>
-                    @foreach ($buildingSettings['templates']->whereNull('published_at') as $draftTemplate)
+                    <label for="{{ $serviceKey }}-template">Published {{ $service::NAME }} template</label>
+                    @foreach ($projectSettings['templates']->whereNull('published_at') as $draftTemplate)
                         <p>{{ $draftTemplate->name }} · Draft, awaiting review and publication</p>
                     @endforeach
                     <p>To use a draft template, <a href="{{ route('admin.permit-commissioning.templates.index') }}">open Permit PDF templates</a>, review its merged specimen, and publish it. Then return here to select it.</p>
-                    <select name="template" id="building-template">
-                        <option value="">Built-in Building Permit layout</option>
-                        @foreach ($buildingSettings['templates'] as $template)
-                            <option value="{{ $template->id }}" @disabled(! $template->published_at) @selected($template->published_at && (int) old('template', $buildingRules['template']['id'] ?? 0) === (int) $template->id)>{{ $template->name }} · #{{ $template->id }}{{ $template->published_at ? '' : ' (draft)' }}</option>
+                    <select name="template" id="{{ $serviceKey }}-template">
+                        <option value="">Built-in {{ $service::NAME }} layout</option>
+                        @foreach ($projectSettings['templates'] as $template)
+                            <option value="{{ $template->id }}" @disabled(! $template->published_at) @selected($template->published_at && (int) ($previousInput ? old('template') : ($buildingRules['template']['id'] ?? 0)) === (int) $template->id)>{{ $template->name }} · #{{ $template->id }}{{ $template->published_at ? '' : ' (draft)' }}</option>
                         @endforeach
                     </select>
                     <label><input name="confirmed" value="1" type="checkbox" required> Publish this configuration for new development applications.</label>
-                    <div><button type="submit" class="secondary-button">Publish Building Permit configuration</button></div>
+                    <div><button type="submit" class="secondary-button">Publish {{ $service::NAME }} configuration</button></div>
                 </form>
             </section>
-        @endif
+        @endforeach
     </div>
 </x-admin::layouts>
