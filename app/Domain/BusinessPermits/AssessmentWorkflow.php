@@ -84,7 +84,7 @@ class AssessmentWorkflow
     {
         Validator::make(['receipt_group' => $group], ['receipt_group' => ['nullable', 'string', 'max:48', ReceiptGroups::RULE]])->validate();
 
-        if ($group === RenewalTreasuryAdjustments::RECEIPT_GROUP) {
+        if (in_array($group, [RenewalTreasuryAdjustments::RECEIPT_GROUP, RenewalTreasuryAdjustments::BUILDING_RECEIPT_GROUP], true)) {
             throw ValidationException::withMessages(['receipt_group' => 'This group is reserved for supplemental renewal receipts.']);
         }
 

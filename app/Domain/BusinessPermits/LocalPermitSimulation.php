@@ -140,7 +140,7 @@ class LocalPermitSimulation extends XChangePartnerClient
             throw new RuntimeException('The adjustment is outside the local permit simulation.');
         }
 
-        return 'SIM-RENEWAL-SUPPLEMENT-'.$adjustment->id;
+        return RenewalTreasuryAdjustments::supplementReference($adjustment);
     }
 
     public function checkRenewalSupplement(object $adjustment): array

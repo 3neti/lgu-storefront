@@ -55,12 +55,14 @@ class TreasuryController extends Controller
         $allocations = $collection ? ReceiptGroups::forCollection($collection) : [];
 
         $isRenewal = $record->renews_issuance_id || $record->renews_prior_import_id;
-        $adjustment = $isRenewal
+        $building = $record->fee_sku === BuildingPermits::SKU;
+        $adjustment = ($isRenewal || $building)
             ? DB::table('permit_renewal_treasury_adjustments')->where('payment_id', $payment)->first()
             : null;
-        $activities = $isRenewal && $collection?->receipt_completed_at
+        $canAdjust = ($isRenewal || $building) && $collection?->receipt_completed_at
             && app()->environment('local', 'testing') && ! app(PilotActivation::class)->current()
-            && ! DB::table('business_permit_authorizations')->where('application_id', $record->application_id)->exists()
+            && ! DB::table('business_permit_authorizations')->where('application_id', $record->application_id)->exists();
+        $activities = $isRenewal && $canAdjust
             ? BusinessPermitApplication::findOrFail($record->application_id)->renewalActivities()
             : [];
         $supplementalQr = $adjustments->qr($adjustment);
@@ -72,7 +74,7 @@ class TreasuryController extends Controller
             ? DB::table('permit_renewal_treasury_resolutions')->where('adjustment_id', $adjustment->id)->first()
             : null;
 
-        return view('business-permits.treasury-show', compact('record', 'collection', 'receipts', 'allocations', 'adjustment', 'activities', 'supplementalQr', 'supplementalReceipt', 'resolution'));
+        return view('business-permits.treasury-show', compact('record', 'collection', 'receipts', 'allocations', 'canAdjust', 'adjustment', 'activities', 'supplementalQr', 'supplementalReceipt', 'resolution'));
     }
 
     public function collect(int $payment, TreasuryWorkflow $workflow): RedirectResponse
@@ -139,6 +141,19 @@ class TreasuryController extends Controller
         $adjustments->record($payment, $input['activity'], $this->minor($input['gross_receipts']), $input['reason'], $actor->id, $actor->name);
 
         return redirect()->route('admin.permit-treasury.show', $payment)->with('status', 'Renewal correction recorded. Permit release is on hold.');
+    }
+
+    public function correctBuilding(Request $request, int $payment, RenewalTreasuryAdjustments $adjustments): RedirectResponse
+    {
+        $input = $request->validate([
+            'corrected_fee' => ['required', 'string', 'regex:/\A[0-9]{1,10}(?:\.[0-9]{1,2})?\z/'],
+            'authority' => 'required|string|max:160',
+            'reason' => 'required|string|max:1000',
+        ]);
+        $actor = auth('admin')->user();
+        $adjustments->recordBuilding($payment, $this->minor($input['corrected_fee']), $input['authority'], $input['reason'], $actor->id, $actor->name);
+
+        return redirect()->route('admin.permit-treasury.show', $payment)->with('status', 'Building Permit Treasury correction recorded. Permit release is on hold.');
     }
 
     public function generateSupplement(int $payment, RenewalTreasuryAdjustments $adjustments): RedirectResponse

@@ -12,6 +12,10 @@ const issuedOutcome =
         : null;
 const approvedCorrections =
     process.env.PERMIT_RECORDING_PROFILE === 'building-approved-corrections' || issuedOutcome === 'final_unpaid';
+const treasuryCase =
+    process.env.PERMIT_RECORDING_PROFILE === 'building-treasury'
+        ? process.env.PERMIT_RECORDING_BUILDING_TREASURY
+        : null;
 const fixture = JSON.parse(fs.readFileSync(path.join(evidence, 'Building rehearsal fixture.json')));
 const button = (page, name) => page.getByRole('button', { name });
 const field = (page, name) => page.locator(`[name="${name}"]`);
@@ -30,15 +34,95 @@ async function capturePdf(page, label, fileName) {
     return { url, file, text: execFileSync('pdftotext', ['-layout', file, '-'], { encoding: 'utf8' }) };
 }
 
-async function rejectWrite(page, endpoint, message, status = 422, form) {
+async function submitWrite(page, endpoint, form, headers = {}) {
     const cookie = (await page.context().cookies(base)).find(({ name }) => name === 'XSRF-TOKEN');
     assert.ok(cookie, 'The browser session must have a CSRF cookie');
-    const result = await page.request.post(base + endpoint, {
-        headers: { Accept: 'application/json', 'X-XSRF-TOKEN': decodeURIComponent(cookie.value) },
+    return page.request.post(base + endpoint, {
+        headers: { Accept: 'application/json', 'X-XSRF-TOKEN': decodeURIComponent(cookie.value), ...headers },
         form,
     });
+}
+
+async function rejectWrite(page, endpoint, message, status = 422, form, headers) {
+    const result = await submitWrite(page, endpoint, form, headers);
     assert.equal(result.status(), status);
     assert.match(await result.text(), message);
+}
+
+async function reconcileBuildingTreasury(treasury, officer, customer, edit, application, payment) {
+    assert.ok(['increase', 'credit', 'refund'].includes(treasuryCase));
+    const increase = treasuryCase === 'increase';
+    const correctedFee = increase ? '350.30' : '250.30';
+    const authority = 'TEST-BUILDING-TREASURY-AUTH';
+    const reference = increase ? 'TEST-BUILDING-SUPPLEMENT-OR' : 'TEST-BUILDING-' + treasuryCase.toUpperCase();
+    const treasuryPath = '/admin/permit-treasury/' + payment;
+    const releasePath = '/admin/permit-release/' + application;
+    const hold = /Permit release is on hold for a Building Permit Treasury correction/i;
+    const assertHold = async () => {
+        await officer.goto(base + releasePath);
+        await officer.getByText(hold).waitFor();
+        assert.equal(await button(officer, 'Record authorization').count(), 0);
+        await rejectWrite(officer, releasePath + '/authorize', hold, 422, {
+            authorization_reference: 'TEST-BLOCKED',
+            requirements_confirmed: '1',
+        });
+        await customer.goto(edit);
+        await customer.getByText(hold).waitFor();
+        assert.equal(await customer.getByRole('link', { name: 'Download permit PDF' }).count(), 0);
+        await customer.getByRole('link', { name: 'Download official receipt', exact: true }).waitFor();
+    };
+    const retry = async (suffix, data) => {
+        const response = await submitWrite(treasury, treasuryPath + suffix, data);
+        assert.ok(response.ok(), 'Retry failed: ' + response.status() + ' ' + suffix);
+    };
+
+    await treasury.goto(base + treasuryPath);
+    await field(treasury, 'corrected_fee').fill(correctedFee);
+    await field(treasury, 'authority').fill(authority);
+    await field(treasury, 'reason').fill('Development audit corrected the receipted Building Permit fee.');
+    await button(treasury, 'Record Treasury correction').click();
+    await treasury.getByText('Permit release is on hold.', { exact: true }).waitFor();
+    await assertHold();
+
+    if (increase) {
+        await button(treasury, 'Generate supplemental simulated QR Ph').click();
+        await treasury.getByAltText('Simulated supplemental QR Ph').waitFor();
+        await retry('/renewal-supplement/qr');
+        await rejectWrite(
+            treasury,
+            treasuryPath + '/renewal-supplement/reconcile',
+            /exact supplemental amount/,
+            422,
+            undefined,
+            { 'X-Building-Rehearsal-Short-Supplement': '1' }
+        );
+        await assertHold();
+        await screenshot(treasury, '05a-supplemental-qr.png');
+        await button(treasury, 'Check supplemental payment').click();
+        await treasury.getByText(/Supplemental receipting is pending/).waitFor();
+        await retry('/renewal-supplement/reconcile');
+        await assertHold();
+        await field(treasury, 'receipt_number').fill(reference);
+        await treasury.getByLabel('Supplemental receipt date').fill(fixture.today);
+        await button(treasury, 'Record supplemental receipt').click();
+        await retry('/renewal-supplement/receipt', { receipt_number: reference, receipt_date: fixture.today });
+    } else {
+        const decision = { disposition: treasuryCase, reference, amount: '50.00', confirmed: '1' };
+        await rejectWrite(treasury, treasuryPath + '/renewal-decrease/resolve', /overpayment|exact/i, 422, {
+            ...decision,
+            amount: '49.99',
+        });
+        await assertHold();
+        await field(treasury, 'disposition').selectOption(treasuryCase);
+        await field(treasury, 'reference').fill(reference);
+        await field(treasury, 'amount').fill(decision.amount);
+        await field(treasury, 'confirmed').check();
+        await button(treasury, 'Record Treasury decision').click();
+        await retry('/renewal-decrease/resolve', decision);
+    }
+    await treasury.getByText('Reconciled total ₱' + correctedFee, { exact: true }).waitFor();
+    await screenshot(treasury, '05b-treasury-reconciled.png');
+    return { mode: treasuryCase, reference, authority, correctedFee };
 }
 
 async function replaceSitePlan(admin, engineer, customer, otherCustomer, application, officeUrl, paymentLink) {
@@ -445,6 +529,18 @@ async function approveBuildingAssessment(admin, verifier, approver, customer, pr
         await button(engineer, 'Certify office work').click();
         await engineer.getByText(/Certified.*TEST-ENG-CERT/).waitFor();
 
+        const treasury = treasuryCase
+            ? await reconcileBuildingTreasury(unassigned, engineer, customer, edit, id, payment)
+            : null;
+        if (treasury) {
+            const original = await capturePdf(
+                customer,
+                'Download official receipt',
+                'Original official receipt after correction.pdf'
+            );
+            assert.equal(original.text, treasuryPdf.text);
+        }
+
         await engineer.goto(base + '/admin/permit-release/' + id);
         await field(engineer, 'authorization_reference').fill('TEST-BUILDING-AUTH');
         await field(engineer, 'requirements_confirmed').check();
@@ -472,6 +568,11 @@ async function approveBuildingAssessment(admin, verifier, approver, customer, pr
         const issuedPdf = await capturePdf(customer, 'Download permit PDF', 'Building Permit.pdf');
         for (const text of ['Building Permit', 'Development specimen', inputs['Project name'], receipt, permitNumber]) {
             assert.ok(issuedPdf.text.includes(text), 'Released PDF is missing ' + text);
+        }
+        if (treasury) {
+            for (const text of [treasury.reference, 'PHP ' + treasury.correctedFee]) {
+                assert.ok(issuedPdf.text.includes(text), 'Corrected issued PDF is missing ' + text);
+            }
         }
         const rendered = path.join(evidence, 'Building verification QR');
         execFileSync('pdftoppm', ['-r', '220', '-png', '-f', '1', '-l', '1', '-singlefile', issuedPdf.file, rendered]);
@@ -505,6 +606,7 @@ async function approveBuildingAssessment(admin, verifier, approver, customer, pr
                     issuedOutcome,
                     permitNumber,
                     receipt,
+                    treasury,
                 },
                 null,
                 2

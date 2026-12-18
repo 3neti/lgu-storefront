@@ -133,8 +133,10 @@ class BusinessPermitApplicationController extends Controller
             }
         }
 
-        if ($businessPermit->isRenewal() && app(RenewalTreasuryAdjustments::class)->holdsRelease($businessPermit->id)) {
-            $permitPending = 'Permit release is on hold for a Treasury renewal correction.';
+        $building = $businessPermit->fee_sku === BuildingPermits::SKU;
+        if (($businessPermit->isRenewal() || $building) && app(RenewalTreasuryAdjustments::class)->holdsRelease($businessPermit->id)) {
+            $permitPending = $building ? 'Permit release is on hold for a Building Permit Treasury correction.'
+                : 'Permit release is on hold for a Treasury renewal correction.';
         }
 
         $officeTask = DB::table('permit_office_work as work')

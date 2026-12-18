@@ -107,18 +107,22 @@ class PermitReleaseWorkflow
                 'receipt' => $evidence['receipts'][0],
                 'receipts' => $evidence['receipts'],
                 'priorPermitNumber' => $evidence['prior_permit_number'],
+                'buildingTreasuryCorrection' => $evidence['building_treasury_correction'],
             ];
         });
     }
 
-    /** @return array{receipt_id: int, hash: string, receipts: array, prior_permit_number: ?string} */
+    /** @return array{receipt_id: int, hash: string, receipts: array, prior_permit_number: ?string, building_treasury_correction: ?array} */
     private function evidence(int $applicationId): array
     {
         $application = DB::table('business_permit_applications')->where('id', $applicationId)->lockForUpdate()->first();
         abort_unless($application, 404);
         $isRenewal = $application->renews_issuance_id || ($application->renews_prior_import_id ?? null);
-        if ($isRenewal && app(RenewalTreasuryAdjustments::class)->holdsRelease($applicationId)) {
-            throw ValidationException::withMessages(['authorization' => 'Permit release is on hold for a Treasury renewal correction.']);
+        $building = $application->fee_sku === BuildingPermits::SKU;
+        if (($isRenewal || $building) && app(RenewalTreasuryAdjustments::class)->holdsRelease($applicationId)) {
+            throw ValidationException::withMessages(['authorization' => $building
+                ? 'Permit release is on hold for a Building Permit Treasury correction.'
+                : 'Permit release is on hold for a Treasury renewal correction.']);
         }
         if ($application->status !== 'reviewed') {
             throw ValidationException::withMessages(['authorization' => 'A reviewed application is required.']);
@@ -160,7 +164,7 @@ class PermitReleaseWorkflow
                 : ['prior_issuance_id' => $prior['issuance_id'], 'prior_permit_number' => $priorPermitNumber];
         }
 
-        if ($isRenewal && ($supplement = app(RenewalTreasuryAdjustments::class)
+        if (($isRenewal || $building) && ($supplement = app(RenewalTreasuryAdjustments::class)
             ->releaseEvidence($applicationId, $payment, $collection, $receipts))) {
             $snapshot[] = $supplement['fingerprint'];
             if ($supplement['receipt']) {
@@ -171,6 +175,7 @@ class PermitReleaseWorkflow
         return [
             'receipt_id' => (int) $receipt->id, 'hash' => hash('sha256', json_encode($snapshot, JSON_THROW_ON_ERROR)),
             'receipts' => $receipts->all(), 'prior_permit_number' => $priorPermitNumber,
+            'building_treasury_correction' => $building ? ($supplement['summary'] ?? null) : null,
         ];
     }
 }

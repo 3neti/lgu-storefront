@@ -133,6 +133,14 @@ PERMIT_RECORDING_PROFILE=building-issued-qr tests/e2e-pw/record-permit-scenario.
 
 The runner uses separate disposable stores for confirmed, final-unpaid, and pending outcomes. It retries each Treasury check, keeps the original payment and invoice for confirmed cases, and preserves the hold for pending cases. For final unpaid, it verifies Engineering re-review, the canceled original checkout, and a single paid replacement invoice for the pinned ₱300.30 fee.
 
+After recording the original official receipt and before authorization, Treasury can open a development Building Permit correction with a corrected total, authority reference, and reason. An increase needs the exact supplemental simulated payment and a separately numbered official receipt. A decrease needs a recorded simulated credit or refund for the exact overpayment. The original assessment, Bagisto invoice, and receipt remain intact. The released permit shows the correction reference and reconciled total.
+
+```sh
+PERMIT_RECORDING_PROFILE=building-treasury tests/e2e-pw/record-permit-scenario.sh
+```
+
+The three Chromium cases use disposable stores to exercise a ₱50.00 increase, a ₱50.00 credit, and a ₱50.00 refund. They verify wrong-amount rejection, release holds, safe retries, and public QR verification. The pilot stays inactive.
+
 ## Renewal calculator
 
 The renewal calculator uses the adopted gross receipts for one activity and returns an itemized tax and fee estimate in centavos. The [Fresh Fish Retailer fixture](tests/Fixtures/renewal-fresh-fish.yaml) reproduces historical assessment CAL-2026-001 at ₱14,535.00, including ₱10,710.00 in business tax and ₱3,825.00 in other fees. The [Egg Dealer fixture](tests/Fixtures/renewal-egg-dealer.yaml) preserves the 23 fixed amounts and the final base-plus-rate formula from the legacy catalogue.

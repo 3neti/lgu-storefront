@@ -68,18 +68,21 @@
         @if ($adjustment)
             @php($money = fn ($minor) => '₱'.number_format($minor / 100, 2))
             <section class="permit-admin__card">
-                <h2 class="text-lg font-semibold">Treasury renewal correction</h2>
+                <h2 class="text-lg font-semibold">{{ $building ? 'Building Permit Treasury correction' : 'Treasury renewal correction' }}</h2>
                 <p role="status">{{ ($supplementalReceipt || $resolution) ? 'Reconciled. Permit release can proceed.' : 'Permit release is on hold.' }}</p>
                 <dl class="mt-3">
                     <dt>Original amount</dt><dd>{{ $money($adjustment->original_minor) }}</dd>
                     <dt>Revised amount</dt><dd>{{ $money($adjustment->revised_minor) }}</dd>
                     <dt>{{ $adjustment->delta_minor > 0 ? 'Additional amount' : 'Overpayment for review' }}</dt>
                     <dd>{{ $money(abs($adjustment->delta_minor)) }}</dd>
+                    @if ($building)
+                        <dt>Authority reference</dt><dd>{{ json_decode($adjustment->evidence, true)['authority'] }}</dd>
+                    @endif
                     <dt>Reason</dt><dd>{{ $adjustment->reason }}</dd>
                 </dl>
                 @if ($adjustment->status === 'treasury_review')
                     <p>Awaiting Treasury decision on the overpayment.</p>
-                    @if ($activities)
+                    @if ($canAdjust)
                         <form method="POST" action="{{ route('admin.permit-treasury.renewal-decrease.resolve', $record->id) }}" class="mt-3 flex max-w-xl flex-col gap-2">
                             @csrf
                             <label for="treasury-disposition">Treasury decision</label>
@@ -119,12 +122,27 @@
                         @csrf
                         <button class="primary-button" type="submit">Check supplemental payment</button>
                     </form>
-                @elseif ($adjustment->status === 'supplement_due' && $activities)
+                @elseif ($adjustment->status === 'supplement_due' && $canAdjust)
                     <form method="POST" action="{{ route('admin.permit-treasury.renewal-supplement.qr', $record->id) }}">
                         @csrf
                         <button class="primary-button" type="submit">Generate supplemental simulated QR Ph</button>
                     </form>
                 @endif
+            </section>
+        @elseif ($building && $canAdjust)
+            <section class="permit-admin__card">
+                <h2 class="text-lg font-semibold">Correct a receipted Building Permit</h2>
+                <p>The original assessment, invoice, and receipt stay in the record. Enter the corrected total before permit authorization.</p>
+                <form method="POST" action="{{ route('admin.permit-treasury.building-correction', $record->id) }}" class="mt-3 flex max-w-xl flex-col gap-2">
+                    @csrf
+                    <label for="building-corrected-fee">Corrected permit fee in pesos</label>
+                    <input id="building-corrected-fee" class="rounded border p-2" name="corrected_fee" inputmode="decimal" value="{{ old('corrected_fee') }}" required>
+                    <label for="building-correction-authority">Treasury authority reference</label>
+                    <input id="building-correction-authority" class="rounded border p-2" name="authority" maxlength="160" value="{{ old('authority') }}" required>
+                    <label for="building-correction-reason">Reason for correction</label>
+                    <textarea id="building-correction-reason" class="rounded border p-2" name="reason" maxlength="1000" required>{{ old('reason') }}</textarea>
+                    <button class="primary-button self-start" type="submit">Record Treasury correction</button>
+                </form>
             </section>
         @elseif ($activities)
             <section class="permit-admin__card">

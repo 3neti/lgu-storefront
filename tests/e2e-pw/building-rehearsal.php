@@ -89,7 +89,7 @@ if ($issuedOutcome === 'pending') {
     return;
 }
 $collection = DB::table('business_permit_collections')->where('payment_id', $payment->id)->sole();
-$receipt = DB::table('business_permit_receipts')->where('collection_id', $collection->id)->sole();
+$receipt = DB::table('business_permit_receipts')->where('collection_id', $collection->id)->whereNull('renewal_adjustment_id')->sole();
 $authorization = DB::table('business_permit_authorizations')->where('application_id', $application)->sole();
 $issuance = DB::table('business_permit_issuances')->where('authorization_id', $authorization->id)->sole();
 $work = DB::table('permit_office_work as work')->join('permit_office_routings as routing', 'routing.id', '=', 'work.routing_id')
@@ -168,6 +168,41 @@ if ($issuedOutcome === 'confirmed') {
         throw new RuntimeException('Confirmed Building Permit reconciliation must retain one payment and invoice without reopening review.');
     }
     echo "Verified confirmed Building Permit QR reconciled once, retained one invoice, and proceeded through Treasury and release.\n";
+}
+
+if ($treasury = $result['treasury'] ?? null) {
+    $increase = $treasury['mode'] === 'increase';
+    $adjustment = DB::table('permit_renewal_treasury_adjustments')->where('application_id', $application)->sole();
+    $evidence = json_decode($adjustment->evidence, true, flags: JSON_THROW_ON_ERROR);
+    $supplements = DB::table('business_permit_receipts')->where('renewal_adjustment_id', $adjustment->id);
+    $resolutions = DB::table('permit_renewal_treasury_resolutions')->where('adjustment_id', $adjustment->id);
+    if ($adjustment->status !== 'reconciled' || (int) $adjustment->original_minor !== 30030
+        || (int) $adjustment->revised_minor !== ($increase ? 35030 : 25030)
+        || (int) $adjustment->delta_minor !== ($increase ? 5000 : -5000)
+        || (int) $adjustment->revision_id !== $result['pinnedRevision']
+        || (int) $adjustment->payment_id !== (int) $payment->id || (int) $collection->amount_minor !== 30030
+        || $adjustment->assessment_hash !== $assessment->approved_hash || $receipt->receipt_number !== $result['receipt']
+        || $evidence['service'] !== 'building' || $evidence['authority'] !== $treasury['authority']
+        || $evidence['receipt_ids'] !== [$receipt->id]
+        || DB::table('business_permit_payment_requests')->where('assessment_id', $assessment->id)->count() !== 1) {
+        throw new RuntimeException('Building Permit correction did not preserve its original checkout or pinned Treasury evidence.');
+    }
+    if ($increase) {
+        $supplement = $supplements->sole();
+        if ($supplement->receipt_group !== 'building-supplement' || (int) $supplement->amount_minor !== 5000
+            || (int) $supplement->collection_id !== (int) $collection->id || $supplement->receipt_number !== $treasury['reference']
+            || (int) $adjustment->confirmed_minor !== 5000 || $resolutions->exists()) {
+            throw new RuntimeException('The supplemental payment and receipt must reconcile exactly once.');
+        }
+    } else {
+        $resolution = $resolutions->sole();
+        if ($resolution->disposition !== $treasury['mode'] || (int) $resolution->amount_minor !== 5000
+            || $resolution->reference !== $treasury['reference'] || $supplements->exists()
+            || $adjustment->simulation_reference !== null) {
+            throw new RuntimeException('The overpayment must resolve once through the chosen Treasury decision.');
+        }
+    }
+    echo "Verified the Building Permit Treasury correction, original records, and duplicate-free retries.\n";
 }
 
 echo "Verified the pinned revision, completed Engineering and staff workflow, paid invoice, Treasury receipt, and released PDF. Live pilot inactive.\n";

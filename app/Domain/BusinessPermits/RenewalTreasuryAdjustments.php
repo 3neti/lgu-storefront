@@ -13,18 +13,67 @@ final class RenewalTreasuryAdjustments
 {
     public const RECEIPT_GROUP = 'renewal-supplement';
 
+    public const BUILDING_RECEIPT_GROUP = 'building-supplement';
+
     public function __construct(private PaymentWorkflow $payments, private PermitRenewals $renewals) {}
 
     public function record(int $paymentId, string $sku, int $receiptsMinor, string $reason, int $actorId, string $actorName): int
     {
+        return $this->recordAdjustment($paymentId, $reason, $actorId, $actorName, false,
+            function (BusinessPermitApplication $application, array $pin, object $revision) use ($sku, $receiptsMinor, $reason) {
+                $activities = $application->renewalActivities();
+                if (! isset($pin['renewal'], $activities[$sku]) || $receiptsMinor < 0 || $receiptsMinor > 999_999_999_999 || blank($reason)) {
+                    $this->reject('Choose an activity and enter the corrected gross receipts and reason.');
+                }
+                $rules = json_decode($revision->rules, true, flags: JSON_THROW_ON_ERROR);
+                $input = $pin['renewal'];
+                if (isset($input['activity_receipts_minor'])) {
+                    $input['activity_receipts_minor'][$sku] = $receiptsMinor;
+                } else {
+                    $input['declared_receipts_minor'] = $receiptsMinor;
+                }
+                try {
+                    [$revised, $lines] = $this->renewals->price($activities, $input, $rules);
+                } catch (\DomainException|\InvalidArgumentException $exception) {
+                    $this->reject($exception->getMessage());
+                }
+
+                return [
+                    'corrected_sku' => $sku, 'gross_receipts_minor' => $receiptsMinor,
+                    'original_declaration' => $pin['renewal']['declaration_fingerprint'],
+                    'calculation' => $revised, 'lines' => $lines,
+                ];
+            });
+    }
+
+    public function recordBuilding(int $paymentId, int $correctedMinor, string $authority, string $reason, int $actorId, string $actorName): int
+    {
+        if ($correctedMinor <= 0 || $correctedMinor > 999_999_999_999 || blank($authority) || blank($reason)) {
+            $this->reject('Enter a positive corrected permit fee, authority reference, and reason.');
+        }
+
+        return $this->recordAdjustment($paymentId, $reason, $actorId, $actorName, true,
+            function (BusinessPermitApplication $application, array $pin) use ($correctedMinor, $authority) {
+                abort_unless(isset($pin['building']), 404);
+
+                return [
+                    'service' => 'building', 'authority' => trim($authority),
+                    'calculation' => ['total_minor' => $correctedMinor],
+                    'lines' => ['Building Permit fee' => ['amount_minor' => $correctedMinor]],
+                ];
+            });
+    }
+
+    private function recordAdjustment(int $paymentId, string $reason, int $actorId, string $actorName, bool $building, callable $calculate): int
+    {
         $this->requireDevelopment();
 
-        return DB::transaction(function () use ($paymentId, $sku, $receiptsMinor, $reason, $actorId, $actorName) {
+        return DB::transaction(function () use ($paymentId, $reason, $actorId, $actorName, $building, $calculate) {
             $payment = DB::table('business_permit_payment_requests')->find($paymentId);
             abort_unless($payment, 404);
             $assessment = DB::table('business_permit_assessments')->find($payment->assessment_id);
             $application = BusinessPermitApplication::query()->lockForUpdate()->findOrFail($assessment->application_id);
-            abort_unless($application->isRenewal(), 404);
+            abort_unless($building ? $application->fee_sku === BuildingPermits::SKU : $application->isRenewal(), 404);
             $this->payments->validateCurrent($payment);
             $collection = DB::table('business_permit_collections')->where('payment_id', $paymentId)->first();
             if (! $collection || $payment->status !== 'provider_confirmed' || ! $payment->provider_confirmed_at
@@ -33,7 +82,7 @@ final class RenewalTreasuryAdjustments
                 || (int) $collection->amount_minor !== (int) $payment->amount_minor
                 || $collection->currency !== $payment->currency || $collection->provider_reference !== $payment->external_reference
                 || ! hash_equals($collection->assessment_hash, $payment->assessment_hash)) {
-                $this->reject('A confirmed and receipted renewal payment is required.');
+                $this->reject($building ? 'A confirmed and receipted Building Permit payment is required.' : 'A confirmed and receipted renewal payment is required.');
             }
             $receipts = ReceiptGroups::complete($collection, $payment);
             if (DB::table('business_permit_authorizations')->where('application_id', $application->id)->exists()
@@ -42,34 +91,17 @@ final class RenewalTreasuryAdjustments
             }
 
             $pin = app(PermitRulePin::class)->find($application->id);
-            $activities = $application->renewalActivities();
-            if (! isset($pin['renewal'], $activities[$sku]) || $receiptsMinor < 0 || $receiptsMinor > 999_999_999_999 || blank($reason)) {
-                $this->reject('Choose an activity and enter the corrected gross receipts and reason.');
-            }
+            abort_unless($pin, 404);
             $revision = DB::table('permit_rule_revisions')->find($pin['revision_id']);
-            $rules = json_decode($revision->rules, true, flags: JSON_THROW_ON_ERROR);
-            $input = $pin['renewal'];
-            if (isset($input['activity_receipts_minor'])) {
-                $input['activity_receipts_minor'][$sku] = $receiptsMinor;
-            } else {
-                $input['declared_receipts_minor'] = $receiptsMinor;
-            }
-            try {
-                [$revised, $lines] = $this->renewals->price($activities, $input, $rules);
-            } catch (\DomainException|\InvalidArgumentException $exception) {
-                $this->reject($exception->getMessage());
-            }
+            $correction = $calculate($application, $pin, $revision);
             $originalMinor = (int) $payment->amount_minor;
-            $revisedMinor = $revised['total_minor'];
+            $revisedMinor = $correction['calculation']['total_minor'];
             $delta = $revisedMinor - $originalMinor;
             if ($delta === 0 || $revisedMinor < 0 || $revisedMinor > 999_999_999_999) {
                 $this->reject('The correction must produce a different, supported assessment total.');
             }
-            $evidence = json_encode([
-                'corrected_sku' => $sku, 'gross_receipts_minor' => $receiptsMinor,
-                'original_declaration' => $pin['renewal']['declaration_fingerprint'],
+            $evidence = json_encode($correction + [
                 'revision_fingerprint' => $revision->fingerprint, 'receipt_ids' => $receipts->pluck('id')->values()->all(),
-                'calculation' => $revised, 'lines' => $lines,
             ], JSON_THROW_ON_ERROR);
 
             return DB::table('permit_renewal_treasury_adjustments')->insertGetId([
@@ -176,7 +208,7 @@ final class RenewalTreasuryAdjustments
                 }
                 $id = DB::table('business_permit_receipts')->insertGetId([
                     'collection_id' => $collection->id, 'renewal_adjustment_id' => $adjustment->id,
-                    'receipt_number' => $number, 'receipt_date' => $date, 'receipt_group' => self::RECEIPT_GROUP,
+                    'receipt_number' => $number, 'receipt_date' => $date, 'receipt_group' => $this->receiptGroup($adjustment),
                     'amount_minor' => $adjustment->delta_minor, 'recorded_by' => $actorId,
                     'recorded_by_name' => $actorName, 'recorded_at' => now(),
                 ]);
@@ -257,7 +289,9 @@ final class RenewalTreasuryAdjustments
             return null;
         }
         if ($adjustment->status !== 'reconciled') {
-            $this->reject('Permit release is on hold for a Treasury renewal correction.');
+            $this->reject($this->receiptGroup($adjustment) === self::BUILDING_RECEIPT_GROUP
+                ? 'Permit release is on hold for a Building Permit Treasury correction.'
+                : 'Permit release is on hold for a Treasury renewal correction.');
         }
         if ((int) $adjustment->delta_minor < 0) {
             $this->assertOriginalMatches($adjustment, $payment, $collection, $original);
@@ -270,6 +304,7 @@ final class RenewalTreasuryAdjustments
 
             return [
                 'receipt' => null,
+                'summary' => ['revised_minor' => (int) $adjustment->revised_minor, 'reference' => $resolution->reference, 'disposition' => $resolution->disposition],
                 'fingerprint' => [
                     (int) $adjustment->id, $adjustment->evidence_hash, (int) $adjustment->revised_minor,
                     (int) $resolution->id, $resolution->disposition, $resolution->reference, (int) $resolution->amount_minor,
@@ -281,13 +316,14 @@ final class RenewalTreasuryAdjustments
         $this->assertSupplementMatches($adjustment, $payment, $collection, $original);
         $receipt = DB::table('business_permit_receipts')->where('renewal_adjustment_id', $adjustment->id)->first();
         if (! $receipt || (int) $receipt->collection_id !== (int) $collection->id
-            || $receipt->receipt_group !== self::RECEIPT_GROUP || (int) $receipt->amount_minor !== (int) $adjustment->confirmed_minor
+            || $receipt->receipt_group !== $this->receiptGroup($adjustment) || (int) $receipt->amount_minor !== (int) $adjustment->confirmed_minor
             || (int) $original->sum('amount_minor') + (int) $receipt->amount_minor !== (int) $adjustment->revised_minor) {
             $this->reject('The supplemental receipt does not reconcile to the revised assessment.');
         }
 
         return [
             'receipt' => $receipt,
+            'summary' => ['revised_minor' => (int) $adjustment->revised_minor, 'reference' => $receipt->receipt_number, 'disposition' => 'supplement'],
             'fingerprint' => [
                 (int) $adjustment->id, $adjustment->evidence_hash, $adjustment->simulation_reference,
                 (int) $adjustment->confirmed_minor, $adjustment->confirmed_at, (int) $adjustment->revised_minor,
@@ -296,11 +332,25 @@ final class RenewalTreasuryAdjustments
         ];
     }
 
+    public static function supplementReference(object $adjustment): string
+    {
+        $building = (json_decode($adjustment->evidence, true, flags: JSON_THROW_ON_ERROR)['service'] ?? null) === 'building';
+
+        return ($building ? 'SIM-BUILDING-SUPPLEMENT-' : 'SIM-RENEWAL-SUPPLEMENT-').$adjustment->id;
+    }
+
+    private function receiptGroup(object $adjustment): string
+    {
+        return str_starts_with(self::supplementReference($adjustment), 'SIM-BUILDING-')
+            ? self::BUILDING_RECEIPT_GROUP
+            : self::RECEIPT_GROUP;
+    }
+
     private function assertSupplementMatches(object $adjustment, object $payment, object $collection, Collection $original): void
     {
         $this->assertOriginalMatches($adjustment, $payment, $collection, $original);
         if ((int) $adjustment->delta_minor <= 0 || (int) $adjustment->confirmed_minor !== (int) $adjustment->delta_minor
-            || ! $adjustment->confirmed_at || $adjustment->simulation_reference !== 'SIM-RENEWAL-SUPPLEMENT-'.$adjustment->id) {
+            || ! $adjustment->confirmed_at || $adjustment->simulation_reference !== self::supplementReference($adjustment)) {
             $this->reject('The supplemental collection does not reconcile to the revised assessment.');
         }
     }

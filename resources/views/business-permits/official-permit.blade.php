@@ -24,6 +24,10 @@
             <div>{{ \App\Domain\BusinessPermits\ReceiptGroups::label($entry->receipt_group) }} · {{ $entry->receipt_number }} · {{ $entry->receipt_date }}</div>
         @endforeach
     @endif
+    @if ($buildingTreasuryCorrection ?? null)
+        <div class="label">Treasury correction</div>
+        <div>{{ ucfirst($buildingTreasuryCorrection['disposition']) }} · {{ $buildingTreasuryCorrection['reference'] }} · Reconciled total PHP {{ number_format($buildingTreasuryCorrection['revised_minor'] / 100, 2) }}</div>
+    @endif
     <div class="sign"><div class="sign-box"><strong>{{ $details['signatory_name'] }}</strong><br>{{ $details['signatory_title'] }}</div></div>
     <div class="note">Signature of the municipal signatory is required. This document does not contain a digital signature.</div>
     <table style="margin: 10px 0 0"><tr><td style="width: 95px; padding: 0"><img src="data:image/svg+xml;base64,{{ $verificationQr }}" width="90" height="90" alt="Verification QR code"></td><td style="vertical-align: middle; padding-left: 10px"><div class="label">Verify after release</div><div class="note" style="margin-top: 4px; overflow-wrap: break-word">{{ $verificationUrl }}</div></td></tr></table>
