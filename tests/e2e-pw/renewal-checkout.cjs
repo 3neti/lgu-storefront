@@ -29,7 +29,11 @@ async function login(browser, path, email) {
     await page.waitForURL((u) => !u.pathname.endsWith('/login'));
     return page;
 }
-const imported = process.env.PERMIT_RECORDING_PROFILE === 'riverglen-prior-renewal';
+const broader =
+    process.env.PERMIT_RECORDING_PROFILE === 'riverglen-broader-renewal'
+        ? require('../Fixtures/blank-store-commissioning/riverglen/broader-renewal-register.json')
+        : null;
+const imported = broader || process.env.PERMIT_RECORDING_PROFILE === 'riverglen-prior-renewal';
 const riverglen =
     imported || process.env.PERMIT_RECORDING_PROFILE === 'riverglen-renewal'
         ? require('../Fixtures/blank-store-commissioning/riverglen/manifest.json')
@@ -109,7 +113,13 @@ async function issueQr(owner, approver, edit, capture = '05-simulated-qr.png') {
     return payment;
 }
 
-async function verifyInvoice(owner, approver, expectedTotal, capture = '06-paid-bagisto-invoice.png') {
+async function verifyInvoice(
+    owner,
+    approver,
+    expectedTotal,
+    capture = '06-paid-bagisto-invoice.png',
+    expectedLines = evidence
+) {
     const invoiceTotal = new RegExp(expectedTotal.replace('.', '\\.'));
     const orderLink = owner.getByRole('link', { name: 'View Bagisto order' });
     const orderId = new URL(await orderLink.getAttribute('href'), base).pathname.split('/').at(-1);
@@ -122,7 +132,7 @@ async function verifyInvoice(owner, approver, expectedTotal, capture = '06-paid-
     }
     await invoiceLink.click();
     await approver.getByText(invoiceTotal).first().waitFor();
-    const invoiceSkus = Object.keys(evidence).map((code) => code.split(' / ').at(-1).toUpperCase());
+    const invoiceSkus = Object.keys(expectedLines).map((code) => code.split(' / ').at(-1).toUpperCase());
     for (const sku of new Set(invoiceSkus)) {
         const items = approver.getByText('SKU - DEV-RENEWAL-' + sku, { exact: true });
         await items.first().waitFor();
@@ -133,11 +143,19 @@ async function verifyInvoice(owner, approver, expectedTotal, capture = '06-paid-
     return approver.url();
 }
 
-async function payAndVerifyInvoice(owner, approver, edit, expectedTotal = totalLabel, capture) {
+async function payAndVerifyInvoice(
+    owner,
+    approver,
+    edit,
+    expectedTotal = totalLabel,
+    capture,
+    invoiceCapture,
+    expectedLines
+) {
     const payment = await issueQr(owner, approver, edit, capture);
     await button(owner, /Check payment status/).click();
     await owner.getByText(/Payment confirmed by the provider/).waitFor();
-    await verifyInvoice(owner, approver, expectedTotal);
+    await verifyInvoice(owner, approver, expectedTotal, invoiceCapture, expectedLines);
     return payment;
 }
 
@@ -336,15 +354,34 @@ async function importRiverglenPriorPermit(browser, admin, owner) {
         'activities',
     ];
     const upload = async (email) => {
-        const rows = [
-            [fixture.permit, email, 'Riverglen register TEST-001'],
-            [fixture.alreadyMatchedPermit, fixture.otherCustomer, 'Riverglen register TEST-002'],
-        ].map((row) => [
-            ...row,
+        const entries = [
+            [fixture.permit, email, 'Riverglen register TEST-001', Object.keys(scenario.activities)],
+            [
+                fixture.alreadyMatchedPermit,
+                fixture.otherCustomer,
+                'Riverglen register TEST-002',
+                broader ? [broader.single.sku] : Object.keys(scenario.activities),
+            ],
+        ];
+        if (broader) {
+            entries.push(
+                [broader.missingSchedule.permit, '', 'Riverglen register TEST-003', [broader.missingSchedule.sku]],
+                [
+                    broader.missingGroup.permit,
+                    fixture.otherCustomer,
+                    'Riverglen register TEST-004',
+                    broader.missingGroup.skus,
+                ]
+            );
+        }
+        const rows = entries.map(([permit, email, reference, codes]) => [
+            permit,
+            email,
+            reference,
             fixture.today,
             fixture.priorValidUntil,
             ...Object.values(fixture.details),
-            Object.keys(scenario.activities).join('|'),
+            codes.join('|'),
         ]);
         const csv =
             [
@@ -374,7 +411,14 @@ async function importRiverglenPriorPermit(browser, admin, owner) {
     await admin.screenshot({ path: path.join(output, '00-mixed-prior-import.png'), fullPage: true });
     await field(admin, 'confirmed').check();
     await button(admin, 'Import prior permits').click();
-    await admin.getByText('Prior permits imported: 2. Pending matches: 1.', { exact: true }).waitFor();
+    await admin
+        .getByText(
+            broader
+                ? 'Prior permits imported: 4. Pending matches: 2.'
+                : 'Prior permits imported: 2. Pending matches: 1.',
+            { exact: true }
+        )
+        .waitFor();
     await upload(unmatchedEmail);
     await admin
         .getByRole('alert')
@@ -416,7 +460,12 @@ async function importRiverglenPriorPermit(browser, admin, owner) {
     await field(approve, 'confirmed').check();
     await button(approve, 'Approve customer match').click();
     await reviewer.getByText('Customer match approved.', { exact: true }).waitFor();
-    await queue.getByText('No permits are waiting for a customer match.').waitFor();
+    if (broader) {
+        await queue.getByRole('row', { name: new RegExp(broader.missingSchedule.permit) }).waitFor();
+        assert.equal(await row.count(), 0);
+    } else {
+        await queue.getByText('No permits are waiting for a customer match.').waitFor();
+    }
     const replay = await reviewer.request.post(approveUrl, { form: approval });
     assert.equal(replay.status(), 200);
     assert.match(await replay.text(), /This customer match was already approved/);
@@ -487,9 +536,9 @@ async function signRenewalDraft(owner, priorPermit, capture) {
     return { application, edit };
 }
 
-async function signEdits(owner, priorPermit, capture, declaredReceipts) {
+async function signEdits(owner, priorPermit, capture, declaredReceipts, paired = Boolean(scenario.activities)) {
     await field(owner, 'renewal_receipts_year').fill(String(fixture.year));
-    if (capture && scenario.activities) {
+    if (capture && paired) {
         const [sku, minor] = declaredReceipts[0];
         await field(owner, 'renewal_activity_receipts[' + sku + ']').fill((minor / 100).toFixed(2));
         await button(owner, /Save draft/).click();
@@ -498,7 +547,7 @@ async function signEdits(owner, priorPermit, capture, declaredReceipts) {
         await owner.getByText('Enter gross receipts for each line of business before signing.').waitFor();
     }
     for (const [sku, minor] of declaredReceipts) {
-        const name = scenario.activities ? 'renewal_activity_receipts[' + sku + ']' : 'renewal_receipts';
+        const name = paired ? 'renewal_activity_receipts[' + sku + ']' : 'renewal_receipts';
         await field(owner, name).fill((minor / 100).toFixed(2));
     }
     await button(owner, /Save draft/).click();
@@ -573,7 +622,7 @@ async function publishRules(page, replacement, omitGroup = false) {
     const yaml = await field(page, 'rules').inputValue();
     const sharedRule = new RegExp('(activity_groups:[\\s\\S]*?amount_minor:) ' + sharedMinor);
     if (replacement) assert.match(yaml, sharedRule);
-    const changed = replacement
+    let changed = replacement
         ? yaml.replace(sharedRule, `$1 ${scenario.replacementSharedMinor ?? 275000}`)
         : riverglen
           ? fs.readFileSync(
@@ -581,6 +630,13 @@ async function publishRules(page, replacement, omitGroup = false) {
                 'utf8'
             )
           : yaml.replace('IPIL-LEGACY-7146A5128168182B', 'IPIL-LEGACY-7146A5128168182B-ADMIN');
+    if (broader && !replacement) {
+        const additionalSchedule = fs.readFileSync(
+            path.join(__dirname, '../Fixtures/blank-store-commissioning/riverglen/rural-bank-renewal-schedule.yaml'),
+            'utf8'
+        );
+        changed = changed.replace('\nactivity_groups:', '\n' + additionalSchedule + 'activity_groups:');
+    }
     assert.notEqual(changed, yaml);
     await field(page, 'rules').fill(omitGroup ? changed.split('\nactivity_groups:')[0] : changed);
     if (omitGroup) await field(page, 'samples').fill('MAYOR-FRESH-FISH-RETAILER: 1300000.00');
@@ -614,7 +670,16 @@ async function publishRules(page, replacement, omitGroup = false) {
     return Number((await message.innerText()).match(/#(\d+)/)[1]);
 }
 
-async function checkRiverglenCoverage(page, revision, missingGroup) {
+async function checkRiverglenCoverage(
+    page,
+    revision,
+    missingGroup,
+    {
+        skus = Object.keys(scenario.activities),
+        missingSchedule,
+        capture = missingGroup ? '00-renewal-coverage-gap.png' : '00-renewal-coverage-ready.png',
+    } = {}
+) {
     await page.goto(base + '/admin/permit-workflow/guide');
     await page.locator('#app[data-v-app]').waitFor({ state: 'attached' });
     await page.getByText('Live pilot inactive', { exact: true }).waitFor();
@@ -624,25 +689,75 @@ async function checkRiverglenCoverage(page, revision, missingGroup) {
     await readiness.getByText(new RegExp(riverglen.templateName + ' · Version #')).waitFor();
     await readiness.getByText('Choose activities to check', { exact: true }).click();
     const checkboxes = field(readiness, 'renewal_activities[]');
-    for (const sku of Object.keys(scenario.activities)) {
+    for (const sku of skus) {
         await checkboxes.and(readiness.locator('[value="' + sku + '"]')).check();
     }
     await button(readiness, 'Check renewal coverage').click();
     const status = readiness.getByRole('status');
-    if (missingGroup) {
+    if (missingSchedule) {
+        await status.getByText('Missing renewal schedule for ' + missingSchedule + '.', { exact: true }).waitFor();
+    } else if (missingGroup) {
         await status.getByText(/Missing renewal activity group/).waitFor();
-        await status.getByText('MAYOR-EGG-DEALER+MAYOR-FRESH-FISH-RETAILER', { exact: true }).waitFor();
+        await status.getByText([...skus].sort().join('+'), { exact: true }).waitFor();
     } else {
         await status.getByText('The selected revision covers these renewal activities.', { exact: true }).waitFor();
     }
     await page.screenshot({
-        path: path.join(output, missingGroup ? '00-renewal-coverage-gap.png' : '00-renewal-coverage-ready.png'),
+        path: path.join(output, capture),
         fullPage: true,
     });
     if (missingGroup) {
         await readiness.getByRole('link', { name: 'Edit renewal fee rules' }).click();
         await page.getByRole('heading', { name: 'Renewal fee rules', exact: true }).waitFor();
     }
+}
+
+async function checkBroaderRegisterCoverage(page, revision) {
+    await checkRiverglenCoverage(page, revision, false, {
+        skus: [broader.missingSchedule.sku],
+        missingSchedule: broader.missingSchedule.name,
+        capture: '00-missing-single-schedule.png',
+    });
+    await checkRiverglenCoverage(page, revision, true, {
+        skus: broader.missingGroup.skus,
+        capture: '00-missing-activity-combination.png',
+    });
+    await checkRiverglenCoverage(page, revision, false, {
+        skus: [broader.single.sku],
+        capture: '00-single-activity-covered.png',
+    });
+}
+
+async function checkoutSingleRegisterPermit(browser) {
+    const customer = await login(browser, '/customer/login', fixture.otherCustomer);
+    await customer.goto(base + '/business-permits');
+    const entry = customer
+        .getByRole('region', { name: 'Imported prior permits' })
+        .locator('form')
+        .filter({ hasText: fixture.alreadyMatchedPermit });
+    await button(entry, 'Renew this permit').click();
+    await customer.waitForURL(/\/business-permits\/\d+\/edit$/);
+    const edit = customer.url();
+    const application = Number(new URL(edit).pathname.split('/').at(-2));
+    const single = broader.single;
+    await signEdits(customer, fixture.alreadyMatchedPermit, false, [[single.sku, single.receiptsMinor]], false);
+    const { assessment, approver } = await approveRenewal(
+        browser,
+        application,
+        single.lines,
+        (single.totalMinor / 100).toFixed(2)
+    );
+    const payment = await payAndVerifyInvoice(
+        customer,
+        approver,
+        edit,
+        '₱' + formatted(single.totalMinor / 100),
+        '10-single-activity-qr.png',
+        '11-single-activity-invoice.png',
+        single.lines
+    );
+    console.log(single.name + ' completed single-activity checkout at ₱' + formatted(single.totalMinor / 100));
+    return { assessment, payment };
 }
 
 async function correctRenewal(browser, owner, approver, edit, application, assessment) {
@@ -772,6 +887,7 @@ async function reconcileIssuedQr(browser, owner, approver, edit, application, as
                 'Guided Commissioning identified the missing Riverglen activity group and verified coverage after publication.'
             );
         }
+        if (broader) await checkBroaderRegisterCoverage(editorPage, firstRevision);
         const priorImport = imported ? await importRiverglenPriorPermit(browser, editorPage, owner) : undefined;
         const { application, edit } = imported
             ? await signRenewalDraft(owner, fixture.permit, true)
@@ -808,6 +924,7 @@ async function reconcileIssuedQr(browser, owner, approver, edit, application, as
         if (editor) {
             const replacementRevision = await publishRules(editorPage, true);
             assert.notEqual(replacementRevision, firstRevision);
+            const single = broader ? await checkoutSingleRegisterPermit(browser) : undefined;
             const next = await signRenewal(owner, new URL(edit).pathname, release.permit, false);
             const changedEvidence = { ...evidence, 'premises / solid-waste': replacementShared };
             const { assessment: replacementAssessment } = await approveRenewal(
@@ -820,7 +937,7 @@ async function reconcileIssuedQr(browser, owner, approver, edit, application, as
             await owner.getByText('Approved total ₱' + formatted(replacementTotal), { exact: true }).waitFor();
             await owner.goto(edit);
             await owner.getByText('Approved total ' + totalLabel, { exact: true }).waitFor();
-            revisionProof = { firstRevision, replacementRevision, replacementAssessment };
+            revisionProof = { firstRevision, replacementRevision, replacementAssessment, single };
         }
         fs.writeFileSync(
             path.join(output, 'renewal-result.json'),

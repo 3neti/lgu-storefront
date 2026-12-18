@@ -158,6 +158,12 @@ PERMIT_RECORDING_PROFILE=riverglen-prior-renewal tests/e2e-pw/record-permit-scen
 
 The profile starts in a disposable clean store. One operator imports a CSV with a matched and an unmatched permit. A second operator resumes the pending queue, verifies the customer, and approves the match. **Recent match approvals** shows who imported the permit and who approved the match. The rehearsal checks customer isolation, duplicate import rejection, repeated approval, and draft reuse, then verifies the selected Riverglen revision through simulated QR Ph, receipt, and release. The live pilot stays inactive.
 
+For a broader register, run the clean-store Riverglen profile below. It imports four permits across four classifications, with two matched and two pending accounts. The guide identifies an unscheduled commercial bank classification and a rural bank and Egg Dealer pair without a shared activity rule. The covered Fresh Fish Retailer and Egg Dealer pair checks out at ₱9,600.00 and keeps its pinned amount after the ₱9,850.00 replacement revision is selected. A separately imported rural bank permit checks out at ₱5,750.00 under the replacement revision. Both payments are simulated and the live pilot stays inactive.
+
+```sh
+PERMIT_RECORDING_PROFILE=riverglen-broader-renewal tests/e2e-pw/record-permit-scenario.sh
+```
+
 ### Correct a signed renewal before QR Ph is issued
 
 On an approved renewal assessment, staff can enter a reason and choose **Return renewal for correction**. The applicant reviews the change and signs again. The original signature and assessment stay in the record, the earlier unpaid Bagisto order is canceled, and its payment link returns HTTP 410. Staff review, verify, and approve the corrected assessment against the original fee revision before opening a new checkout.

@@ -1,0 +1,19 @@
+{
+  "single": {
+    "sku": "MAYOR-BANK-1",
+    "name": "Banks: Rural, thrift and savings banks",
+    "receiptsMinor": 125000000,
+    "totalMinor": 575000,
+    "scheduleCode": "RIVERGLEN-RURAL-BANK-DEVELOPMENT",
+    "lines": {"business-tax": "5000.00", "mayors-permit": "750.00"}
+  },
+  "missingSchedule": {
+    "sku": "MAYOR-BANK-2",
+    "name": "Banks: Commercial, industrial and development banks",
+    "permit": "RG-REGISTER-MISSING-SCHEDULE"
+  },
+  "missingGroup": {
+    "skus": ["MAYOR-BANK-1", "MAYOR-EGG-DEALER"],
+    "permit": "RG-REGISTER-MISSING-GROUP"
+  }
+}

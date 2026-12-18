@@ -25,7 +25,12 @@ class LocalPermitSimulation extends XChangePartnerClient
 
         $pin = app(PermitRulePin::class)->find($assessment->application_id);
 
-        return isset($pin['renewal']) && $pin['pilot_activation_id'] === null && in_array($pin['sku'], ['MAYOR-FRESH-FISH-RETAILER', 'MAYOR-EGG-DEALER'], true);
+        return isset($pin['renewal']) && $pin['pilot_activation_id'] === null && $this->supportsRenewalSku($pin['sku']);
+    }
+
+    protected function supportsRenewalSku(string $sku): bool
+    {
+        return in_array($sku, ['MAYOR-FRESH-FISH-RETAILER', 'MAYOR-EGG-DEALER'], true);
     }
 
     protected function renewalEnvironmentEnabled(): bool

@@ -38,7 +38,10 @@ if (! $app->environment('testing') || $database !== getenv('LGU_RECORDING_DB')
 Http::preventStrayRequests();
 
 $cases = json_decode(file_get_contents(__DIR__.'/../Fixtures/renewal-browser-cases.json'), true, flags: JSON_THROW_ON_ERROR);
-$imported = getenv('PERMIT_RECORDING_PROFILE') === 'riverglen-prior-renewal';
+$broader = getenv('PERMIT_RECORDING_PROFILE') === 'riverglen-broader-renewal'
+    ? json_decode(file_get_contents(__DIR__.'/../Fixtures/blank-store-commissioning/riverglen/broader-renewal-register.json'), true, flags: JSON_THROW_ON_ERROR)
+    : null;
+$imported = $broader || getenv('PERMIT_RECORDING_PROFILE') === 'riverglen-prior-renewal';
 $riverglen = $imported || getenv('PERMIT_RECORDING_PROFILE') === 'riverglen-renewal'
     ? json_decode(file_get_contents(__DIR__.'/../Fixtures/blank-store-commissioning/riverglen/manifest.json'), true, flags: JSON_THROW_ON_ERROR)
     : null;
@@ -71,7 +74,7 @@ if ($mode === 'setup') {
         throw new RuntimeException('Riverglen renewal commissioning requires an empty catalogue and no existing permit configuration.');
     }
 
-    $fixture = DB::transaction(function () use ($case, $riverglen, $imported) {
+    $fixture = DB::transaction(function () use ($case, $riverglen, $imported, $broader) {
         $customer = Customer::factory()->create([
             'email' => 'renewal-owner@recording.test', 'first_name' => 'Renewal', 'last_name' => 'Rehearsal',
             'password' => Hash::make('RecordingOnly2026!'), 'status' => true, 'is_verified' => true,
@@ -110,6 +113,13 @@ if ($mode === 'setup') {
                 array_keys($case['activities']),
                 array_values($case['activities']),
             ));
+            if ($broader) {
+                foreach (['single', 'missingSchedule'] as $scenario) {
+                    DB::table('permit_classifications')->insertOrIgnore([
+                        'code' => $broader[$scenario]['sku'], 'name' => $broader[$scenario]['name'],
+                    ]);
+                }
+            }
             $provenance = ['otherCustomer' => $other->email, 'customerId' => $customer->id, 'priorValidUntil' => $priorValidUntil, 'alreadyMatchedPermit' => 'RG-HANDOFF-MATCHED'];
         } else {
             $original = BusinessPermitApplication::factory()->create($details + [
@@ -358,7 +368,7 @@ $checks = [
             && DB::table('permit_prior_imports')->where('id', $result['priorImport'])->value('matched_at') !== null
             && DB::table('permit_prior_imports')->where('permit_number', $fixture['permit'])->count() === 1
             && (int) DB::table('permit_prior_imports')->where('permit_number', $fixture['alreadyMatchedPermit'])->value('matched_by') === $fixture['staff']['preparer']['id']
-            && DB::table('permit_prior_imports')->count() === 2
+            && DB::table('permit_prior_imports')->count() === ($broader ? 4 : 2)
             && $declaration['renewal']['prior_import_id'] === $result['priorImport']
             && DB::table('business_permit_applications')->where('renews_prior_import_id', $result['priorImport'])->count() === 1
             && ! DB::table('business_permit_issuances')->where('permit_number', $fixture['permit'])->exists()
@@ -441,6 +451,55 @@ if ($editor) {
     }
     echo 'Admin publication verified. Original renewal remains ₱'.number_format($case['totalMinor'] / 100, 2)
         .'; new renewal uses ₱'.number_format($replacementTotal, 2).".\n";
+}
+
+if ($broader) {
+    $single = $broader['single'];
+    $singleAssessment = DB::table('business_permit_assessments')->find($result['single']['assessment']);
+    app(AssessmentWorkflow::class)->assertApprovedSnapshot($singleAssessment);
+    $singleApplication = BusinessPermitApplication::findOrFail($singleAssessment->application_id);
+    $singlePrior = DB::table('permit_prior_imports')->find($singleApplication->renews_prior_import_id);
+    $singlePin = DB::table('permit_application_rule_pins')->where('application_id', $singleApplication->id)->sole();
+    $singleRules = DB::table('permit_rule_revisions')->find($singlePin->revision_id);
+    $singleSnapshot = json_decode($singleAssessment->snapshot_data, true, flags: JSON_THROW_ON_ERROR);
+    $singlePayment = DB::table('business_permit_payment_requests')->where('assessment_id', $singleAssessment->id)->sole();
+    $singleOrder = app(PermitOrderWorkflow::class)->existing($singleAssessment->id, $singleAssessment->approved_hash);
+    $singleInvoice = $singleOrder->invoices()->sole();
+    $singleLines = array_column($singleSnapshot['lines'], 'amount', 'source_reference');
+    $singleExpected = [];
+    foreach ($single['lines'] as $code => $value) {
+        $singleExpected['Renewal fee / '.$code] = $value;
+    }
+    foreach ($singleSnapshot['lines'] as $line) {
+        $orderItem = $singleOrder->items->sole(fn ($item) => (string) $item->additional['permit_assessment_line_id'] === $line['id']);
+        $invoiceItem = $singleInvoice->items->sole('order_item_id', $orderItem->id);
+        if ((float) $orderItem->total !== (float) $line['amount'] || (float) $invoiceItem->total !== (float) $line['amount']) {
+            throw new RuntimeException('The single-activity order or invoice differs from '.$line['source_reference'].'.');
+        }
+    }
+    $missingSchedule = DB::table('permit_prior_imports')->where('permit_number', $broader['missingSchedule']['permit'])->sole();
+    $missingGroup = DB::table('permit_prior_imports')->where('permit_number', $broader['missingGroup']['permit'])->sole();
+    if ($singlePrior->permit_number !== $fixture['alreadyMatchedPermit']
+        || $singleApplication->fee_sku !== $single['sku']
+        || (int) $singlePin->revision_id !== $result['replacementRevision'] || $singlePin->fingerprint !== $singleRules->fingerprint
+        || $singleSnapshot['renewal']['calculation']['adopted_receipts_minor'] !== $single['receiptsMinor']
+        || $singleSnapshot['renewal']['calculation']['tax']['schedule'] !== $single['scheduleCode']
+        || json_decode($singleRules->rules, true, flags: JSON_THROW_ON_ERROR)['skus'][$single['sku']]['schedule']['code'] !== $single['scheduleCode']
+        || $singleLines !== $singleExpected
+        || $singlePayment->assessment_hash !== $singleAssessment->approved_hash || $singlePayment->status !== 'provider_confirmed'
+        || $singlePayment->attempt_reference !== 'SIM-RENEWAL-'.$singlePayment->id
+        || (int) $singlePayment->amount_minor !== $single['totalMinor']
+        || (int) $singlePayment->provider_collected_minor !== $single['totalMinor']
+        || (int) $singlePayment->provider_target_minor !== $single['totalMinor']
+        || $singleInvoice->state !== 'paid'
+        || (int) round($singleOrder->grand_total * 100) !== $single['totalMinor']
+        || (int) round($singleInvoice->grand_total * 100) !== $single['totalMinor']
+        || $singleInvoice->items->count() !== count($singleExpected)
+        || $missingSchedule->customer_id !== null
+        || DB::table('business_permit_applications')->whereIn('renews_prior_import_id', [$missingSchedule->id, $missingGroup->id])->exists()) {
+        throw new RuntimeException('The broader register did not preserve eligibility, the pinned single-activity schedule, and its exact checkout.');
+    }
+    echo "Broader register verified: four permits across four classifications, two coverage gaps, and exact single-activity checkout.\n";
 }
 
 echo "Verified signed evidence, all approved charges, distinct staff, pinned revision, receipt, release, public verification, and inactive pilot.\n";
