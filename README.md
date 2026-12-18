@@ -150,13 +150,13 @@ PERMIT_RECORDING_PROFILE=riverglen-renewal tests/e2e-pw/record-permit-scenario.s
 
 ### Import a permit from the municipal register
 
-In **Commissioning guide → Renewal readiness → Import prior permits**, upload a CSV with the header displayed on the screen. Use the existing verified Bagisto account email, a municipal record reference, and Lines of Business codes separated by `|`. Preview the matches and verify the account and source record before applying. The matched customer starts or resumes the signed renewal from **My applications → Imported prior permits**. The import stores prior permit evidence separately from permits issued by this app.
+In **Commissioning guide → Renewal readiness → Import prior permits**, upload a CSV with the header displayed on the screen. Use a municipal record reference and Lines of Business codes separated by `|`. Enter the customer email if known. Preview the matches and verify the record and any matched account before applying. Imports without a verified account go to **Pending matches**. When staff can identify the account, enter its verified email, review the match against the municipal record, and approve it to make the permit visible to that customer. The matched customer starts or resumes the signed renewal from **My applications → Imported prior permits**. The import stores prior permit evidence separately from permits issued by this app.
 
 ```sh
 PERMIT_RECORDING_PROFILE=riverglen-prior-renewal tests/e2e-pw/record-permit-scenario.sh
 ```
 
-The profile starts in a disposable clean store. It rejects an unmatched CSV row, imports a verified replacement, checks customer isolation and draft reuse, then exercises the selected Riverglen revision through simulated QR Ph, receipt, and release. The live pilot stays inactive.
+The profile starts in a disposable clean store. It queues an unmatched CSV row and verifies the permit is hidden until staff approve the customer match. It checks customer isolation, duplicate import rejection, repeated match approval, and draft reuse, then exercises the selected Riverglen revision through simulated QR Ph, receipt, and release. The live pilot stays inactive.
 
 ### Correct a signed renewal before QR Ph is issued
 

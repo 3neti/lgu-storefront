@@ -21,11 +21,13 @@ final class PriorPermitImportController
 
     private const SESSION_KEY = 'prior-permit-import-review';
 
+    private const MATCH_SESSION_KEY = 'prior-permit-customer-match-review';
+
     public function show(): View
     {
         $this->requireDevelopment();
 
-        return view('business-permits.prior-permit-import', ['columns' => self::COLUMNS]);
+        return $this->page();
     }
 
     public function preview(Request $request, PermitClassifications $classifications): View
@@ -54,7 +56,7 @@ final class PriorPermitImportController
                 $row = array_combine(self::COLUMNS, array_map('trim', $values));
                 $validator = Validator::make($row, [
                     'permit_number' => 'required|string|max:100',
-                    'customer_email' => 'required|email|max:255',
+                    'customer_email' => 'nullable|email|max:255',
                     'source_reference' => 'required|string|max:160',
                     'issued_on' => 'required|date_format:Y-m-d|before_or_equal:today',
                     'valid_until' => 'required|date_format:Y-m-d|after_or_equal:issued_on',
@@ -73,9 +75,8 @@ final class PriorPermitImportController
                 $this->check(count($codes) === count(array_unique($codes)) && ! array_diff($codes, array_keys($names)), "Row {$line} must list distinct classification codes from Lines of Business.");
                 $row['activities'] = array_replace(array_flip($codes), array_intersect_key($names, array_flip($codes)));
                 $customer = $this->matchedCustomer($row['customer_email']);
-                $this->check($customer !== null, "Row {$line} needs one active, verified customer account matching the email.");
-                $row['customer_id'] = $customer->id;
-                $row['customer_name'] = trim($customer->first_name.' '.$customer->last_name);
+                $row['customer_id'] = $customer?->id;
+                $row['customer_name'] = $customer ? trim($customer->first_name.' '.$customer->last_name) : null;
                 $this->check($this->availableNumber($row['permit_number']), "Row {$line} uses a permit number already on file.");
                 $rows[] = $row;
             }
@@ -90,7 +91,7 @@ final class PriorPermitImportController
             'expires' => now()->addMinutes(15)->timestamp, 'rows' => $rows,
         ]);
 
-        return view('business-permits.prior-permit-import', ['columns' => self::COLUMNS, 'rows' => $rows, 'token' => $token]);
+        return $this->page(compact('rows', 'token'));
     }
 
     public function apply(Request $request): RedirectResponse
@@ -104,8 +105,10 @@ final class PriorPermitImportController
         try {
             DB::transaction(function () use ($review) {
                 foreach ($review['rows'] as $row) {
-                    $customer = $this->matchedCustomer($row['customer_email'], lock: true);
-                    $this->check($customer && $customer->id === $row['customer_id'], 'A matched account changed. Review the CSV again.');
+                    if ($row['customer_id'] !== null) {
+                        $customer = $this->matchedCustomer($row['customer_email'], lock: true);
+                        $this->check($customer && $customer->id === $row['customer_id'], 'A matched account changed. Review the CSV again.');
+                    }
                     $this->check($this->availableNumber($row['permit_number']), 'A permit number is already on file. Review the CSV again.');
                     DB::table('permit_prior_imports')->insert(array_intersect_key($row, array_flip([
                         'permit_number', 'customer_id', 'source_reference', 'issued_on', 'valid_until',
@@ -116,8 +119,11 @@ final class PriorPermitImportController
                             array_keys($row['activities']),
                             array_values($row['activities']),
                         ), JSON_THROW_ON_ERROR),
+                        'register_email' => $row['customer_email'] ?: null,
                         'imported_by' => $review['actor'],
                         'imported_at' => now(),
+                        'matched_by' => $row['customer_id'] === null ? null : $review['actor'],
+                        'matched_at' => $row['customer_id'] === null ? null : now(),
                     ]);
                 }
             }, attempts: 3);
@@ -125,14 +131,74 @@ final class PriorPermitImportController
             $this->check(false, 'A permit number is already on file. Review the CSV again.');
         }
 
+        $pending = count(array_filter($review['rows'], fn ($row) => $row['customer_id'] === null));
+
         return redirect()->route('admin.permit-commissioning.prior-permits.show')
-            ->with('status', 'Imported '.count($review['rows']).' prior permit records.');
+            ->with('status', 'Prior permits imported: '.count($review['rows']).'. Pending matches: '.$pending.'.');
+    }
+
+    public function previewMatch(Request $request, int $prior): View
+    {
+        $this->requireDevelopment();
+        $request->session()->forget(self::MATCH_SESSION_KEY);
+        $permit = DB::table('permit_prior_imports')->whereNull('customer_id')->find($prior);
+        abort_unless($permit, 404);
+
+        $email = $request->validate(['customer_email' => 'required|email|max:255'])['customer_email'];
+        $customer = $this->matchedCustomer($email);
+        $this->check($customer !== null, 'Enter the email of one active, verified customer account.');
+        $matchToken = bin2hex(random_bytes(32));
+        $request->session()->put(self::MATCH_SESSION_KEY, [
+            'token' => $matchToken, 'actor' => (int) auth('admin')->id(), 'prior' => $prior,
+            'expires' => now()->addMinutes(15)->timestamp, 'customer_id' => $customer->id, 'email' => $email,
+        ]);
+
+        return $this->page(['matchPermit' => $permit, 'matchCustomer' => $customer, 'matchToken' => $matchToken]);
+    }
+
+    public function approveMatch(Request $request, int $prior): RedirectResponse
+    {
+        $this->requireDevelopment();
+        $input = $request->validate(['token' => 'required|string|size:64', 'confirmed' => 'accepted']);
+        $review = $request->session()->get(self::MATCH_SESSION_KEY);
+        $this->check($review && $review['prior'] === $prior && $review['actor'] === (int) auth('admin')->id()
+            && $review['expires'] > now()->timestamp && hash_equals($review['token'], $input['token']), 'Review the customer match again before approving.');
+
+        $matched = DB::transaction(function () use ($prior, $review) {
+            $permit = DB::table('permit_prior_imports')->lockForUpdate()->find($prior);
+            abort_unless($permit, 404);
+            if ($permit->customer_id !== null) {
+                $this->check($permit->customer_id === $review['customer_id'], 'This permit is already linked to a different customer.');
+
+                return false;
+            }
+
+            $customer = $this->matchedCustomer($review['email'], lock: true);
+            $this->check($customer && $customer->id === $review['customer_id'], 'The customer account changed. Review the match again.');
+            DB::table('permit_prior_imports')->where('id', $prior)->update([
+                'customer_id' => $customer->id, 'matched_by' => $review['actor'], 'matched_at' => now(),
+            ]);
+
+            return true;
+        }, attempts: 3);
+
+        return redirect()->route('admin.permit-commissioning.prior-permits.show')
+            ->with('status', $matched ? 'Customer match approved.' : 'This customer match was already approved.');
+    }
+
+    private function page(array $data = []): View
+    {
+        return view('business-permits.prior-permit-import', $data + [
+            'columns' => self::COLUMNS,
+            'pendingPermits' => DB::table('permit_prior_imports')->whereNull('customer_id')->oldest('id')
+                ->paginate(20)->withPath(route('admin.permit-commissioning.prior-permits.show')),
+        ]);
     }
 
     private function matchedCustomer(string $email, bool $lock = false): ?object
     {
         $matches = DB::table('customers')->where('email', $email)->where('status', true)->where('is_verified', true)
-            ->when($lock, fn ($query) => $query->lockForUpdate())->limit(2)->get(['id', 'first_name', 'last_name']);
+            ->when($lock, fn ($query) => $query->lockForUpdate())->limit(2)->get(['id', 'email', 'first_name', 'last_name']);
 
         return $matches->count() === 1 ? $matches->first() : null;
     }

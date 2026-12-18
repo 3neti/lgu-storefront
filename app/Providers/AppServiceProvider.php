@@ -98,6 +98,8 @@ class AppServiceProvider extends ServiceProvider
                 'admin.permit-commissioning.prior-permits.show',
                 'admin.permit-commissioning.prior-permits.preview',
                 'admin.permit-commissioning.prior-permits.apply',
+                'admin.permit-commissioning.prior-permits.match.preview',
+                'admin.permit-commissioning.prior-permits.match.approve',
                 'admin.permit-commissioning.renewal-fees.show',
                 'admin.permit-commissioning.renewal-fees.preview',
                 'admin.permit-commissioning.renewal-fees.publish',

@@ -105,6 +105,10 @@ Route::prefix(config('app.admin_url'))->middleware(['admin', NoCacheMiddleware::
     Route::get('/permit-workflow/prior-permits', [PriorPermitImportController::class, 'show'])->name('admin.permit-commissioning.prior-permits.show');
     Route::post('/permit-workflow/prior-permits/preview', [PriorPermitImportController::class, 'preview'])->name('admin.permit-commissioning.prior-permits.preview');
     Route::post('/permit-workflow/prior-permits/import', [PriorPermitImportController::class, 'apply'])->name('admin.permit-commissioning.prior-permits.apply');
+    Route::post('/permit-workflow/prior-permits/{prior}/match/preview', [PriorPermitImportController::class, 'previewMatch'])
+        ->whereNumber('prior')->name('admin.permit-commissioning.prior-permits.match.preview');
+    Route::post('/permit-workflow/prior-permits/{prior}/match/approve', [PriorPermitImportController::class, 'approveMatch'])
+        ->whereNumber('prior')->name('admin.permit-commissioning.prior-permits.match.approve');
     Route::get('/permit-workflow/renewal-fees', [RenewalFeeController::class, 'show'])->name('admin.permit-commissioning.renewal-fees.show');
     Route::post('/permit-workflow/renewal-fees/preview', [RenewalFeeController::class, 'preview'])->name('admin.permit-commissioning.renewal-fees.preview');
     Route::post('/permit-workflow/renewal-fees/publish', [RenewalFeeController::class, 'publish'])->name('admin.permit-commissioning.renewal-fees.publish');

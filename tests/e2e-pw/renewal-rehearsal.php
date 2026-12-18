@@ -60,6 +60,7 @@ if ($mode === 'setup') {
         'database/migrations/2026_12_18_150000_create_renewal_treasury_resolutions.php',
         'database/migrations/2026_12_18_160000_track_renewal_payment_correction_checks.php',
         'database/migrations/2026_12_18_170000_create_imported_prior_permits.php',
+        'database/migrations/2026_12_18_180000_add_pending_matches_to_prior_permits.php',
     ];
     if (Artisan::call('migrate', ['--path' => $migrations, '--force' => true]) !== 0) {
         throw new RuntimeException(Artisan::output());
@@ -353,6 +354,9 @@ $checks = [
     'prior permit evidence remains intact' => $imported
         ? (int) DB::table('permit_prior_imports')->where('id', $result['priorImport'])->value('customer_id') === $fixture['customerId']
             && (int) DB::table('permit_prior_imports')->where('id', $result['priorImport'])->value('imported_by') === $fixture['staff']['preparer']['id']
+            && (int) DB::table('permit_prior_imports')->where('id', $result['priorImport'])->value('matched_by') === $fixture['staff']['preparer']['id']
+            && DB::table('permit_prior_imports')->where('id', $result['priorImport'])->value('matched_at') !== null
+            && DB::table('permit_prior_imports')->where('permit_number', $fixture['permit'])->count() === 1
             && $declaration['renewal']['prior_import_id'] === $result['priorImport']
             && DB::table('business_permit_applications')->where('renews_prior_import_id', $result['priorImport'])->count() === 1
             && ! DB::table('business_permit_issuances')->where('permit_number', $fixture['permit'])->exists()
