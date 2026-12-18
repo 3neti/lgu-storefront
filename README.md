@@ -117,13 +117,21 @@ PERMIT_RECORDING_PROFILE=building-corrections tests/e2e-pw/record-permit-scenari
 
 The Chromium correction profile replaces the site plan and compares both downloads with their original bytes. It tests applicant ownership, the Engineering and approval gates, the pinned ₱300.30 simulated checkout and Bagisto invoice, and the receipt and released permit PDFs.
 
-After approval and before QR Ph issuance, the assigned Building Permit Engineering officer can use **Return approved Building Permit for document correction** on the office coordination page. This supersedes the approval and cancels any unused Bagisto checkout. The applicant uploads the replacement, Engineering records its re-review, and staff prepare, verify, and approve a new assessment under the original fee revision. An issued QR Ph is ineligible for this correction path.
+After approval and before QR Ph issuance, the assigned Building Permit Engineering officer can use **Return approved Building Permit for document correction** on the office coordination page. This supersedes the approval and cancels any unused Bagisto checkout. The applicant uploads the replacement, Engineering records its re-review, and staff prepare, verify, and approve a new assessment under the original fee revision. If QR Ph has already been issued, Treasury must reconcile it before Engineering can return the application. Only a provider-confirmed final-unpaid outcome permits a replacement checkout. Pending payments stay on hold, and confirmed payments proceed through Treasury collection and receipt.
 
 ```sh
 PERMIT_RECORDING_PROFILE=building-approved-corrections tests/e2e-pw/record-permit-scenario.sh
 ```
 
 The Chromium profile verifies HTTP 410 on the old checkout, a canceled order with zero invoices, a matching paid replacement invoice for ₱300.30, and the final PDFs.
+
+To rehearse issued Building Permit QR Ph reconciliation, run:
+
+```sh
+PERMIT_RECORDING_PROFILE=building-issued-qr tests/e2e-pw/record-permit-scenario.sh
+```
+
+The runner uses separate disposable stores for confirmed, final-unpaid, and pending outcomes. It retries each Treasury check, keeps the original payment and invoice for confirmed cases, and preserves the hold for pending cases. For final unpaid, it verifies Engineering re-review, the canceled original checkout, and a single paid replacement invoice for the pinned ₱300.30 fee.
 
 ## Renewal calculator
 

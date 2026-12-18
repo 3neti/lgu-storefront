@@ -112,12 +112,7 @@ class ApplicationWorkflow
                         throw ValidationException::withMessages(['correction' => 'Payment is being processed. Retry after it finishes.']);
                     }
                     $paymentLock = $lock;
-                    $unused = $payment->status === 'ready' && ! $payment->pay_code && ! $payment->attempt_reference;
-                    $closedUnpaid = $payment->status === 'closed_unpaid' && $payment->renewal_correction_started_at
-                        && $payment->provider_checked_at && ! $payment->provider_confirmed_at
-                        && (int) $payment->provider_target_minor === (int) $payment->amount_minor
-                        && $payment->provider_collected_minor !== null && (int) $payment->provider_collected_minor === 0;
-                    if (! $unused && ! $closedUnpaid) {
+                    if (! PaymentWorkflow::canReturnForCorrection($payment)) {
                         throw ValidationException::withMessages(['correction' => 'Treasury must reconcile any issued QR Ph and confirm it is closed unpaid before returning the renewal.']);
                     }
                     app(PermitOrderWorkflow::class)->cancelUnpaidCheckout($assessment, $payment);

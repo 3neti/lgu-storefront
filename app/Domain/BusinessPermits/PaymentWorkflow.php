@@ -99,20 +99,41 @@ class PaymentWorkflow
 
     public function reconcileRenewalCorrection(int $paymentId, int $staffId): void
     {
-        abort_unless(app()->environment('local', 'testing'), 404);
-        abort_if(app(PilotActivation::class)->current(), 409);
-        $this->reconcile($paymentId, 'admin', $staffId, forCorrection: true);
+        $this->reconcileIssuedCorrection($paymentId, $staffId, 'renewal');
     }
 
-    private function reconcile(int $paymentId, string $actorType, int $actorId, bool $forCorrection = false): void
+    public function reconcileBuildingCorrection(int $paymentId, int $staffId): void
     {
-        Cache::lock('permit-payment:'.$paymentId, 120)->block(5, function () use ($paymentId, $actorType, $actorId, $forCorrection) {
+        $this->reconcileIssuedCorrection($paymentId, $staffId, 'building');
+    }
+
+    public static function canReturnForCorrection(?object $payment): bool
+    {
+        return ! $payment
+            || ($payment->status === 'ready' && ! $payment->pay_code && ! $payment->attempt_reference)
+            || ($payment->status === 'closed_unpaid' && $payment->renewal_correction_started_at
+                && $payment->provider_checked_at && ! $payment->provider_confirmed_at
+                && (int) $payment->provider_target_minor === (int) $payment->amount_minor
+                && $payment->provider_collected_minor !== null && (int) $payment->provider_collected_minor === 0);
+    }
+
+    private function reconcileIssuedCorrection(int $paymentId, int $staffId, string $service): void
+    {
+        abort_unless(app()->environment('local', 'testing'), 404);
+        abort_if(app(PilotActivation::class)->current(), 409);
+        $this->reconcile($paymentId, 'admin', $staffId, $service);
+    }
+
+    private function reconcile(int $paymentId, string $actorType, int $actorId, ?string $correctionService = null): void
+    {
+        Cache::lock('permit-payment:'.$paymentId, 120)->block(5, function () use ($paymentId, $actorType, $actorId, $correctionService) {
+            $forCorrection = $correctionService !== null;
             $payment = $this->paymentForActor($paymentId, $actorType, $actorId);
             $this->validateCurrent($payment);
             $assessment = DB::table('business_permit_assessments')->find($payment->assessment_id);
             $pin = app(PermitRulePin::class)->find($assessment->application_id);
             if ($forCorrection) {
-                abort_unless(isset($pin['renewal']) && $payment->attempt_reference && $payment->pay_code, 404);
+                abort_unless(isset($pin[$correctionService]) && $payment->attempt_reference && $payment->pay_code, 404);
             }
             if ($payment->status === 'provider_confirmed') {
                 app(PermitOrderWorkflow::class)->invoiceIfLinked($payment);
@@ -128,6 +149,7 @@ class PaymentWorkflow
             }
             $this->requireDevelopmentSimulation($assessment, $pin);
             app(PermitOrderWorkflow::class)->checkBeforePayment($assessment);
+            // The existing correction hold timestamp is shared by both permit workflows.
             if ($forCorrection && ! $payment->renewal_correction_started_at) {
                 DB::transaction(function () use ($paymentId, $actorId) {
                     DB::table('business_permit_payment_requests')->where('id', $paymentId)->update([

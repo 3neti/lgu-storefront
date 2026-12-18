@@ -54,8 +54,8 @@ final class BuildingDocumentCorrections
                     $lock = Cache::lock('permit-payment:'.$payment->id, 120);
                     $this->require($lock->get(), 'Payment is being processed. Retry after it finishes.');
                     $paymentLock = $lock;
-                    $this->require($payment->status === 'ready' && ! $payment->pay_code && ! $payment->attempt_reference,
-                        'Building Permit corrections after approval require an unused checkout. QR Ph has already been issued or payment is under review.');
+                    $this->require(PaymentWorkflow::canReturnForCorrection($payment),
+                        'Treasury must reconcile any issued QR Ph and confirm it is closed unpaid before returning the Building Permit.');
                     app(PermitOrderWorkflow::class)->cancelUnpaidCheckout($assessment, $payment);
                 }
                 $correction = $this->recordRequest($application->id, $work->id, $actor, $actorName, $kind, $reason, $assessmentId);

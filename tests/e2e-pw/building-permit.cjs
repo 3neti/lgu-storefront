@@ -6,7 +6,12 @@ const { execFileSync } = require('node:child_process');
 const base = process.env.PERMIT_RECORDING_URL;
 const evidence = process.env.PERMIT_RECORDING_DIR;
 const corrections = process.env.PERMIT_RECORDING_PROFILE === 'building-corrections';
-const approvedCorrections = process.env.PERMIT_RECORDING_PROFILE === 'building-approved-corrections';
+const issuedOutcome =
+    process.env.PERMIT_RECORDING_PROFILE === 'building-issued-qr'
+        ? process.env.PERMIT_RECORDING_BUILDING_OUTCOME
+        : null;
+const approvedCorrections =
+    process.env.PERMIT_RECORDING_PROFILE === 'building-approved-corrections' || issuedOutcome === 'final_unpaid';
 const fixture = JSON.parse(fs.readFileSync(path.join(evidence, 'Building rehearsal fixture.json')));
 const button = (page, name) => page.getByRole('button', { name });
 const field = (page, name) => page.locator(`[name="${name}"]`);
@@ -122,6 +127,70 @@ async function login(browser, which, email) {
     await page.waitForURL((url) => !url.pathname.endsWith('/login'));
     return page;
 }
+async function reconcileIssuedBuilding(customer, engineer, treasury, edit, officeUrl, paymentLink) {
+    await customer.goto(edit);
+    await paymentLink.click();
+    await button(customer, /Generate QR Ph/).click();
+    const qr = customer.getByRole('img', { name: 'QR Ph payment instructions' });
+    await qr.waitFor();
+    const checkout = customer.url();
+    const payment = Number(new URL(checkout).pathname.split('/').at(-1));
+    await screenshot(customer, '03a-original-issued-qr.png');
+
+    await engineer.goto(officeUrl);
+    const returnButton = button(engineer, 'Return approved Building Permit for document correction');
+    assert.equal(await returnButton.count(), 0);
+    const denyReturn = () =>
+        rejectWrite(engineer, new URL(officeUrl).pathname, /Treasury must reconcile any issued QR Ph/i, 422, {
+            action: 'correct-approved-document',
+            kind: 'site_plan',
+            reason: 'Test attempted return before final unpaid confirmation.',
+        });
+    await denyReturn();
+    const treasuryPath = '/admin/permit-treasury/' + payment;
+    await treasury.goto(base + '/admin/permit-treasury');
+    await treasury
+        .getByRole('row')
+        .filter({ hasText: 'Building smoke project' })
+        .locator('a[href$="' + treasuryPath + '"]')
+        .click();
+    const form = treasury.locator('form[action$="/building-payment/reconcile"]');
+    const endpoint = await form.getAttribute('action');
+    const token = await field(form, '_token').inputValue();
+    await button(form, 'Reconcile original QR for correction').click();
+    const message = {
+        confirmed: 'Original payment confirmed.',
+        final_unpaid: 'Provider closed the original request unpaid.',
+        pending: 'Original payment is pending or requires review.',
+    }[issuedOutcome];
+    assert.ok(message);
+    await treasury.getByRole('status').filter({ hasText: message }).waitFor();
+    const retry = await treasury.request.post(endpoint, { form: { _token: token } });
+    assert.equal(retry.status(), 200);
+    assert.ok((await retry.text()).includes(message));
+    await treasury.reload();
+    await screenshot(treasury, '03b-issued-qr-treasury-status.png');
+
+    await customer.goto(checkout);
+    assert.equal(await qr.count(), 0);
+    assert.equal(await button(customer, /Generate QR Ph/).count(), 0);
+    await engineer.goto(officeUrl);
+    if (issuedOutcome === 'final_unpaid') {
+        await customer.getByText(/original QR Ph request was closed unpaid/).waitFor();
+        await returnButton.waitFor();
+    } else {
+        assert.equal(await returnButton.count(), 0);
+        await denyReturn();
+        if (issuedOutcome === 'pending') {
+            await customer.getByText(/Treasury is reconciling this QR Ph request/).waitFor();
+            await screenshot(customer, '03c-applicant-payment-hold.png');
+        } else {
+            await customer.getByText(/Payment confirmed by the provider/).waitFor();
+        }
+    }
+    return { checkout, payment };
+}
+
 async function approveBuildingAssessment(admin, verifier, approver, customer, project, paymentLink) {
     await admin.goto(base + '/admin/permit-assessments');
     const row = admin.getByRole('row').filter({ hasText: project });
@@ -254,14 +323,37 @@ async function approveBuildingAssessment(admin, verifier, approver, customer, pr
         let oldAssessment;
         let oldPayment;
         let oldCheckout;
+        const issued = issuedOutcome
+            ? await reconcileIssuedBuilding(customer, engineer, unassigned, edit, officeUrl, paymentLink)
+            : null;
+        if (issuedOutcome === 'pending') {
+            fs.writeFileSync(
+                path.join(evidence, 'Building rehearsal result.json'),
+                JSON.stringify(
+                    {
+                        application: Number(id),
+                        pinnedRevision,
+                        replacementRevision,
+                        assessment: approved.assessment,
+                        payment: issued.payment,
+                        issuedOutcome,
+                    },
+                    null,
+                    2
+                )
+            );
+            return;
+        }
         if (approvedCorrections) {
             await customer.goto(edit);
             await paymentLink.click();
             oldCheckout = customer.url();
             oldPayment = Number(new URL(oldCheckout).pathname.split('/').at(-1));
             oldAssessment = approved.assessment;
-            await button(customer, /Generate QR Ph/).waitFor();
-            await screenshot(customer, '03a-approved-checkout-before-correction.png');
+            if (!issued) {
+                await button(customer, /Generate QR Ph/).waitFor();
+                await screenshot(customer, '03a-approved-checkout-before-correction.png');
+            }
             await customer.goto(edit);
             await engineer.goto(officeUrl);
             correction = await replaceSitePlan(admin, engineer, customer, otherCustomer, id, officeUrl, paymentLink);
@@ -297,19 +389,30 @@ async function approveBuildingAssessment(admin, verifier, approver, customer, pr
             assert.notEqual(Number(payment), oldPayment);
             assert.equal((await customer.request.get(oldCheckout)).status(), 410);
         }
-        await button(customer, /Generate QR Ph/).click();
-        await customer.getByRole('img', { name: 'QR Ph payment instructions' }).waitFor();
-        if (approvedCorrections) {
-            await engineer.goto(officeUrl);
-            assert.equal(await button(engineer, 'Return approved Building Permit for document correction').count(), 0);
-            await rejectWrite(engineer, new URL(officeUrl).pathname, /QR Ph has already been issued/i, 422, {
-                action: 'correct-approved-document',
-                kind: 'site_plan',
-                reason: 'Late return attempt for the rehearsal.',
-            });
+        if (issuedOutcome !== 'confirmed') {
+            await button(customer, /Generate QR Ph/).click();
+            await customer.getByRole('img', { name: 'QR Ph payment instructions' }).waitFor();
+            if (approvedCorrections) {
+                await engineer.goto(officeUrl);
+                assert.equal(
+                    await button(engineer, 'Return approved Building Permit for document correction').count(),
+                    0
+                );
+                await rejectWrite(
+                    engineer,
+                    new URL(officeUrl).pathname,
+                    /Treasury must reconcile any issued QR Ph/i,
+                    422,
+                    {
+                        action: 'correct-approved-document',
+                        kind: 'site_plan',
+                        reason: 'Late return attempt for the rehearsal.',
+                    }
+                );
+            }
+            await screenshot(customer, '04-simulated-qr.png');
+            await button(customer, /Check payment status/).click();
         }
-        await screenshot(customer, '04-simulated-qr.png');
-        await button(customer, /Check payment status/).click();
         await customer.getByText(/Payment confirmed by the provider/).waitFor();
         const orderLink = await customer.getByRole('link', { name: 'View Bagisto order' }).getAttribute('href');
         const order = new URL(orderLink, base).pathname.split('/').at(-1);
@@ -399,6 +502,7 @@ async function approveBuildingAssessment(admin, verifier, approver, customer, pr
                     correction,
                     oldAssessment,
                     oldPayment,
+                    issuedOutcome,
                     permitNumber,
                     receipt,
                 },

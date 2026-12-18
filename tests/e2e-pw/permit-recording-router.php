@@ -61,12 +61,28 @@ $app->singleton(XChangePartnerClient::class, fn () => new class extends XChangeP
 });
 Http::preventStrayRequests();
 $profile = getenv('PERMIT_RECORDING_PROFILE');
-if (in_array($profile, ['building-browser', 'building-corrections', 'building-approved-corrections'], true)) {
+if (in_array($profile, ['building-browser', 'building-corrections', 'building-approved-corrections', 'building-issued-qr'], true)) {
     $app->singleton(XChangePartnerClient::class, fn () => new class extends LocalPermitSimulation
     {
         public function enabled(): bool
         {
             return true;
+        }
+
+        public function inquiry(object $payment, string $code): array
+        {
+            $result = parent::inquiry($payment, $code);
+            if (getenv('PERMIT_RECORDING_PROFILE') !== 'building-issued-qr'
+                || (int) DB::table('business_permit_assessments')->where('id', $payment->assessment_id)->value('revision') !== 1) {
+                return $result;
+            }
+
+            return match (getenv('PERMIT_RECORDING_BUILDING_OUTCOME')) {
+                'confirmed' => $result,
+                'pending' => array_replace($result, ['collected_total_minor' => 0, 'is_fully_collected' => false, 'is_terminal' => false]),
+                'final_unpaid' => array_replace($result, ['collected_total_minor' => 0, 'is_fully_collected' => false, 'cannot_accept_payment' => true]),
+                default => throw new RuntimeException('Choose a supported Building Permit rehearsal outcome.'),
+            };
         }
     });
 }

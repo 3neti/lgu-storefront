@@ -7,6 +7,12 @@
         <h1 class="text-xl font-semibold">Office coordination</h1>
         @if(session('status')) <p role="status" class="permit-admin__notice permit-admin__notice--success">{{ session('status') }}</p> @endif
         @foreach($errors->all() as $error) <p role="alert" class="permit-admin__notice permit-admin__notice--error">{{ $error }}</p> @endforeach
+        @if ($buildingTreasuryPayment)
+            <p>Replacement checkout stays on hold while Treasury verifies the issued QR Ph.</p>
+            @if (bouncer()->hasPermission('permit-treasury'))
+                <a href="{{ route('admin.permit-treasury.show', $buildingTreasuryPayment) }}">Open Treasury reconciliation</a>
+            @endif
+        @endif
         @if ($correction)
             <p>Current charge classification: {{ $correction->corrected_name }} ({{ $correction->corrected_sku }}). {{ $correction->reason }}</p>
         @endif
