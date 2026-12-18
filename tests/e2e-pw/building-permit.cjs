@@ -945,6 +945,50 @@ async function finishTreasuryHandoff(pages, scenario, { payment, assessmentUrl }
     };
 }
 
+async function commissionHandoffRoles(page) {
+    const municipality = 'riverglen-development';
+    const assignments = base + '/admin/permit-workflow/assignments?municipality=' + municipality;
+    await page.goto(base + '/admin/permit-workflow/starters');
+    await field(page, 'municipality').fill(municipality);
+    await button(page, 'Preview starter import').click();
+    await page.getByText('Create · ' + municipality + ' · Treasury collection and receipts', { exact: false }).waitFor();
+    await screenshot(page, 'role-commissioning-starter-preview.png');
+    await button(page, 'Confirm starter import').click();
+    await page.getByText('Starter records imported. Existing offices and roles were preserved.', { exact: true }).waitFor();
+    const staffCard = label => page.locator('section').filter({ has: page.getByRole('heading', { name: label + ' · Active', exact: true }) });
+    for (const entry of Object.values(fixture.commissionedRoles)) {
+        await page.goto(assignments);
+        const card = staffCard(entry.label);
+        await card.getByText('Current role: Recording only', { exact: true }).waitFor();
+        const roleSelect = field(card, 'role_id');
+        const roleOption = roleSelect.getByRole('option', { name: entry.name, exact: true });
+        if (entry.edit) {
+            const id = await roleOption.getAttribute('value');
+            const edit = base + '/admin/settings/roles/edit/' + id;
+            await page.goto(edit);
+            const form = new URLSearchParams({ _method: 'PUT', name: entry.name,
+                description: 'Municipal permit workflow starter role', permission_type: 'custom' });
+            for (const permission of entry.permissions) form.append('permissions[]', permission);
+            const cookie = (await page.context().cookies(base)).find(({ name }) => name === 'XSRF-TOKEN');
+            assert.ok(cookie);
+            const save = await page.request.post(edit, {
+                headers: { 'Content-Type': 'application/x-www-form-urlencoded', 'X-XSRF-TOKEN': decodeURIComponent(cookie.value) },
+                data: form.toString(), maxRedirects: 0,
+            });
+            assert.equal(save.status(), 302);
+            await page.goto(assignments);
+        }
+        await roleSelect.selectOption({ label: entry.name });
+        await button(card, 'Save role').click();
+        await card.getByText('Current role: ' + entry.name, { exact: true }).waitFor();
+    }
+    const engineering = staffCard(fixture.commissionedRoles.engineering.label);
+    const office = engineering.locator('form').filter({ hasText: 'Engineering · Unassigned' });
+    await button(office, 'Assign membership').click();
+    await engineering.getByText('Engineering · Assigned', { exact: false }).waitFor();
+    await screenshot(page, 'role-commissioning-engineering-membership.png');
+}
+
 async function restrictedHandoffPages(browser, pages) {
     const staff = await Promise.all(['assessment', 'assessment-verifier', 'assessment-approver', 'engineering', 'treasury', 'release']
         .map(role => login(browser, 'admin', role + '-handoff@recording.test')));
@@ -1622,6 +1666,7 @@ async function renewReleasedBusiness(pages, originalId, priorPermit) {
                     fee: '925.00', sku: 'SERVICE-DEMOLITION-PERMIT', line: 'Demolition Permit fee', engineering: true,
                     pending: true, revision: replacementRevision,
                 };
+                if (fixture.commissionedRoles) await commissionHandoffRoles(admin);
                 const handoffPages = restrictedTreasury ? await restrictedHandoffPages(browser, pages) : pages;
                 const pendingPayment = await fulfillBaseline(handoffPages, pendingDemolition);
                 const completed = [

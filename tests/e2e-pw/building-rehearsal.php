@@ -51,12 +51,13 @@ $fulfillAll = $fourServices && getenv('PERMIT_RECORDING_FULFILL_ALL') === '1';
 $renewBusiness = $fulfillAll && getenv('PERMIT_RECORDING_RENEW_BUSINESS') === '1';
 $treasuryExceptions = $renewBusiness && getenv('PERMIT_RECORDING_TREASURY_HANDOFF') === '1' && getenv('PERMIT_RECORDING_TREASURY_EXCEPTIONS') === '1';
 $restrictedTreasury = $treasuryExceptions && getenv('PERMIT_RECORDING_TREASURY_ROLES') === '1';
+$commissionRoles = $restrictedTreasury && getenv('PERMIT_RECORDING_COMMISSION_ROLES') === '1';
 $fixturePath = $directory.'/Building rehearsal fixture.json';
 if (($argv[1] ?? '') === 'setup') {
     if (Product::query()->exists() || DB::table('business_permit_applications')->exists() || app(BuildingPermits::class)->selected() || app(ExcavationPermits::class)->selected() || app(DemolitionPermits::class)->selected()) {
         throw new RuntimeException('The Building Permit browser rehearsal must start with an empty catalogue and no applications or selected rules.');
     }
-    $fixture = DB::transaction(function () use ($riverglen, $excavation, $demolition, $guardedWorkflow, $fourServices, $fulfillAll, $renewBusiness, $treasuryExceptions, $restrictedTreasury) {
+    $fixture = DB::transaction(function () use ($riverglen, $excavation, $demolition, $guardedWorkflow, $fourServices, $fulfillAll, $renewBusiness, $treasuryExceptions, $restrictedTreasury, $commissionRoles) {
         $staff = DB::table('admins')->pluck('id', 'email');
         $municipality = ($riverglen || $excavation || $demolition) ? 'riverglen-development' : 'building-browser';
         $office = DB::table('permit_offices')->insertGetId(['municipality_key' => $municipality, 'code' => 'engineering', 'name' => 'Engineering']);
@@ -136,16 +137,22 @@ if (($argv[1] ?? '') === 'setup') {
                     $permissions[] = 'permit-assessments';
                 }
                 $label = 'Handoff '.ucwords(str_replace('-', ' ', $key));
-                $role = DB::table('roles')->insertGetId([
+                $role = $commissionRoles ? 1 : DB::table('roles')->insertGetId([
                     'name' => $label, 'permission_type' => 'custom',
                     'permissions' => json_encode(array_values(array_unique($permissions)), JSON_THROW_ON_ERROR),
                 ]);
+                if ($commissionRoles) {
+                    $fixture['commissionedRoles'][$key] = [
+                        'label' => $label, 'template' => $roleTemplates[0], 'name' => $municipality.' · '.$templates[$roleTemplates[0]]['name'],
+                        'permissions' => array_values(array_unique($permissions)), 'edit' => $permissions !== $templates[$roleTemplates[0]]['permissions'],
+                    ];
+                }
                 $account = DB::table('admins')->insertGetId([
                     'name' => $label, 'email' => $key.'-handoff@recording.test',
                     'password' => Hash::make('RecordingOnly2026!'), 'role_id' => $role, 'status' => true,
                 ]);
                 $fixture['handoffStaff'][$key] = $account;
-                if ($key === 'engineering') {
+                if ($key === 'engineering' && ! $commissionRoles) {
                     DB::table('permit_office_memberships')->insert(['office_id' => $office, 'admin_id' => $account]);
                 }
             }
@@ -533,6 +540,29 @@ if ($fulfillAll) {
                     ->whereIn('admins.id', array_values($staff))->get(['admins.id', 'admins.name', 'roles.permission_type', 'roles.permissions']);
                 if ($roles->count() !== count($staff) || $roles->contains(fn ($role) => $role->permission_type !== 'custom')) {
                     throw new RuntimeException('A handoff operation relied on an unrestricted account.');
+                }
+                if ($commissionRoles) {
+                    $imported = DB::table('permit_starter_roles')->where('municipality_key', 'riverglen-development')->pluck('role_id', 'template_code');
+                    $assigned = DB::table('admins')->whereIn('id', array_values($staff))->pluck('role_id', 'id');
+                    foreach ($fixture['commissionedRoles'] as $key => $commissioned) {
+                        $roleId = $imported->get($commissioned['template']);
+                        $permissions = DB::table('roles')->where('id', $roleId)->value('permissions');
+                        if (! $roleId || (int) $assigned[$staff[$key]] !== (int) $roleId
+                            || array_diff($commissioned['permissions'], json_decode($permissions, true, flags: JSON_THROW_ON_ERROR))
+                            || array_diff(json_decode($permissions, true, flags: JSON_THROW_ON_ERROR), $commissioned['permissions'])) {
+                            throw new RuntimeException('The staff account did not receive the expected imported role: '.$key);
+                        }
+                    }
+                    $membership = DB::table('permit_office_memberships as memberships')->join('permit_offices as offices', 'offices.id', '=', 'memberships.office_id')
+                        ->where('memberships.admin_id', $staff['engineering'])->where('memberships.active', true)
+                        ->where('offices.municipality_key', 'riverglen-development')->sole(['offices.code', 'memberships.admin_id']);
+                    if ($imported->count() !== 7 || $membership->code !== 'engineering') {
+                        throw new RuntimeException('Starter import or Engineering membership did not persist.');
+                    }
+                    file_put_contents($directory.'/Role commissioning audit.json', json_encode([
+                        'imported_roles' => $imported, 'staff_roles' => $assigned, 'engineering_membership' => $membership,
+                    ], JSON_THROW_ON_ERROR | JSON_PRETTY_PRINT).PHP_EOL);
+                    echo "Verified the seven imported starter roles, six Admin assignments, and Engineering membership.\n";
                 }
                 file_put_contents($directory.'/Treasury role handoff audit.json', json_encode([
                     'application' => $applicationId, 'roles' => $roles, 'assessment_preparer' => $approved->prepared_by,
