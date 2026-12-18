@@ -14,8 +14,20 @@
                 <p>Online renewals are unavailable. Contact your municipal business permits and licensing office to renew an existing permit.</p>
             @endif
         </section>
+        @if ($priorPermits->isNotEmpty())
+            <section class="civic-application__form" aria-label="Imported prior permits">
+                <h2>Imported prior permits</h2>
+                @foreach ($priorPermits as $prior)
+                    <form method="POST" action="{{ route('business-permits.prior.renew', $prior->id) }}">
+                        @csrf
+                        <p><strong>{{ json_decode($prior->details, true)['business_name'] }}</strong> · Permit {{ $prior->permit_number }} · Valid until {{ $prior->valid_until }}</p>
+                        <button type="submit" class="civic-button">Renew this permit</button>
+                    </form>
+                @endforeach
+            </section>
+        @endif
         @forelse ($applications as $application)
-            <a class="civic-application__item" href="{{ route('business-permits.edit', $application) }}"><span><strong>{{ $application->business_name ?: 'Untitled application' }}</strong><small>{{ $application->fee_name }}</small><small>{{ $application->renews_issuance_id ? 'Renewal · ' : '' }}{{ $application->status->label() }}</small></span><span>View →</span></a>
+            <a class="civic-application__item" href="{{ route('business-permits.edit', $application) }}"><span><strong>{{ $application->business_name ?: 'Untitled application' }}</strong><small>{{ $application->fee_name }}</small><small>{{ $application->isRenewal() ? 'Renewal · ' : '' }}{{ $application->status->label() }}</small></span><span>View →</span></a>
         @empty
             <div class="civic-application__form"><h2>No applications yet</h2><p>Choose a fee classification to start your first draft.</p><a class="civic-button" href="{{ route('shop.home.index') }}#fee-catalogue">Browse fee catalogue →</a></div>
         @endforelse

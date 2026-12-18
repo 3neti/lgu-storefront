@@ -25,7 +25,7 @@ use Illuminate\View\View;
 
 class BusinessPermitApplicationController extends Controller
 {
-    public function index(Request $request, PermitQuestionIntake $intake, PermitInbox $inbox): View
+    public function index(Request $request, PermitQuestionIntake $intake, PermitInbox $inbox, PermitRenewals $renewals): View
     {
         $pending = $request->session()->get(PermitQuestionIntake::SESSION_KEY);
         if ($pending) {
@@ -46,7 +46,12 @@ class BusinessPermitApplicationController extends Controller
 
         $unread = $inbox->messages(auth('customer')->id())->whereNull('reads.read_at')->count();
 
-        return view('business-permits.index', compact('applications', 'unread'));
+        $priorPermits = $renewals->enabled()
+            ? DB::table('permit_prior_imports')->where('customer_id', auth('customer')->id())
+                ->latest('id')->get(['id', 'permit_number', 'valid_until', 'details'])
+            : collect();
+
+        return view('business-permits.index', compact('applications', 'unread', 'priorPermits'));
     }
 
     public function create(Request $request): View
@@ -59,6 +64,13 @@ class BusinessPermitApplicationController extends Controller
         abort_unless($product, 404);
 
         return view('business-permits.form', ['application' => new BusinessPermitApplication, 'product' => $product]);
+    }
+
+    public function renewImported(int $prior, PermitRenewals $renewals): RedirectResponse
+    {
+        $draft = $renewals->startImported($prior, (int) auth('customer')->id());
+
+        return redirect()->route('business-permits.edit', $draft);
     }
 
     public function renew(BusinessPermitApplication $businessPermit, PermitRenewals $renewals): RedirectResponse
@@ -119,7 +131,7 @@ class BusinessPermitApplicationController extends Controller
             }
         }
 
-        if ($businessPermit->renews_issuance_id && app(RenewalTreasuryAdjustments::class)->holdsRelease($businessPermit->id)) {
+        if ($businessPermit->isRenewal() && app(RenewalTreasuryAdjustments::class)->holdsRelease($businessPermit->id)) {
             $permitPending = 'Permit release is on hold for a Treasury renewal correction.';
         }
 
@@ -137,7 +149,7 @@ class BusinessPermitApplicationController extends Controller
         $canRenew = $renewals->enabled() && $permit?->released_at && $renewals->releasedIssuance($businessPermit->id);
 
         $renewalAssessment = null;
-        if ($businessPermit->renews_issuance_id) {
+        if ($businessPermit->isRenewal()) {
             $approved = DB::table('business_permit_assessments')->where('application_id', $businessPermit->id)
                 ->where('status', 'approved')->first();
             if ($approved) {
@@ -152,7 +164,7 @@ class BusinessPermitApplicationController extends Controller
             'canRenew' => $canRenew, 'renewalAssessment' => $renewalAssessment,
             'receiptAvailable' => $receiptAvailable, 'permitPending' => $permitPending,
             'officeTask' => $officeTask, 'officeAssignment' => $officeAssignment,
-            'asksAboutAlterations' => ! $businessPermit->renews_issuance_id && $businessPermit->status === ApplicationStatus::Draft
+            'asksAboutAlterations' => ! $businessPermit->isRenewal() && $businessPermit->status === ApplicationStatus::Draft
                 && app(PermitRulePin::class)->asksAboutAlterations($businessPermit->fee_sku, (int) $businessPermit->customer_id),
         ]);
     }

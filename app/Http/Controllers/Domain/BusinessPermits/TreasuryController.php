@@ -28,7 +28,7 @@ class TreasuryController extends Controller
             ->leftJoin('business_permit_collections as collections', 'collections.payment_id', '=', 'payments.id')
             ->leftJoin('permit_renewal_treasury_adjustments as adjustments', 'adjustments.payment_id', '=', 'payments.id')
             ->where(fn ($query) => $query->where('payments.status', 'provider_confirmed')
-                ->orWhere(fn ($issued) => $issued->whereNotNull('applications.renews_issuance_id')
+                ->orWhere(fn ($issued) => $issued->where(fn ($source) => $source->whereNotNull('applications.renews_issuance_id')->orWhereNotNull('applications.renews_prior_import_id'))
                     ->whereNotNull('payments.attempt_reference')
                     ->whereIn('payments.status', ['awaiting_payment', 'review_required', 'closed_unpaid'])))
             ->select('payments.id', 'payments.amount_minor', 'payments.status as payment_status', 'payments.provider_confirmed_at', 'applications.business_name', 'applications.fee_name', 'collections.recorded_at as collection_recorded_at', 'collections.receipt_completed_at', 'adjustments.status as adjustment_status', 'adjustments.delta_minor as adjustment_delta_minor')
@@ -44,19 +44,20 @@ class TreasuryController extends Controller
             ->join('business_permit_assessments as assessments', 'assessments.id', '=', 'payments.assessment_id')
             ->join('business_permit_applications as applications', 'applications.id', '=', 'assessments.application_id')
             ->where('payments.id', $payment)->where(fn ($query) => $query->where('payments.status', 'provider_confirmed')
-            ->orWhere(fn ($issued) => $issued->whereNotNull('applications.renews_issuance_id')
+            ->orWhere(fn ($issued) => $issued->where(fn ($source) => $source->whereNotNull('applications.renews_issuance_id')->orWhereNotNull('applications.renews_prior_import_id'))
                 ->whereNotNull('payments.attempt_reference')
                 ->whereIn('payments.status', ['awaiting_payment', 'review_required', 'closed_unpaid'])))
-            ->select('payments.*', 'applications.id as application_id', 'applications.renews_issuance_id', 'applications.business_name', 'applications.owner_name', 'applications.fee_name')->first();
+            ->select('payments.*', 'applications.id as application_id', 'applications.renews_issuance_id', 'applications.renews_prior_import_id', 'applications.business_name', 'applications.owner_name', 'applications.fee_name')->first();
         abort_unless($record, 404);
         $collection = DB::table('business_permit_collections')->where('payment_id', $payment)->first();
         $receipts = $collection ? ReceiptGroups::receipts($collection) : collect();
         $allocations = $collection ? ReceiptGroups::forCollection($collection) : [];
 
-        $adjustment = $record->renews_issuance_id
+        $isRenewal = $record->renews_issuance_id || $record->renews_prior_import_id;
+        $adjustment = $isRenewal
             ? DB::table('permit_renewal_treasury_adjustments')->where('payment_id', $payment)->first()
             : null;
-        $activities = $record->renews_issuance_id && $collection?->receipt_completed_at
+        $activities = $isRenewal && $collection?->receipt_completed_at
             && app()->environment('local', 'testing') && ! app(PilotActivation::class)->current()
             && ! DB::table('business_permit_authorizations')->where('application_id', $record->application_id)->exists()
             ? BusinessPermitApplication::findOrFail($record->application_id)->renewalActivities()

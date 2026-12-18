@@ -52,6 +52,7 @@
     <div>
         @unless ($activePilot)
             <a class="permit-admin__master" href="{{ route('admin.permit-commissioning.renewal-fees.show') }}">Edit renewal fee rules</a>
+            <a class="permit-admin__master" href="{{ route('admin.permit-commissioning.prior-permits.show') }}">Import prior permits</a>
         @endunless
         <a class="permit-admin__master" href="{{ route('admin.permit-commissioning.templates.index') }}">Manage permit templates</a>
     </div>

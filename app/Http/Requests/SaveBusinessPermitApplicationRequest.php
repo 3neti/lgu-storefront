@@ -13,7 +13,7 @@ class SaveBusinessPermitApplicationRequest extends FormRequest
 
     public function rules(): array
     {
-        $renewal = $this->route('businessPermit')?->renews_issuance_id;
+        $renewal = $this->route('businessPermit')?->isRenewal();
 
         $activities = $renewal ? array_keys($this->route('businessPermit')->classification_selection ?? []) : [];
         $paired = count($activities) > 1;

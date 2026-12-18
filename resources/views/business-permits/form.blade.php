@@ -3,13 +3,13 @@
 @endpush
 <x-shop::layouts :has-header="false" :has-feature="false" :has-footer="false">
     <x-slot:title>Business permit application | Municipal services</x-slot:title>
-    @php $requiresSignature = $application->question_revision_id || $application->renews_issuance_id; @endphp
+    @php $requiresSignature = $application->question_revision_id || $application->isRenewal(); @endphp
     <div class="civic-site">
         <header class="civic-header"><a class="civic-brand" href="{{ route('shop.home.index') }}"><span class="civic-mark">▦</span><span>Municipal<span>Services</span><small>YOUR LOCAL GOVERNMENT ONLINE</small></span></a><nav aria-label="Main navigation"><a href="{{ route('shop.home.index') }}#fee-catalogue">Fee catalogue</a><a href="{{ route('business-permits.index') }}">My applications</a></nav></header>
         <div class="civic-detail"><div class="civic-container civic-application">
             <a class="civic-detail__back" href="{{ route('business-permits.index') }}">← My applications</a>
             <span class="civic-label">BUSINESS PERMIT APPLICATION</span>
-            <h1>{{ $application->renews_issuance_id ? 'Business permit renewal' : ($application->exists ? 'Continue your application' : 'Start your application') }}</h1>
+            <h1>{{ $application->isRenewal() ? 'Business permit renewal' : ($application->exists ? 'Continue your application' : 'Start your application') }}</h1>
             <p class="civic-application__intro">{{ ! $application->exists || $application->isEditable() ? 'Add your details and save before submitting.' : 'Your application is available to view.' }}</p>
             @if (session('status'))<div class="civic-application__success" role="status">{{ session('status') }}</div>@endif
             @if ($errors->any())<div class="civic-application__error" role="alert"><strong>Please review the following:</strong><ul>@foreach ($errors->all() as $error)<li>{{ $error }}</li>@endforeach</ul></div>@endif
@@ -67,7 +67,7 @@
                         <input id="{{ $field }}" name="{{ $field }}" value="{{ old($field, $application->$field) }}" maxlength="255" @error($field) aria-invalid="true" aria-describedby="{{ $field }}-error" @enderror>
                         @error($field)<span class="civic-application__field-error" id="{{ $field }}-error">{{ $message }}</span>@enderror
                     @endforeach
-                    @if ($application->renews_issuance_id)
+                    @if ($application->isRenewal())
                         @php $receipts = $application->renewal_receipts_minor; @endphp
                         <h2>Gross receipts</h2>
                         <label for="renewal_receipts_year">Receipts year</label>

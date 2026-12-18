@@ -24,7 +24,7 @@ final class RenewalTreasuryAdjustments
             abort_unless($payment, 404);
             $assessment = DB::table('business_permit_assessments')->find($payment->assessment_id);
             $application = BusinessPermitApplication::query()->lockForUpdate()->findOrFail($assessment->application_id);
-            abort_unless($application->renews_issuance_id, 404);
+            abort_unless($application->isRenewal(), 404);
             $this->payments->validateCurrent($payment);
             $collection = DB::table('business_permit_collections')->where('payment_id', $paymentId)->first();
             if (! $collection || $payment->status !== 'provider_confirmed' || ! $payment->provider_confirmed_at

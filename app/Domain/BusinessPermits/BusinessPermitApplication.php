@@ -19,6 +19,11 @@ class BusinessPermitApplication extends Model
         });
     }
 
+    public function isRenewal(): bool
+    {
+        return $this->renews_issuance_id !== null || $this->renews_prior_import_id !== null;
+    }
+
     public function isEditable(): bool
     {
         $definition = app(ApplicationWorkflowDefinition::class)->load($this->workflow_version, $this->workflow_definition_hash);

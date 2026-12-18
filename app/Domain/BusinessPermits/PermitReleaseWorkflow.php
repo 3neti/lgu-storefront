@@ -116,7 +116,8 @@ class PermitReleaseWorkflow
     {
         $application = DB::table('business_permit_applications')->where('id', $applicationId)->lockForUpdate()->first();
         abort_unless($application, 404);
-        if ($application->renews_issuance_id && app(RenewalTreasuryAdjustments::class)->holdsRelease($applicationId)) {
+        $isRenewal = $application->renews_issuance_id || ($application->renews_prior_import_id ?? null);
+        if ($isRenewal && app(RenewalTreasuryAdjustments::class)->holdsRelease($applicationId)) {
             throw ValidationException::withMessages(['authorization' => 'Permit release is on hold for a Treasury renewal correction.']);
         }
         if ($application->status !== 'reviewed') {
@@ -147,24 +148,19 @@ class PermitReleaseWorkflow
 
         $priorPermitNumber = null;
         $pin = app(PermitRulePin::class)->find($applicationId);
-        if ($application->renews_issuance_id || isset($pin['renewal'])) {
+        if ($isRenewal || isset($pin['renewal'])) {
             $renewal = $pin['renewal'] ?? [];
-            $prior = DB::table('business_permit_issuances as issuance')
-                ->join('business_permit_authorizations as authorization', 'authorization.id', '=', 'issuance.authorization_id')
-                ->join('business_permit_applications as prior_application', 'prior_application.id', '=', 'authorization.application_id')
-                ->where('issuance.id', $application->renews_issuance_id)->whereNotNull('authorization.released_at')
-                ->where('prior_application.customer_id', $application->customer_id)
-                ->whereColumn('authorization.permit_number', 'issuance.permit_number')
-                ->first(['issuance.id', 'issuance.permit_number']);
-            if (! $prior || (int) $prior->id !== ($renewal['issuance_id'] ?? null)
-                || $prior->permit_number !== ($renewal['permit_number'] ?? null)) {
+            $prior = app(PermitRenewals::class)->priorEvidence($application);
+            if (! $prior || array_intersect_key($renewal, $prior) !== $prior) {
                 throw ValidationException::withMessages(['authorization' => 'The prior permit does not match the signed renewal.']);
             }
-            $priorPermitNumber = $prior->permit_number;
-            $snapshot[] = ['prior_issuance_id' => (int) $prior->id, 'prior_permit_number' => $priorPermitNumber];
+            $priorPermitNumber = $prior['permit_number'];
+            $snapshot[] = isset($prior['prior_import_id'])
+                ? ['prior_import_id' => $prior['prior_import_id'], 'prior_permit_number' => $priorPermitNumber]
+                : ['prior_issuance_id' => $prior['issuance_id'], 'prior_permit_number' => $priorPermitNumber];
         }
 
-        if ($application->renews_issuance_id && ($supplement = app(RenewalTreasuryAdjustments::class)
+        if ($isRenewal && ($supplement = app(RenewalTreasuryAdjustments::class)
             ->releaseEvidence($applicationId, $payment, $collection, $receipts))) {
             $snapshot[] = $supplement['fingerprint'];
             if ($supplement['receipt']) {

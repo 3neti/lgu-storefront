@@ -49,7 +49,7 @@ class SubmitApplicationController extends Controller
         $payment = DB::transaction(function () use ($workflow, $instant, $businessPermit, $customer, $input, $declarations) {
             $draft = BusinessPermitApplication::query()->lockForUpdate()->findOrFail($businessPermit->id);
             abort_unless($draft->customer_id === $customer->id, 404);
-            if ($draft->renews_issuance_id) {
+            if ($draft->isRenewal()) {
                 $declaration = $declarations->prepare($draft, $input);
                 $declarations->record($declaration, $input);
                 app(PermitRenewals::class)->pin($draft, $declaration);

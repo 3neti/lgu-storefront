@@ -61,3 +61,5 @@ components/*
 !business-permits/start.blade.php
 !business-permits/classifications.blade.php
 !business-permits/workflow-diagram.blade.php
+
+!business-permits/prior-permit-import.blade.php

@@ -22,7 +22,7 @@ class PermitDeclaration
 
     public function prepare(BusinessPermitApplication $application, array $input): array
     {
-        abort_unless(($application->question_revision_id || $application->renews_issuance_id) && $application->isEditable(), 404);
+        abort_unless(($application->question_revision_id || $application->isRenewal()) && $application->isEditable(), 404);
         $details = Validator::make(
             $application->only(array_keys(self::DETAILS)),
             array_fill_keys(array_keys(self::DETAILS), 'required|string|max:255'),
@@ -30,7 +30,7 @@ class PermitDeclaration
             array_map('strtolower', self::DETAILS)
         )->validate();
 
-        if ($application->renews_issuance_id) {
+        if ($application->isRenewal()) {
             $activities = $application->renewalActivities();
             $second = array_keys($activities)[1] ?? null;
 

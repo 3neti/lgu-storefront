@@ -148,6 +148,16 @@ In **Commissioning guide → Renewal readiness**, check the selected fee revisio
 PERMIT_RECORDING_PROFILE=riverglen-renewal tests/e2e-pw/record-permit-scenario.sh
 ```
 
+### Import a permit from the municipal register
+
+In **Commissioning guide → Renewal readiness → Import prior permits**, upload a CSV with the header displayed on the screen. Use the existing verified Bagisto account email, a municipal record reference, and Lines of Business codes separated by `|`. Preview the matches and verify the account and source record before applying. The matched customer starts or resumes the signed renewal from **My applications → Imported prior permits**. The import stores prior permit evidence separately from permits issued by this app.
+
+```sh
+PERMIT_RECORDING_PROFILE=riverglen-prior-renewal tests/e2e-pw/record-permit-scenario.sh
+```
+
+The profile starts in a disposable clean store. It rejects an unmatched CSV row, imports a verified replacement, checks customer isolation and draft reuse, then exercises the selected Riverglen revision through simulated QR Ph, receipt, and release. The live pilot stays inactive.
+
 ### Correct a signed renewal before QR Ph is issued
 
 On an approved renewal assessment, staff can enter a reason and choose **Return renewal for correction**. The applicant reviews the change and signs again. The original signature and assessment stay in the record, the earlier unpaid Bagisto order is canceled, and its payment link returns HTTP 410. Staff review, verify, and approve the corrected assessment against the original fee revision before opening a new checkout.

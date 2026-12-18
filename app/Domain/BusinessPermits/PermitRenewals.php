@@ -59,17 +59,64 @@ final class PermitRenewals
                 $snapshot['fixed_business_fees']['businesses'] ?? [$snapshot['fee_sku']],
                 $snapshot['fixed_business_fees']['business_labels'] ?? [$snapshot['fee_name']],
             );
-            $renewal = new BusinessPermitApplication(array_intersect_key($snapshot, PermitDeclaration::DETAILS));
-            $renewal->forceFill([
-                'customer_id' => $customerId,
-                'renews_issuance_id' => $issuance->id,
-                'fee_sku' => array_key_first($activities),
-                'fee_name' => reset($activities),
-                'classification_selection' => $activities,
-            ])->save();
 
-            return $renewal;
+            return $this->newDraft($snapshot, $activities, $customerId, ['renews_issuance_id' => $issuance->id]);
         });
+    }
+
+    public function startImported(int $prior, int $customerId): BusinessPermitApplication
+    {
+        abort_unless($this->enabled(), 404);
+
+        return DB::transaction(function () use ($prior, $customerId) {
+            $source = DB::table('permit_prior_imports')->where('customer_id', $customerId)->lockForUpdate()->find($prior);
+            abort_unless($source, 404);
+            $existing = BusinessPermitApplication::query()->where('renews_prior_import_id', $source->id)->first();
+            if ($existing) {
+                abort_unless((int) $existing->customer_id === $customerId, 404);
+
+                return $existing;
+            }
+
+            return $this->newDraft(
+                json_decode($source->details, true, flags: JSON_THROW_ON_ERROR),
+                array_column(json_decode($source->activities, true, flags: JSON_THROW_ON_ERROR), 'name', 'code'),
+                $customerId,
+                ['renews_prior_import_id' => $source->id],
+            );
+        });
+    }
+
+    private function newDraft(array $details, array $activities, int $customerId, array $source): BusinessPermitApplication
+    {
+        $renewal = new BusinessPermitApplication(array_intersect_key($details, PermitDeclaration::DETAILS));
+        $renewal->forceFill($source + [
+            'customer_id' => $customerId,
+            'fee_sku' => array_key_first($activities),
+            'fee_name' => reset($activities),
+            'classification_selection' => $activities,
+        ])->save();
+
+        return $renewal;
+    }
+
+    public function priorEvidence(object $application): ?array
+    {
+        if ($application->renews_prior_import_id ?? null) {
+            $prior = DB::table('permit_prior_imports')->where('customer_id', $application->customer_id)->find($application->renews_prior_import_id);
+
+            return $prior ? ['prior_import_id' => (int) $prior->id, 'permit_number' => $prior->permit_number] : null;
+        }
+
+        $prior = DB::table('business_permit_issuances as issuance')
+            ->join('business_permit_authorizations as authorization', 'authorization.id', '=', 'issuance.authorization_id')
+            ->join('business_permit_applications as prior_application', 'prior_application.id', '=', 'authorization.application_id')
+            ->where('issuance.id', $application->renews_issuance_id)->whereNotNull('authorization.released_at')
+            ->where('prior_application.customer_id', $application->customer_id)
+            ->whereColumn('authorization.permit_number', 'issuance.permit_number')
+            ->first(['issuance.id', 'issuance.permit_number']);
+
+        return $prior ? ['issuance_id' => (int) $prior->id, 'permit_number' => $prior->permit_number] : null;
     }
 
     public function signedInputs(BusinessPermitApplication $application): array
@@ -97,13 +144,11 @@ final class PermitRenewals
         $amounts = $paired
             ? ['activity_receipts_minor' => $validated['activity_receipts_minor'], 'activities' => $activities]
             : ['declared_receipts_minor' => $validated['renewal_receipts_minor']];
-        $issuance = DB::table('business_permit_issuances')->find($application->renews_issuance_id);
-        abort_unless($issuance, 404);
 
-        return [
-            'issuance_id' => (int) $issuance->id, 'permit_number' => $issuance->permit_number,
-            'receipts_year' => (int) $validated['receipts_year'],
-        ] + $amounts;
+        $prior = $this->priorEvidence($application);
+        abort_unless($prior, 404);
+
+        return $prior + ['receipts_year' => (int) $validated['receipts_year']] + $amounts;
     }
 
     public function publishedConfiguration(?int $revisionId): array

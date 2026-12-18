@@ -32,7 +32,7 @@ class ApplicationWorkflow
             $selection = $application->status === ApplicationStatus::Draft ? app(PermitCommissioning::class)->selection($application->fee_sku) : null;
             $definitionId = LocalPermitSimulation::staffDefinition($customerId, $application->fee_sku)
                 ?? $selection['definition_id'] ?? config('permit-workflow.staff_definition_id');
-            if ($application->renews_issuance_id) {
+            if ($application->isRenewal()) {
                 $pin = app(PermitRulePin::class)->find($applicationId);
                 if (! isset($pin['renewal'])) {
                     throw ValidationException::withMessages(['renewal' => 'Review and sign the renewal before submitting.']);
@@ -68,7 +68,7 @@ class ApplicationWorkflow
                 throw ValidationException::withMessages(['workflow' => 'This action is no longer available for the current application status.']);
             }
             $target = $this->transition($application, $action);
-            if ($target === ApplicationStatus::ChangesRequested && $application->renews_issuance_id) {
+            if ($target === ApplicationStatus::ChangesRequested && $application->isRenewal()) {
                 throw ValidationException::withMessages(['renewal' => 'Returning a signed renewal for changes is unavailable.']);
             }
             if ($target === ApplicationStatus::ChangesRequested && blank($note)) {
@@ -97,7 +97,7 @@ class ApplicationWorkflow
             return DB::transaction(function () use ($assessmentId, $staffId, $staffName, $reason, &$paymentLock) {
                 $applicationId = DB::table('business_permit_assessments')->where('id', $assessmentId)->value('application_id');
                 $application = BusinessPermitApplication::query()->lockForUpdate()->findOrFail($applicationId);
-                abort_unless($application->renews_issuance_id, 404);
+                abort_unless($application->isRenewal(), 404);
                 $assessment = DB::table('business_permit_assessments')->lockForUpdate()->find($assessmentId);
                 app(AssessmentWorkflow::class)->assertApprovedSnapshot($assessment);
                 $payment = DB::table('business_permit_payment_requests')->where('assessment_id', $assessmentId)->lockForUpdate()->first();
@@ -141,7 +141,7 @@ class ApplicationWorkflow
             if (! $application->isEditable()) {
                 throw ValidationException::withMessages(['workflow' => 'This action is no longer available for the current application status.']);
             }
-            if ($application->renews_issuance_id) {
+            if ($application->isRenewal()) {
                 if (array_key_exists('renewal_receipts_year', $data)) {
                     $application->renewal_receipts_year = $data['renewal_receipts_year'];
                 }

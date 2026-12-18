@@ -14,6 +14,7 @@ use App\Http\Controllers\Domain\BusinessPermits\PermitQuestionImportController;
 use App\Http\Controllers\Domain\BusinessPermits\PermitReleaseController;
 use App\Http\Controllers\Domain\BusinessPermits\PermitStaffMaintenanceController;
 use App\Http\Controllers\Domain\BusinessPermits\PermitStarterImportController;
+use App\Http\Controllers\Domain\BusinessPermits\PriorPermitImportController;
 use App\Http\Controllers\Domain\BusinessPermits\PublicPermitVerificationController;
 use App\Http\Controllers\Domain\BusinessPermits\RenewalFeeController;
 use App\Http\Controllers\Domain\BusinessPermits\StaffReviewController;
@@ -44,6 +45,8 @@ Route::middleware([AuthenticateCustomer::class, NoCacheMiddleware::class])->grou
     Route::post('/business-permits/inbox/{kind}/{reference}', [PermitInboxController::class, 'open'])
         ->whereIn('kind', ['assessment', 'receipt', 'permit'])->whereNumber('reference')->name('business-permits.inbox.open');
     Route::post('/business-permits', [BusinessPermitApplicationController::class, 'store'])->name('business-permits.store');
+    Route::post('/business-permits/prior/{prior}/renew', [BusinessPermitApplicationController::class, 'renewImported'])
+        ->whereNumber('prior')->name('business-permits.prior.renew');
     Route::post('/business-permits/{businessPermit}/renew', [BusinessPermitApplicationController::class, 'renew'])->name('business-permits.renew');
     Route::get('/business-permits/{businessPermit}/edit', [BusinessPermitApplicationController::class, 'edit'])->name('business-permits.edit');
     Route::put('/business-permits/{businessPermit}', [BusinessPermitApplicationController::class, 'update'])->name('business-permits.update');
@@ -99,6 +102,9 @@ Route::prefix(config('app.admin_url'))->middleware(['admin', NoCacheMiddleware::
     Route::get('/permit-workflow/questions/{revision}', [PermitQuestionImportController::class, 'review'])->whereNumber('revision')->name('admin.permit-commissioning.questions.review');
     Route::post('/permit-workflow/questions/{revision}/publish', [PermitQuestionImportController::class, 'publish'])->whereNumber('revision')->name('admin.permit-commissioning.questions.publish');
     Route::post('/permit-workflow/questions/{revision}/select', [PermitQuestionImportController::class, 'select'])->whereNumber('revision')->name('admin.permit-commissioning.questions.select');
+    Route::get('/permit-workflow/prior-permits', [PriorPermitImportController::class, 'show'])->name('admin.permit-commissioning.prior-permits.show');
+    Route::post('/permit-workflow/prior-permits/preview', [PriorPermitImportController::class, 'preview'])->name('admin.permit-commissioning.prior-permits.preview');
+    Route::post('/permit-workflow/prior-permits/import', [PriorPermitImportController::class, 'apply'])->name('admin.permit-commissioning.prior-permits.apply');
     Route::get('/permit-workflow/renewal-fees', [RenewalFeeController::class, 'show'])->name('admin.permit-commissioning.renewal-fees.show');
     Route::post('/permit-workflow/renewal-fees/preview', [RenewalFeeController::class, 'preview'])->name('admin.permit-commissioning.renewal-fees.preview');
     Route::post('/permit-workflow/renewal-fees/publish', [RenewalFeeController::class, 'publish'])->name('admin.permit-commissioning.renewal-fees.publish');

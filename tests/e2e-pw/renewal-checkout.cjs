@@ -29,8 +29,9 @@ async function login(browser, path, email) {
     await page.waitForURL((u) => !u.pathname.endsWith('/login'));
     return page;
 }
+const imported = process.env.PERMIT_RECORDING_PROFILE === 'riverglen-prior-renewal';
 const riverglen =
-    process.env.PERMIT_RECORDING_PROFILE === 'riverglen-renewal'
+    imported || process.env.PERMIT_RECORDING_PROFILE === 'riverglen-renewal'
         ? require('../Fixtures/blank-store-commissioning/riverglen/manifest.json')
         : null;
 const editor = riverglen || process.env.PERMIT_RECORDING_PROFILE === 'renewal-fee-editor';
@@ -322,6 +323,75 @@ async function receiptAndRelease(browser, owner, approver, edit, application, pa
     return { receipt, supplementalReceipt, permit, validFrom, validUntil, qr, resolution };
 }
 
+async function importRiverglenPriorPermit(browser, admin, owner) {
+    await admin.goto(base + '/admin/permit-workflow/guide');
+    await admin.getByRole('link', { name: 'Import prior permits' }).click();
+    const columns = [
+        'permit_number',
+        'customer_email',
+        'source_reference',
+        'issued_on',
+        'valid_until',
+        ...Object.keys(fixture.details),
+        'activities',
+    ];
+    const upload = async (email) => {
+        const values = [
+            fixture.permit,
+            email,
+            'Riverglen register TEST-001',
+            fixture.today,
+            fixture.priorValidUntil,
+            ...Object.values(fixture.details),
+            Object.keys(scenario.activities).join('|'),
+        ];
+        const csv =
+            columns.join(',') + '\n' + values.map((value) => '"' + value.replaceAll('"', '""') + '"').join(',') + '\n';
+        await admin.getByLabel('Prior permits CSV').setInputFiles({
+            name: 'riverglen-prior-permits.csv',
+            mimeType: 'text/csv',
+            buffer: Buffer.from(csv),
+        });
+        await button(admin, 'Preview matches').click();
+    };
+    await upload('unmatched@recording.test');
+    await admin
+        .getByRole('alert')
+        .getByText(/needs one active, verified customer account/)
+        .waitFor();
+    await upload(fixture.customer);
+    await admin.getByRole('heading', { name: 'Review matched permits' }).waitFor();
+    await admin
+        .getByRole('row')
+        .filter({ hasText: fixture.permit })
+        .getByText(fixture.customer, { exact: false })
+        .waitFor();
+    await admin.screenshot({ path: path.join(output, '00-prior-permit-import-preview.png'), fullPage: true });
+    await field(admin, 'confirmed').check();
+    await button(admin, 'Import verified permits').click();
+    await admin.getByText('Imported 1 prior permit records.', { exact: true }).waitFor();
+
+    await owner.goto(base + '/business-permits');
+    const matched = owner.getByRole('region', { name: 'Imported prior permits' });
+    await matched.getByText(new RegExp(fixture.permit)).waitFor();
+    const action = await matched.locator('form').getAttribute('action');
+    const other = await login(browser, '/customer/login', fixture.otherCustomer);
+    await other.goto(base + '/business-permits');
+    assert.equal(await other.getByText(new RegExp(fixture.permit)).count(), 0);
+    const csrf = await other.locator('input[name="_token"]').first().inputValue();
+    assert.equal((await other.request.post(action, { form: { _token: csrf } })).status(), 404);
+    await button(matched, 'Renew this permit').click();
+    await owner.waitForURL(/\/business-permits\/\d+\/edit$/);
+    const draft = owner.url();
+    const ownerCsrf = await owner.locator('input[name="_token"]').first().inputValue();
+    assert.equal((await owner.request.post(action, { form: { _token: ownerCsrf } })).url(), draft);
+    assert.equal((await other.request.get(draft)).status(), 404);
+    console.log(
+        'Verified the matched account can renew once and an unrelated customer cannot claim the permit or open its draft.'
+    );
+    return Number(new URL(action).pathname.split('/').at(-2));
+}
+
 async function signRenewal(owner, source, priorPermit, capture) {
     await owner.goto(base + source);
     await owner.locator('#app[data-v-app]').waitFor({ state: 'attached' });
@@ -335,6 +405,10 @@ async function signRenewal(owner, source, priorPermit, capture) {
     }
     await button(owner, 'Renew this permit').click();
     await owner.waitForURL((u) => u.pathname !== source && u.pathname.endsWith('/edit'));
+    return signRenewalDraft(owner, priorPermit, capture);
+}
+
+async function signRenewalDraft(owner, priorPermit, capture) {
     await owner.locator('#app[data-v-app]').waitFor({ state: 'attached' });
     const application = Number(new URL(owner.url()).pathname.split('/').at(-2));
     const edit = owner.url();
@@ -641,7 +715,10 @@ async function reconcileIssuedQr(browser, owner, approver, edit, application, as
                 'Guided Commissioning identified the missing Riverglen activity group and verified coverage after publication.'
             );
         }
-        const { application, edit } = await signRenewal(owner, source, fixture.permit, true);
+        const priorImport = imported ? await importRiverglenPriorPermit(browser, editorPage, owner) : undefined;
+        const { application, edit } = imported
+            ? await signRenewalDraft(owner, fixture.permit, true)
+            : await signRenewal(owner, source, fixture.permit, true);
         const { assessment, approver } = await approveRenewal(browser, application, evidence, amount);
         await approver.screenshot({ path: path.join(output, '03-staff-approved.png'), fullPage: true });
         await owner.goto(edit);
@@ -696,6 +773,7 @@ async function reconcileIssuedQr(browser, owner, approver, edit, application, as
                 evidence,
                 payment,
                 ...release,
+                priorImport,
                 ...revisionProof,
             })
         );

@@ -38,7 +38,8 @@ if (! $app->environment('testing') || $database !== getenv('LGU_RECORDING_DB')
 Http::preventStrayRequests();
 
 $cases = json_decode(file_get_contents(__DIR__.'/../Fixtures/renewal-browser-cases.json'), true, flags: JSON_THROW_ON_ERROR);
-$riverglen = getenv('PERMIT_RECORDING_PROFILE') === 'riverglen-renewal'
+$imported = getenv('PERMIT_RECORDING_PROFILE') === 'riverglen-prior-renewal';
+$riverglen = $imported || getenv('PERMIT_RECORDING_PROFILE') === 'riverglen-renewal'
     ? json_decode(file_get_contents(__DIR__.'/../Fixtures/blank-store-commissioning/riverglen/manifest.json'), true, flags: JSON_THROW_ON_ERROR)
     : null;
 $editor = $riverglen || getenv('PERMIT_RECORDING_PROFILE') === 'renewal-fee-editor';
@@ -58,6 +59,7 @@ if ($mode === 'setup') {
         'database/migrations/2026_12_18_140000_link_supplemental_renewal_receipts.php',
         'database/migrations/2026_12_18_150000_create_renewal_treasury_resolutions.php',
         'database/migrations/2026_12_18_160000_track_renewal_payment_correction_checks.php',
+        'database/migrations/2026_12_18_170000_create_imported_prior_permits.php',
     ];
     if (Artisan::call('migrate', ['--path' => $migrations, '--force' => true]) !== 0) {
         throw new RuntimeException(Artisan::output());
@@ -68,7 +70,7 @@ if ($mode === 'setup') {
         throw new RuntimeException('Riverglen renewal commissioning requires an empty catalogue and no existing permit configuration.');
     }
 
-    $fixture = DB::transaction(function () use ($case, $riverglen) {
+    $fixture = DB::transaction(function () use ($case, $riverglen, $imported) {
         $customer = Customer::factory()->create([
             'email' => 'renewal-owner@recording.test', 'first_name' => 'Renewal', 'last_name' => 'Rehearsal',
             'password' => Hash::make('RecordingOnly2026!'), 'status' => true, 'is_verified' => true,
@@ -87,9 +89,6 @@ if ($mode === 'setup') {
             'contact_number' => '09000000000',
         ];
         $sku = $case['sku'];
-        $original = BusinessPermitApplication::factory()->create($details + [
-            'customer_id' => $customer->id, 'status' => 'reviewed', 'fee_sku' => $sku, 'fee_name' => $case['classification'],
-        ]);
         $municipality = $riverglen['municipalityKey'] ?? 'renewal-rehearsal';
         $definitions = app(WorkflowDefinitionRepository::class);
         $definitionId = $definitions->storeDraft($municipality, file_get_contents(app_path('Domain/BusinessPermits/Definitions/staff-permit.v1.yaml')), $preparer->id);
@@ -98,52 +97,74 @@ if ($mode === 'setup') {
         abort_unless($exit === 0, 409);
         $revision = DB::table('permit_rule_revisions')->where('municipality_key', $municipality)->sole()->id;
 
-        if (isset($case['activities'])) {
-            $sourceProduct = Product::factory()->virtual()->create();
-            $effective = json_encode([
-                'sku' => $sku, 'tasks' => [], 'businesses' => array_keys($case['activities']),
-                'business_labels' => array_values($case['activities']),
-                'fixed_business_lines' => [
-                    'Source permit' => ['description' => 'Original fee', 'amount' => '5.00', 'product_sku' => $sourceProduct->sku],
-                ],
-            ], JSON_THROW_ON_ERROR);
-            DB::table('permit_application_rule_pins')->insert([
-                'application_id' => $original->id, 'revision_id' => $revision,
-                'fingerprint' => DB::table('permit_rule_revisions')->find($revision)->fingerprint,
-                'effective_rules' => $effective, 'effective_hash' => hash('sha256', $effective), 'created_at' => now(),
-            ]);
-        }
-
-        $assessments = app(AssessmentWorkflow::class);
-        $sourceAssessmentId = $assessments->start($original->id, $preparer->id, $preparer->name);
-        if (! isset($case['activities'])) {
-            $assessments->addLine($sourceAssessmentId, ['description' => 'Original fee', 'amount' => '5.00', 'source_reference' => 'Source permit'], $preparer->id, $preparer->name);
-        }
-        $assessments->submit($sourceAssessmentId, $preparer->id, $preparer->name);
-        $assessments->verify($sourceAssessmentId, $verifier->id, $verifier->name);
-        $assessments->approve($sourceAssessmentId, $approver->id, $approver->name);
-        $sourceHash = DB::table('business_permit_assessments')->find($sourceAssessmentId)->approved_hash;
-        $paymentId = app(PaymentWorkflow::class)->prepare($sourceAssessmentId, $preparer->id);
-        DB::table('business_permit_payment_requests')->where('id', $paymentId)->update([
-            'status' => 'provider_confirmed', 'attempt_reference' => 'SIMULATED-RENEWAL-SOURCE',
-            'provider_target_minor' => 500, 'provider_collected_minor' => 500,
-            'provider_checked_at' => now(), 'provider_confirmed_at' => now(),
-        ]);
-        $treasury = app(TreasuryWorkflow::class);
-        $treasury->recordCollection($paymentId, $preparer->id, $preparer->name);
-        $treasury->recordReceipt($paymentId, 'TEST-RENEW-OR', now()->toDateString(), $preparer->id, $preparer->name);
-        $release = app(PermitReleaseWorkflow::class);
-        $release->authorize($original->id, 'TEST-RENEW-AUTH', true, $preparer->id, $preparer->name);
         $number = 'TEST-RENEW-SOURCE';
-        app(PermitIssuanceWorkflow::class)->issue($original->id, [
-            'permit_number' => $number, 'issued_on' => now()->toDateString(), 'valid_from' => now()->toDateString(),
-            'valid_until' => now()->addYear()->toDateString(), 'municipality' => 'Test Municipality',
-            'signatory_name' => 'Test Mayor', 'signatory_title' => 'Mayor', 'heading' => 'Business Permit',
-            'statement' => 'Test statement', 'issue_confirmed' => true,
-        ], $preparer->id, $preparer->name);
+        $priorValidUntil = now()->addYear()->toDateString();
+        if ($imported) {
+            $other = Customer::factory()->create([
+                'email' => 'renewal-other@recording.test', 'password' => Hash::make('RecordingOnly2026!'),
+                'status' => true, 'is_verified' => true,
+            ]);
+            DB::table('permit_classifications')->insertOrIgnore(array_map(
+                fn ($code, $name) => compact('code', 'name'),
+                array_keys($case['activities']),
+                array_values($case['activities']),
+            ));
+            $provenance = ['otherCustomer' => $other->email, 'customerId' => $customer->id, 'priorValidUntil' => $priorValidUntil];
+        } else {
+            $original = BusinessPermitApplication::factory()->create($details + [
+                'customer_id' => $customer->id, 'status' => 'reviewed', 'fee_sku' => $sku, 'fee_name' => $case['classification'],
+            ]);
+            if (isset($case['activities'])) {
+                $sourceProduct = Product::factory()->virtual()->create();
+                $effective = json_encode([
+                    'sku' => $sku, 'tasks' => [], 'businesses' => array_keys($case['activities']),
+                    'business_labels' => array_values($case['activities']),
+                    'fixed_business_lines' => [
+                        'Source permit' => ['description' => 'Original fee', 'amount' => '5.00', 'product_sku' => $sourceProduct->sku],
+                    ],
+                ], JSON_THROW_ON_ERROR);
+                DB::table('permit_application_rule_pins')->insert([
+                    'application_id' => $original->id, 'revision_id' => $revision,
+                    'fingerprint' => DB::table('permit_rule_revisions')->find($revision)->fingerprint,
+                    'effective_rules' => $effective, 'effective_hash' => hash('sha256', $effective), 'created_at' => now(),
+                ]);
+            }
 
-        $release->release($original->id, $number, $original->owner_name, $preparer->id, $preparer->name);
-        $issued = DB::table('business_permit_issuances')->where('permit_number', $number)->sole();
+            $assessments = app(AssessmentWorkflow::class);
+            $sourceAssessmentId = $assessments->start($original->id, $preparer->id, $preparer->name);
+            if (! isset($case['activities'])) {
+                $assessments->addLine($sourceAssessmentId, ['description' => 'Original fee', 'amount' => '5.00', 'source_reference' => 'Source permit'], $preparer->id, $preparer->name);
+            }
+            $assessments->submit($sourceAssessmentId, $preparer->id, $preparer->name);
+            $assessments->verify($sourceAssessmentId, $verifier->id, $verifier->name);
+            $assessments->approve($sourceAssessmentId, $approver->id, $approver->name);
+            $sourceHash = DB::table('business_permit_assessments')->find($sourceAssessmentId)->approved_hash;
+            $paymentId = app(PaymentWorkflow::class)->prepare($sourceAssessmentId, $preparer->id);
+            DB::table('business_permit_payment_requests')->where('id', $paymentId)->update([
+                'status' => 'provider_confirmed', 'attempt_reference' => 'SIMULATED-RENEWAL-SOURCE',
+                'provider_target_minor' => 500, 'provider_collected_minor' => 500,
+                'provider_checked_at' => now(), 'provider_confirmed_at' => now(),
+            ]);
+            $treasury = app(TreasuryWorkflow::class);
+            $treasury->recordCollection($paymentId, $preparer->id, $preparer->name);
+            $treasury->recordReceipt($paymentId, 'TEST-RENEW-OR', now()->toDateString(), $preparer->id, $preparer->name);
+            $release = app(PermitReleaseWorkflow::class);
+            $release->authorize($original->id, 'TEST-RENEW-AUTH', true, $preparer->id, $preparer->name);
+            $number = 'TEST-RENEW-SOURCE';
+            app(PermitIssuanceWorkflow::class)->issue($original->id, [
+                'permit_number' => $number, 'issued_on' => now()->toDateString(), 'valid_from' => now()->toDateString(),
+                'valid_until' => now()->addYear()->toDateString(), 'municipality' => 'Test Municipality',
+                'signatory_name' => 'Test Mayor', 'signatory_title' => 'Mayor', 'heading' => 'Business Permit',
+                'statement' => 'Test statement', 'issue_confirmed' => true,
+            ], $preparer->id, $preparer->name);
+
+            $release->release($original->id, $number, $original->owner_name, $preparer->id, $preparer->name);
+            $issued = DB::table('business_permit_issuances')->where('permit_number', $number)->sole();
+            $provenance = [
+                'source' => $original->id, 'sourceAssessmentId' => $sourceAssessmentId, 'sourceHash' => $sourceHash,
+                'issuance' => $issued->id, 'pdfHash' => $issued->pdf_hash,
+            ];
+        }
         foreach (array_keys($case['lines']) as $code) {
             $sku = 'DEV-RENEWAL-'.strtoupper(str_contains($code, ' / ') ? substr($code, strrpos($code, ' / ') + 3) : $code);
             if (! Product::query()->where('sku', $sku)->where('type', 'virtual')->exists()) {
@@ -153,14 +174,13 @@ if ($mode === 'setup') {
 
         return [
             'today' => now()->toDateString(),
-            'validFrom' => Carbon::parse($issued->valid_until)->addDay()->toDateString(),
-            'validUntil' => Carbon::parse($issued->valid_until)->addDay()->addYearNoOverflow()->subDay()->toDateString(),
+            'validFrom' => Carbon::parse($priorValidUntil)->addDay()->toDateString(),
+            'validUntil' => Carbon::parse($priorValidUntil)->addDay()->addYearNoOverflow()->subDay()->toDateString(),
             'customer' => $customer->email, 'staff' => $staff->map->only(['id', 'email'])->all(),
-            'source' => $original->id, 'sourceAssessmentId' => $sourceAssessmentId, 'sourceHash' => $sourceHash,
-            'permit' => $issued->permit_number, 'issuance' => $issued->id, 'pdfHash' => $issued->pdf_hash,
+            'permit' => $number,
             'revision' => $revision, 'definition' => $definitionId, 'details' => $details,
             'year' => now()->subYear()->year,
-        ];
+        ] + $provenance;
     });
     file_put_contents($output.'/renewal-fixture.json', json_encode($fixture, JSON_THROW_ON_ERROR));
     echo $fixture['revision'];
@@ -303,7 +323,9 @@ foreach ($snapshot['lines'] as $line) {
     }
 }
 $checks = [
-    'renewal links to the released permit' => (int) $draft->renews_issuance_id === (int) $fixture['issuance'],
+    'renewal links to its prior permit' => $imported
+        ? $draft->renews_issuance_id === null && (int) $draft->renews_prior_import_id === $result['priorImport']
+        : (int) $draft->renews_issuance_id === (int) $fixture['issuance'],
     'signed declaration preserves the details and classification' => $declaration['details'] === $fixture['details']
         && $declaration['classification'] === $case['classification'],
     'signed receipts identify the permit, year, and amount' => $declaration['renewal']['permit_number'] === $fixture['permit']
@@ -328,7 +350,13 @@ $checks = [
         && (int) $record->approved_by === $fixture['staff']['approver']['id'],
     'scope is pinned to the fixture revision and workflow' => (int) $pin->revision_id === ($result['firstRevision'] ?? $fixture['revision'])
         && (int) $run->definition_id === $fixture['definition'],
-    'original assessment and permit remain intact' => DB::table('business_permit_assessments')->find($fixture['sourceAssessmentId'])->approved_hash === $fixture['sourceHash']
+    'prior permit evidence remains intact' => $imported
+        ? (int) DB::table('permit_prior_imports')->where('id', $result['priorImport'])->value('customer_id') === $fixture['customerId']
+            && (int) DB::table('permit_prior_imports')->where('id', $result['priorImport'])->value('imported_by') === $fixture['staff']['preparer']['id']
+            && $declaration['renewal']['prior_import_id'] === $result['priorImport']
+            && DB::table('business_permit_applications')->where('renews_prior_import_id', $result['priorImport'])->count() === 1
+            && ! DB::table('business_permit_issuances')->where('permit_number', $fixture['permit'])->exists()
+        : DB::table('business_permit_assessments')->find($fixture['sourceAssessmentId'])->approved_hash === $fixture['sourceHash']
         && DB::table('business_permit_issuances')->find($fixture['issuance'])->pdf_hash === $fixture['pdfHash'],
     'simulated QR matches the approved amount' => $payment->attempt_reference === 'SIM-RENEWAL-'.$payment->id
         && $payment->assessment_hash === $record->approved_hash && $payment->status === 'provider_confirmed'
