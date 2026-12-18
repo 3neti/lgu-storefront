@@ -247,6 +247,8 @@ Add `PERMIT_RECORDING_RENEW_BUSINESS=1` alongside both options to renew the newl
 
 In **Bagisto Admin → Permit Treasury → Cross-service reconciliation**, operators can trace the current assessment, fee revision, QR Ph confirmation, matching Bagisto invoices, official receipts, and release for each submitted application. The shared-store renewal rehearsal checks the five released applications alongside an issued ₱925.00 Demolition QR Ph that remains unpaid.
 
+Add `PERMIT_RECORDING_TREASURY_HANDOFF=1` to the shared-store renewal rehearsal to have a second operator resume that pending Demolition payment from the report. The run verifies provider confirmation, the receipt and release status changes, duplicate-free retries, and unchanged reconciliation rows for the five earlier releases.
+
 ### Guarded office workflow
 
 In **Workflow definitions**, load **Office coordination · corrections and holds** to preview the version 2 YAML. The flowchart shows the evidence required for each guarded transition. Document returns, replacement uploads, and payment holds can record an outcome while keeping the application at its current stage. A safely superseded approval returns to Engineering. Treasury corrections hold release until receipting or an exact Treasury decision reconciles the correction.

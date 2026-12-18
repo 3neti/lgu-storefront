@@ -41,6 +41,7 @@ const fourServices = process.env.PERMIT_RECORDING_FOUR_SERVICES === '1' &&
     process.env.PERMIT_RECORDING_PROFILE === 'demolition-permit';
 const fulfillAll = fourServices && process.env.PERMIT_RECORDING_FULFILL_ALL === '1';
 const renewBusiness = fulfillAll && process.env.PERMIT_RECORDING_RENEW_BUSINESS === '1';
+const treasuryHandoff = renewBusiness && process.env.PERMIT_RECORDING_TREASURY_HANDOFF === '1';
 const service = demolition ? 'Demolition Permit' : excavation ? 'Excavation Permit' : 'Building Permit';
 const servicePath = '/services/' + service.toLowerCase().replace(' ', '-');
 const primaryDocument = demolition
@@ -567,7 +568,7 @@ async function expectInbox(page, project, notification) {
 }
 
 async function fulfillBaseline({ admin, verifier, engineer, customer, otherCustomer }, scenario) {
-    const { id, project, code, fee, sku, line, engineering, priorPermit, dates } = scenario;
+    const { id, project, code, fee, line, engineering } = scenario;
     const edit = base + '/business-permits/' + id + '/edit';
     const officeUrl = base + '/admin/business-permits/' + id + '/offices';
     const paymentLink = customer.getByRole('link', { name: /Review assessment and payment/ });
@@ -592,8 +593,15 @@ async function fulfillBaseline({ admin, verifier, engineer, customer, otherCusto
     await button(customer, /Generate QR Ph/).click();
     await customer.getByRole('img', { name: 'QR Ph payment instructions' }).waitFor();
     await screenshot(customer, code + '-simulated-qr.png');
-    if (scenario.pending) return;
+    if (scenario.pending) return payment;
     await button(customer, /Check payment status/).click();
+    return settleBaseline({ verifier, engineer, customer, otherCustomer }, scenario, payment);
+}
+
+async function settleBaseline({ verifier, engineer, customer, otherCustomer }, scenario, payment) {
+    const { id, project, code, fee, sku, engineering, priorPermit, dates } = scenario;
+    const edit = base + '/business-permits/' + id + '/edit';
+    const officeUrl = base + '/admin/business-permits/' + id + '/offices';
     await customer.getByText(/Payment confirmed by the provider/).waitFor();
     const link = await customer.getByRole('link', { name: 'View Bagisto order' }).getAttribute('href');
     const order = new URL(link, base).pathname.split('/').at(-1);
@@ -605,13 +613,15 @@ async function fulfillBaseline({ admin, verifier, engineer, customer, otherCusto
     await engineer.getByText('₱' + fee, { exact: true }).first().waitFor();
     await screenshot(engineer, code + '-invoice.png');
 
-    const receipt = 'TEST-' + code.toUpperCase() + '-OR-' + id;
+    const prefix = scenario.referencePrefix ?? code.toUpperCase();
+    const receipt = 'TEST-' + prefix + '-OR-' + id;
     await verifier.goto(base + '/admin/permit-treasury/' + payment);
     await button(verifier, 'Record collection').click();
     await field(verifier, 'receipt_number').fill(receipt);
     await field(verifier, 'receipt_date').fill(fixture.today);
     await button(verifier, 'Record receipt details').click();
     await verifier.getByText('Receipt ' + receipt + ' · ' + fixture.today).waitFor();
+    if (scenario.receiptRecorded) await scenario.receiptRecorded({ payment, receipt });
     await expectInbox(customer, project, 'Official receipt available');
     await customer.goto(edit);
     const receiptPdf = await capturePdf(customer, 'Download official receipt', code + ' receipt.pdf');
@@ -627,7 +637,7 @@ async function fulfillBaseline({ admin, verifier, engineer, customer, otherCusto
     await field(engineer, 'authorization_reference').fill('TEST-FOUR-SERVICES-AUTH');
     await field(engineer, 'requirements_confirmed').check();
     await button(engineer, 'Record authorization').click();
-    const permit = 'TEST-' + code.toUpperCase() + '-' + id;
+    const permit = 'TEST-' + prefix + '-' + id;
     for (const [name, value] of Object.entries({
         permit_number: permit, municipality: 'Riverglen Development', signatory_name: 'Test Municipal Signatory',
         signatory_title: 'Development only', issued_on: fixture.today, valid_from: fixture.today,
@@ -635,8 +645,18 @@ async function fulfillBaseline({ admin, verifier, engineer, customer, otherCusto
     })) await field(engineer, name).fill(value);
     if (await field(engineer, 'heading').isVisible()) await field(engineer, 'heading').fill('Business Permit');
     await field(engineer, 'issue_confirmed').check();
-    await button(engineer, 'Issue permit PDF').click();
-    await field(engineer, 'released_to').fill('Test applicant');
+    const issueForm = button(engineer, 'Issue permit PDF');
+    const [issuanceResponse] = await Promise.all([
+        engineer.waitForResponse(response => response.request().method() === 'POST' && response.url().endsWith('/issue')),
+        issueForm.click(),
+    ]);
+    assert.equal(issuanceResponse.status(), 302, 'Permit issuance did not redirect');
+    try {
+        await field(engineer, 'released_to').fill('Test applicant');
+    } catch (error) {
+        await screenshot(engineer, code + '-issuance-failure.png');
+        throw new Error('Permit issuance did not open release: ' + (await engineer.locator('main').innerText().catch(() => engineer.locator('body').innerText())).slice(-4000), { cause: error });
+    }
     await field(engineer, 'handover_confirmed').check();
     await button(engineer, 'Record release').click();
     await expectInbox(customer, project, 'Business permit released');
@@ -655,7 +675,7 @@ async function fulfillBaseline({ admin, verifier, engineer, customer, otherCusto
     return permit;
 }
 
-async function verifyReconciliation(page, customer, expected) {
+async function verifyReconciliation(page, customer, expected, capture = 'cross-service-admin-reconciliation.png') {
     await page.goto(base + '/admin/permit-treasury');
     await page.getByRole('link', { name: 'Cross-service reconciliation', exact: true }).click();
     await page.getByRole('heading', { name: 'Cross-service reconciliation', exact: true }).waitFor();
@@ -694,13 +714,78 @@ async function verifyReconciliation(page, customer, expected) {
             detailUrls.add(url);
         }
     }
-    await screenshot(page, 'cross-service-admin-reconciliation.png');
+    await screenshot(page, capture);
     for (const url of detailUrls) {
         assert.equal((await page.request.get(url, { maxRedirects: 0 })).status(), 200, url);
     }
     const customerRequest = await customer.request.get(page.url(), { maxRedirects: 0 });
     assert.ok([302, 401, 403].includes(customerRequest.status()));
-    console.log('Verified five released records and one issued QR Ph awaiting payment in Admin reconciliation.');
+    console.log('Verified ' + expected.filter(entry => !entry.pending).length + ' released records in Admin reconciliation.');
+}
+
+async function reconciliationRows(page) {
+    const rows = await page.locator('tbody tr').evaluateAll(elements => elements.map(row => ({
+        id: row.querySelector('th')?.textContent.match(/Application #(\d+)/)?.[1],
+        text: row.innerText,
+        links: [...row.querySelectorAll('a[href]')].map(link => link.getAttribute('href')),
+        hashes: [...row.querySelectorAll('[title]')].map(element => element.title),
+    })));
+    return Object.fromEntries(rows.filter(row => row.id).map(row => [row.id, row]));
+}
+
+function completedRows(rows, completed) {
+    return Object.fromEntries(completed.map(({ id }) => {
+        assert.ok(rows[id], 'Missing completed application #' + id);
+        return [id, rows[id]];
+    }));
+}
+
+async function finishTreasuryHandoff(pages, scenario, payment, completed) {
+    const receiver = pages.verifier;
+    const report = receiver.url();
+    const rows = await reconciliationRows(receiver);
+    const before = completedRows(rows, completed);
+    const pending = rows[scenario.id];
+    assert.match(pending?.text || '', /QR Ph awaiting payment/);
+    const assessmentUrl = pending.links.find(url => /\/permit-assessments\/\d+$/.test(url));
+    assert.ok(assessmentUrl);
+    await receiver.goto(new URL(assessmentUrl, base).href);
+    const check = button(receiver, 'Check provider payment status');
+    const checkUrl = '/admin/permit-payments/' + payment + '/reconcile';
+    await check.click();
+    await receiver.getByText('Provider confirmation is recorded.', { exact: false }).waitFor();
+    assert.ok((await submitWrite(receiver, checkUrl)).ok());
+    await receiver.goto(report);
+    const confirmed = (await reconciliationRows(receiver))[scenario.id];
+    for (const value of ['₱925.00 confirmed', '₱925.00 · Paid', 'Official receipt pending', 'Release pending receipt']) {
+        assert.ok(confirmed?.text.includes(value), 'Missing confirmation state: ' + value);
+    }
+    await screenshot(receiver, 'treasury-handoff-payment-confirmed.png');
+
+    await pages.customer.reload();
+    const permit = await settleBaseline({ ...pages, verifier: receiver }, {
+        ...scenario, referencePrefix: 'DEMOLITION',
+        receiptRecorded: async ({ receipt }) => {
+            const route = '/admin/permit-treasury/' + payment;
+            assert.ok((await submitWrite(receiver, route + '/collection')).ok());
+            assert.ok((await submitWrite(receiver, route + '/receipt', {
+                receipt_number: receipt, receipt_date: fixture.today, receipt_group: 'general',
+            })).ok());
+            await receiver.goto(report);
+            const receipted = (await reconciliationRows(receiver))[scenario.id];
+            assert.ok(receipted?.text.includes(receipt + ' · ₱925.00'));
+            assert.ok(receipted.text.includes('Awaiting authorization'));
+            await screenshot(receiver, 'treasury-handoff-receipt-recorded.png');
+        },
+    }, payment);
+    const receipt = 'TEST-DEMOLITION-OR-' + scenario.id;
+    await verifyReconciliation(receiver, pages.otherCustomer, [
+        ...completed, {
+            id: scenario.id, service: 'Demolition Permit', revision: scenario.revision, amount: '925.00', permit, receipt,
+        },
+    ], 'treasury-handoff-permit-released.png');
+    assert.deepEqual(completedRows(await reconciliationRows(receiver), completed), before);
+    return { application: scenario.id, payment: Number(payment), permit, receipt, receiver: 'verifier@recording.test', unchanged: before };
 }
 
 async function selectRenewalFee(admin, minor) {
@@ -1331,6 +1416,7 @@ async function renewReleasedBusiness(pages, originalId, priorPermit) {
         await screenshot(customer, '06-applicant-released-documents.png');
         await screenshot(visitor, '07-public-verification.png');
         let renewal;
+        let handoff;
         if (fulfillAll) {
             await expectInbox(customer, inputs['Project name'], 'Assessment ready');
             await expectInbox(customer, inputs['Project name'], 'Official receipt available');
@@ -1363,23 +1449,26 @@ async function renewReleasedBusiness(pages, originalId, priorPermit) {
             assert.equal(await otherCustomer.getByRole('article').count(), 0);
             if (renewBusiness) {
                 renewal = await renewReleasedBusiness(pages, business.application, priorPermit);
-                await fulfillBaseline(pages, {
+                const pendingDemolition = {
                     id: newApplication, project: 'Riverglen replacement fee application', code: 'pending-demolition',
-                    fee: '925.00', sku: 'SERVICE-DEMOLITION-PERMIT', line: 'Demolition Permit fee', engineering: true, pending: true,
-                });
+                    fee: '925.00', sku: 'SERVICE-DEMOLITION-PERMIT', line: 'Demolition Permit fee', engineering: true,
+                    pending: true, revision: replacementRevision,
+                };
+                const pendingPayment = await fulfillBaseline(pages, pendingDemolition);
                 const completed = [
                     { id: business.application, service: 'New Business Permit', revision: business.revision, amount: '425.00', code: 'BUSINESS' },
                     { id: fixture.buildingApplication, service: 'Building Permit', revision: fixture.buildingRevision, amount: '425.00', code: 'BUILDING' },
                     { id: fixture.excavationApplication, service: 'Excavation Permit', revision: fixture.excavationRevision, amount: '650.00', code: 'EXCAVATION' },
                     { id: Number(id), service: 'Demolition Permit', revision: pinnedRevision, amount, code: 'DEMOLITION' },
                     { id: renewal.application, service: 'Business Permit Renewal', revision: renewal.revision, amount: '525.00', code: 'RENEWAL' },
-                ];
+                ].map(entry => ({
+                    ...entry, permit: 'TEST-' + entry.code + '-' + entry.id, receipt: 'TEST-' + entry.code + '-OR-' + entry.id,
+                }));
                 await verifyReconciliation(unassigned, otherCustomer, [
-                    ...completed.map(entry => ({
-                        ...entry, permit: 'TEST-' + entry.code + '-' + entry.id, receipt: 'TEST-' + entry.code + '-OR-' + entry.id,
-                    })),
+                    ...completed,
                     { id: newApplication, service: 'Demolition Permit', revision: replacementRevision, amount: '925.00', pending: true },
                 ]);
+                if (treasuryHandoff) handoff = await finishTreasuryHandoff(pages, pendingDemolition, pendingPayment, completed);
             }
         }
         fs.writeFileSync(
@@ -1395,6 +1484,7 @@ async function renewReleasedBusiness(pages, originalId, priorPermit) {
                     newApplication,
                     business,
                     renewal,
+                    handoff,
                     templateId,
                     correction,
                     oldAssessment,

@@ -395,6 +395,13 @@ if ($fulfillAll) {
         }
         $expected[$draft->id] = 52500;
     }
+    $handoff = $result['handoff'] ?? null;
+    if ($handoff) {
+        if ($handoff['application'] !== $result['newApplication'] || count($handoff['unchanged']) !== 5) {
+            throw new RuntimeException('The Treasury handoff did not preserve five existing records and resume the replacement Demolition application.');
+        }
+        $expected[$handoff['application']] = 92500;
+    }
     $proof = [];
     foreach ($expected as $applicationId => $minor) {
         $approved = DB::table('business_permit_assessments')->where('application_id', $applicationId)->where('status', 'approved')->sole();
@@ -411,6 +418,25 @@ if ($fulfillAll) {
             || (int) round($nativeOrder->grand_total * 100) !== $minor
             || (int) round($nativeInvoice->grand_total * 100) !== $minor || $nativeInvoice->state !== 'paid') {
             throw new RuntimeException('The four-service fulfillment amounts or release did not reconcile.');
+        }
+        if ($handoff && $applicationId === $handoff['application']) {
+            $actor = DB::table('admins')->where('email', $handoff['receiver'])->sole();
+            $confirmation = DB::table('business_permit_payment_events')->where('payment_id', $paid->id)
+                ->where('action', 'provider_confirmed')->sole();
+            if ((int) $paid->id !== $handoff['payment'] || $paid->status !== 'provider_confirmed'
+                || ! $paid->attempt_reference || (int) $approved->prepared_by === (int) $actor->id
+                || (int) $confirmation->actor_id !== (int) $actor->id || $confirmation->actor_type !== 'admin'
+                || (int) $collected->recorded_by !== (int) $actor->id || (int) $receipted->recorded_by !== (int) $actor->id
+                || $receipted->receipt_number !== $handoff['receipt'] || $issued->permit_number !== $handoff['permit']) {
+                throw new RuntimeException('The second operator did not reconcile and receipt the same issued QR exactly once.');
+            }
+            file_put_contents($directory.'/Treasury handoff audit.json', json_encode([
+                'application' => $applicationId, 'payment' => (int) $paid->id, 'provider_confirmation' => $confirmation->id,
+                'treasury_operator' => $actor->name, 'amount_minor' => $minor, 'invoice' => (int) $nativeInvoice->id,
+                'collection' => (int) $collected->id, 'receipt' => $receipted->receipt_number,
+                'permit' => $issued->permit_number, 'preserved_applications' => array_keys($handoff['unchanged']),
+            ], JSON_THROW_ON_ERROR | JSON_PRETTY_PRINT).PHP_EOL);
+            echo "Verified second-operator reconciliation, collection and receipt with duplicate-free retries.\n";
         }
         $proof[] = [
             'application' => $applicationId, 'amount_minor' => $minor, 'invoice' => (int) $nativeInvoice->id,
