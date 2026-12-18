@@ -12,6 +12,7 @@ use App\Domain\BusinessPermits\PermitFeePreviewDraft;
 use App\Domain\BusinessPermits\PermitPdfTemplates;
 use App\Domain\BusinessPermits\PermitPricingCalculator;
 use App\Domain\BusinessPermits\PermitQuestionRevisions;
+use App\Domain\BusinessPermits\PermitRenewals;
 use App\Domain\BusinessPermits\PilotActivation;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -25,6 +26,7 @@ use Symfony\Component\Yaml\Yaml;
 class PermitCommissioningController
 {
     public function guide(
+        Request $request,
         PermitCommissioning $commissioning,
         PermitClassifications $classifications,
         PilotActivation $pilot,
@@ -42,10 +44,41 @@ class PermitCommissioningController
         $readiness = $draft || $published ? $commissioning->readiness($draft ?? $published) : [];
         $activePilot = $pilot->current();
 
+        $renewal = app()->environment('local', 'testing')
+            ? $this->renewalReadiness($request, $activeClassifications)
+            : null;
+
         return view('business-permits.commissioning-guide', compact(
             'draft', 'published', 'definitions', 'activeClassifications', 'productCount', 'officeCount',
-            'roleCount', 'staffReady', 'readiness', 'activePilot'
+            'roleCount', 'staffReady', 'readiness', 'activePilot', 'renewal'
         ) + $this->selectedCommissioningInputs());
+    }
+
+    private function renewalReadiness(Request $request, array $classifications): array
+    {
+        $renewals = app(PermitRenewals::class);
+        $configurationError = null;
+        $revision = $definition = null;
+        $rules = [];
+        try {
+            [$revision, $definition, $rules] = $renewals->publishedConfiguration($renewals->selectedRevisionId());
+        } catch (ValidationException $exception) {
+            $configurationError = $exception->validator->errors()->first();
+        }
+
+        $schedules = array_keys($rules['skus'] ?? []);
+        $groups = array_keys($rules['activity_groups'] ?? []);
+        $options = $classifications + array_combine($schedules, $schedules);
+        $input = $request->validate([
+            'renewal_activities' => 'sometimes|array|max:100',
+            'renewal_activities.*' => ['required', 'string', 'distinct', Rule::in(array_keys($options))],
+        ]);
+        $activities = $input['renewal_activities'] ?? [];
+        sort($activities);
+        $missing = array_diff($activities, $schedules);
+        $missingGroup = count($activities) > 1 && ! $missing && ! in_array(implode('+', $activities), $groups, true);
+
+        return compact('revision', 'definition', 'configurationError', 'options', 'activities', 'missing', 'missingGroup', 'schedules', 'groups');
     }
 
     private function selectedCommissioningInputs(): array

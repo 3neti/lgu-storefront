@@ -106,11 +106,8 @@ final class PermitRenewals
         ] + $amounts;
     }
 
-    public function pin(BusinessPermitApplication $application, array $declaration): void
+    public function publishedConfiguration(?int $revisionId): array
     {
-        $amending = $application->status === ApplicationStatus::ChangesRequested;
-        $pinned = $amending ? app(PermitRulePin::class)->find($application->id) : null;
-        $revisionId = $amending ? ($pinned['revision_id'] ?? null) : $this->selectedRevisionId();
         $revision = app()->environment('local', 'testing') && $revisionId ? DB::table('permit_rule_revisions')
             ->whereNotNull('published_at')->find($revisionId) : null;
         if (! $revision || ! hash_equals($revision->fingerprint, hash('sha256', $revision->rules))) {
@@ -126,6 +123,16 @@ final class PermitRenewals
         if (! $definition) {
             throw ValidationException::withMessages(['renewal' => 'Select a published staff workflow for this renewal revision.']);
         }
+
+        return [$revision, $definition, $rules];
+    }
+
+    public function pin(BusinessPermitApplication $application, array $declaration): void
+    {
+        $amending = $application->status === ApplicationStatus::ChangesRequested;
+        $pinned = $amending ? app(PermitRulePin::class)->find($application->id) : null;
+        $revisionId = $amending ? ($pinned['revision_id'] ?? null) : $this->selectedRevisionId();
+        [$revision, $definition, $rules] = $this->publishedConfiguration($revisionId);
 
         $signed = DB::table('permit_declarations')->where('application_id', $application->id)->latest('id')->firstOrFail();
         $input = $declaration['renewal'];

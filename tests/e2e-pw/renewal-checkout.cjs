@@ -435,7 +435,7 @@ async function approveRenewal(browser, application, expectedLines, expectedTotal
     return { assessment, approver };
 }
 
-async function publishRules(page, replacement) {
+async function publishRules(page, replacement, omitGroup = false) {
     await page.goto(base + '/admin/permit-workflow/renewal-fees');
     await page.locator('#app[data-v-app]').waitFor({ state: 'attached' });
     await field(page, 'workflow').selectOption(String(fixture.definition));
@@ -451,24 +451,67 @@ async function publishRules(page, replacement) {
             )
           : yaml.replace('IPIL-LEGACY-7146A5128168182B', 'IPIL-LEGACY-7146A5128168182B-ADMIN');
     assert.notEqual(changed, yaml);
-    await field(page, 'rules').fill(changed);
+    await field(page, 'rules').fill(omitGroup ? changed.split('\nactivity_groups:')[0] : changed);
+    if (omitGroup) await field(page, 'samples').fill('MAYOR-FRESH-FISH-RETAILER: 1300000.00');
     await button(page, 'Preview renewal assessment').click();
-    await page
-        .getByText('Preview total ₱' + formatted(replacement ? replacementTotal : amount), { exact: true })
-        .waitFor();
-    await page.getByText(riverglen ? /1\/400 of receipts above/ : /231\/80000 of receipts above/).waitFor();
-    await page
-        .getByRole('row')
-        .filter({ hasText: 'Shared premises' })
-        .getByText('₱' + (replacement ? replacementShared : (sharedMinor / 100).toFixed(2)))
-        .waitFor();
+    if (omitGroup) {
+        await page.getByText('Preview total ₱6,500.00', { exact: true }).waitFor();
+    } else {
+        await page
+            .getByText('Preview total ₱' + formatted(replacement ? replacementTotal : amount), { exact: true })
+            .waitFor();
+        await page.getByText(riverglen ? /1\/400 of receipts above/ : /231\/80000 of receipts above/).waitFor();
+        await page
+            .getByRole('row')
+            .filter({ hasText: 'Shared premises' })
+            .getByText('₱' + (replacement ? replacementShared : (sharedMinor / 100).toFixed(2)))
+            .waitFor();
+    }
     await page.screenshot({
-        path: path.join(output, replacement ? '09-changed-fee-preview.png' : '00-renewal-fee-preview.png'),
+        path: path.join(
+            output,
+            omitGroup
+                ? '00-incomplete-renewal-preview.png'
+                : replacement
+                  ? '09-changed-fee-preview.png'
+                  : '00-renewal-fee-preview.png'
+        ),
         fullPage: true,
     });
     await button(page, 'Publish reviewed renewal rules').click();
     const message = page.getByText(/Published renewal revision #\d+ for new submissions/);
     return Number((await message.innerText()).match(/#(\d+)/)[1]);
+}
+
+async function checkRiverglenCoverage(page, revision, missingGroup) {
+    await page.goto(base + '/admin/permit-workflow/guide');
+    await page.locator('#app[data-v-app]').waitFor({ state: 'attached' });
+    await page.getByText('Live pilot inactive', { exact: true }).waitFor();
+    const readiness = page.getByRole('region', { name: 'Renewal readiness' });
+    await readiness.getByText('Revision #' + revision, { exact: true }).waitFor();
+    await readiness.getByText('staff_permit v1 (#' + fixture.definition + ')', { exact: true }).waitFor();
+    await readiness.getByText(new RegExp(riverglen.templateName + ' · Version #')).waitFor();
+    await readiness.getByText('Choose activities to check', { exact: true }).click();
+    const checkboxes = field(readiness, 'renewal_activities[]');
+    for (const sku of Object.keys(scenario.activities)) {
+        await checkboxes.and(readiness.locator('[value="' + sku + '"]')).check();
+    }
+    await button(readiness, 'Check renewal coverage').click();
+    const status = readiness.getByRole('status');
+    if (missingGroup) {
+        await status.getByText(/Missing renewal activity group/).waitFor();
+        await status.getByText('MAYOR-EGG-DEALER+MAYOR-FRESH-FISH-RETAILER', { exact: true }).waitFor();
+    } else {
+        await status.getByText('The selected revision covers these renewal activities.', { exact: true }).waitFor();
+    }
+    await page.screenshot({
+        path: path.join(output, missingGroup ? '00-renewal-coverage-gap.png' : '00-renewal-coverage-ready.png'),
+        fullPage: true,
+    });
+    if (missingGroup) {
+        await readiness.getByRole('link', { name: 'Edit renewal fee rules' }).click();
+        await page.getByRole('heading', { name: 'Renewal fee rules', exact: true }).waitFor();
+    }
 }
 
 async function correctRenewal(browser, owner, approver, edit, application, assessment) {
@@ -586,8 +629,18 @@ async function reconcileIssuedQr(browser, owner, approver, edit, application, as
         const owner = await login(browser, '/customer/login', fixture.customer);
         const source = '/business-permits/' + fixture.source + '/edit';
         const editorPage = editor ? await login(browser, '/admin/login', fixture.staff.preparer.email) : null;
-        if (riverglen) await commissionRiverglenTemplate(editorPage);
+        if (riverglen) {
+            await commissionRiverglenTemplate(editorPage);
+            const incompleteRevision = await publishRules(editorPage, false, true);
+            await checkRiverglenCoverage(editorPage, incompleteRevision, true);
+        }
         const firstRevision = editor ? await publishRules(editorPage, false) : undefined;
+        if (riverglen) {
+            await checkRiverglenCoverage(editorPage, firstRevision, false);
+            console.log(
+                'Guided Commissioning identified the missing Riverglen activity group and verified coverage after publication.'
+            );
+        }
         const { application, edit } = await signRenewal(owner, source, fixture.permit, true);
         const { assessment, approver } = await approveRenewal(browser, application, evidence, amount);
         await approver.screenshot({ path: path.join(output, '03-staff-approved.png'), fullPage: true });

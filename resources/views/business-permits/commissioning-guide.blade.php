@@ -7,7 +7,7 @@
         <div class="permit-admin__heading">
             <div>
                 <h1>Commissioning guide</h1>
-                <p>Set up the New Business Permit service and review what applicants will use before publishing workflow settings.</p>
+                <p>Set up the New Business Permit service and review what applicants will use for new permits and renewals.</p>
             </div>
             <span class="permit-admin__pill {{ $activePilot ? 'permit-admin__pill--warning' : '' }}">Live pilot {{ $activePilot ? 'active' : 'inactive' }}</span>
         </div>
@@ -99,5 +99,8 @@
                 </div>
             </section>
         </div>
+        @if ($renewal)
+            @include('business-permits.commissioning-renewal-readiness')
+        @endif
     </div>
 </x-admin::layouts>

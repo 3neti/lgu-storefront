@@ -142,6 +142,8 @@ The Chromium profile previews and publishes the ₱21,118.50 paired revision, ta
 
 For Riverglen, start with an empty catalogue and commission its [development renewal schedule](tests/Fixtures/blank-store-commissioning/riverglen/renewal-fees.yaml) and permit artwork in Admin. The profile seeds a released prior permit for renewal intake. Chromium pays the five-line ₱9,600.00 assessment with simulated QR Ph, verifies the Bagisto invoice and Treasury receipt, and scans the released Riverglen permit. After a ₱250.00 change to the shared premises fee, a new signed renewal is approved for ₱9,850.00 while the released renewal keeps its pinned ₱9,600.00 assessment.
 
+In **Commissioning guide → Renewal readiness**, check the selected fee revision, staff workflow, and permit template. Select the activities listed on the prior permit and choose **Check renewal coverage**. The guide identifies missing individual schedules or a missing activity group. The Riverglen rehearsal publishes two individual schedules without their group, follows the guide to the rules editor, then publishes the group and verifies coverage before submitting the renewal.
+
 ```sh
 PERMIT_RECORDING_PROFILE=riverglen-renewal tests/e2e-pw/record-permit-scenario.sh
 ```
