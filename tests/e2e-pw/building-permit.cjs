@@ -8,10 +8,9 @@ const evidence = process.env.PERMIT_RECORDING_DIR;
 const excavationCorrection = process.env.PERMIT_RECORDING_PROFILE === 'excavation-corrections';
 const excavationApprovedCorrection = process.env.PERMIT_RECORDING_PROFILE === 'excavation-approved-corrections';
 const corrections = process.env.PERMIT_RECORDING_PROFILE === 'building-corrections' || excavationCorrection;
-const issuedOutcome =
-    process.env.PERMIT_RECORDING_PROFILE === 'building-issued-qr'
-        ? process.env.PERMIT_RECORDING_BUILDING_OUTCOME
-        : null;
+const issuedOutcome = ['building-issued-qr', 'excavation-issued-qr'].includes(process.env.PERMIT_RECORDING_PROFILE)
+    ? process.env.PERMIT_RECORDING_BUILDING_OUTCOME
+    : null;
 const approvedCorrections =
     process.env.PERMIT_RECORDING_PROFILE === 'building-approved-corrections' ||
     excavationApprovedCorrection ||
@@ -25,7 +24,7 @@ const riverglen = process.env.PERMIT_RECORDING_PROFILE === 'riverglen-building';
 const excavation =
     excavationApprovedCorrection ||
     excavationCorrection ||
-    process.env.PERMIT_RECORDING_PROFILE === 'excavation-permit';
+    ['excavation-permit', 'excavation-issued-qr'].includes(process.env.PERMIT_RECORDING_PROFILE);
 const service = excavation ? 'Excavation Permit' : 'Building Permit';
 const servicePath = excavation ? '/services/excavation-permit' : '/services/building-permit';
 const primaryDocument = excavation ? ['Excavation plan', 'excavation_plan.pdf'] : ['Site plan', 'site_plan.pdf'];
@@ -314,7 +313,7 @@ async function login(browser, which, email) {
     await page.waitForURL((url) => !url.pathname.endsWith('/login'));
     return page;
 }
-async function reconcileIssuedBuilding(customer, engineer, treasury, edit, officeUrl, paymentLink) {
+async function reconcileIssuedProject(customer, engineer, treasury, edit, officeUrl, paymentLink, project) {
     await customer.goto(edit);
     await paymentLink.click();
     await button(customer, /Generate QR Ph/).click();
@@ -328,26 +327,21 @@ async function reconcileIssuedBuilding(customer, engineer, treasury, edit, offic
     const returnButton = button(engineer, 'Return approved ' + service + ' for document correction');
     assert.equal(await returnButton.count(), 0);
     const denyReturn = () =>
-        rejectWrite(
-            engineer,
-            new URL(officeUrl).pathname,
-            excavation ? /only before QR Ph is issued/i : /Treasury must reconcile any issued QR Ph/i,
-            422,
-            {
-                action: 'correct-approved-document',
-                kind: 'site_plan',
-                reason: 'Test attempted return before final unpaid confirmation.',
-            }
-        );
+        rejectWrite(engineer, new URL(officeUrl).pathname, /Treasury must reconcile any issued QR Ph/i, 422, {
+            action: 'correct-approved-document',
+            kind: excavation ? 'site_restoration_plan' : 'site_plan',
+            reason: 'Test attempted return before final unpaid confirmation.',
+        });
     await denyReturn();
     const treasuryPath = '/admin/permit-treasury/' + payment;
     await treasury.goto(base + '/admin/permit-treasury');
     await treasury
         .getByRole('row')
-        .filter({ hasText: 'Building smoke project' })
+        .filter({ hasText: project })
         .locator('a[href$="' + treasuryPath + '"]')
         .click();
-    const form = treasury.locator('form[action$="/building-payment/reconcile"]');
+    const serviceKey = excavation ? 'excavation' : 'building';
+    const form = treasury.locator('form[action$="/' + serviceKey + '-payment/reconcile"]');
     const endpoint = await form.getAttribute('action');
     const token = await field(form, '_token').inputValue();
     await button(form, 'Reconcile original QR for correction').click();
@@ -611,7 +605,15 @@ async function approveBuildingAssessment(admin, verifier, approver, customer, pr
         let oldPayment;
         let oldCheckout;
         const issued = issuedOutcome
-            ? await reconcileIssuedBuilding(customer, engineer, unassigned, edit, officeUrl, paymentLink)
+            ? await reconcileIssuedProject(
+                  customer,
+                  engineer,
+                  unassigned,
+                  edit,
+                  officeUrl,
+                  paymentLink,
+                  inputs['Project name']
+              )
             : null;
         if (issuedOutcome === 'pending') {
             fs.writeFileSync(
@@ -624,6 +626,7 @@ async function approveBuildingAssessment(admin, verifier, approver, customer, pr
                         assessment: approved.assessment,
                         payment: issued.payment,
                         issuedOutcome,
+                        issuedPayment: issued.payment,
                     },
                     null,
                     2
@@ -702,7 +705,7 @@ async function approveBuildingAssessment(admin, verifier, approver, customer, pr
                 await rejectWrite(
                     engineer,
                     new URL(officeUrl).pathname,
-                    excavation ? /only before QR Ph is issued/i : /Treasury must reconcile any issued QR Ph/i,
+                    /Treasury must reconcile any issued QR Ph/i,
                     422,
                     {
                         action: 'correct-approved-document',
@@ -833,6 +836,7 @@ async function approveBuildingAssessment(admin, verifier, approver, customer, pr
                     oldAssessment,
                     oldPayment,
                     issuedOutcome,
+                    issuedPayment: issued?.payment,
                     permitNumber,
                     receipt,
                     treasury,

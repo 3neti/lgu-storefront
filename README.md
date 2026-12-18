@@ -173,7 +173,15 @@ After approval and before QR Ph issuance, Engineering can return an Excavation P
 PERMIT_RECORDING_PROFILE=excavation-approved-corrections tests/e2e-pw/record-permit-scenario.sh
 ```
 
-This Chromium profile replaces the restoration plan after approval, verifies the old checkout returns HTTP 410, and checks that the canceled order has zero invoices. The replacement assessment and single paid invoice each remain ₱650.00. The profile also rejects a return attempt after QR Ph is issued.
+This Chromium profile replaces the restoration plan after approval, verifies the old checkout returns HTTP 410, and checks that the canceled order has zero invoices. The replacement assessment and single paid invoice each remain ₱650.00. The profile also rejects a return attempt after QR Ph is issued and before Treasury reconciliation.
+
+If QR Ph was already issued, Engineering opens the original request in Permit Treasury. A confirmed payment keeps the existing checkout and invoice and proceeds to collection and receipt. An exact provider result showing the request is finally closed unpaid allows Engineering to return the documents. A pending or ambiguous result holds the original checkout and keeps the correction blocked.
+
+```sh
+PERMIT_RECORDING_PROFILE=excavation-issued-qr tests/e2e-pw/record-permit-scenario.sh
+```
+
+The Chromium runner uses a separate disposable store for each simulated outcome. It retries Treasury reconciliation and verifies that only final unpaid permits a replacement checkout, with the original ₱650.00 revision preserved.
 
 ## Renewal calculator
 

@@ -164,7 +164,7 @@ class AppServiceProvider extends ServiceProvider
         ]]));
 
         config()->set('acl', array_merge(config('acl', []), [[
-            'key' => 'permit-treasury', 'name' => 'Permit treasury', 'route' => ['admin.permit-treasury.index', 'admin.permit-treasury.show', 'admin.permit-treasury.collect', 'admin.permit-treasury.receipt', 'admin.permit-treasury.renewal-correction', 'admin.permit-treasury.building-correction', 'admin.permit-treasury.renewal-payment.reconcile', 'admin.permit-treasury.building-payment.reconcile', 'admin.permit-treasury.renewal-decrease.resolve', 'admin.permit-treasury.renewal-supplement.qr', 'admin.permit-treasury.renewal-supplement.reconcile', 'admin.permit-treasury.renewal-supplement.receipt'], 'sort' => 5,
+            'key' => 'permit-treasury', 'name' => 'Permit treasury', 'route' => ['admin.permit-treasury.index', 'admin.permit-treasury.show', 'admin.permit-treasury.collect', 'admin.permit-treasury.receipt', 'admin.permit-treasury.renewal-correction', 'admin.permit-treasury.building-correction', 'admin.permit-treasury.renewal-payment.reconcile', 'admin.permit-treasury.building-payment.reconcile', 'admin.permit-treasury.excavation-payment.reconcile', 'admin.permit-treasury.renewal-decrease.resolve', 'admin.permit-treasury.renewal-supplement.qr', 'admin.permit-treasury.renewal-supplement.reconcile', 'admin.permit-treasury.renewal-supplement.receipt'], 'sort' => 5,
         ]]));
 
         config()->set('acl', array_merge(config('acl', []), [

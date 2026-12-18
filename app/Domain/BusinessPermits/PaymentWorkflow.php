@@ -104,7 +104,12 @@ class PaymentWorkflow
 
     public function reconcileBuildingCorrection(int $paymentId, int $staffId): void
     {
-        $this->reconcileIssuedCorrection($paymentId, $staffId, 'building');
+        $this->reconcileIssuedCorrection($paymentId, $staffId, BuildingPermits::SKU);
+    }
+
+    public function reconcileExcavationCorrection(int $paymentId, int $staffId): void
+    {
+        $this->reconcileIssuedCorrection($paymentId, $staffId, ExcavationPermits::SKU);
     }
 
     public static function canReturnForCorrection(?object $payment): bool
@@ -133,7 +138,10 @@ class PaymentWorkflow
             $assessment = DB::table('business_permit_assessments')->find($payment->assessment_id);
             $pin = app(PermitRulePin::class)->find($assessment->application_id);
             if ($forCorrection) {
-                abort_unless(isset($pin[$correctionService]) && $payment->attempt_reference && $payment->pay_code, 404);
+                $eligible = $correctionService === 'renewal'
+                    ? isset($pin['renewal'])
+                    : isset($pin['building']) && $pin['sku'] === $correctionService;
+                abort_unless($eligible && $payment->attempt_reference && $payment->pay_code, 404);
             }
             if ($payment->status === 'provider_confirmed') {
                 app(PermitOrderWorkflow::class)->invoiceIfLinked($payment);
@@ -149,7 +157,7 @@ class PaymentWorkflow
             }
             $this->requireDevelopmentSimulation($assessment, $pin);
             app(PermitOrderWorkflow::class)->checkBeforePayment($assessment);
-            // The existing correction hold timestamp is shared by both permit workflows.
+            // The existing correction hold timestamp is shared across permit workflows.
             if ($forCorrection && ! $payment->renewal_correction_started_at) {
                 DB::transaction(function () use ($paymentId, $actorId) {
                     DB::table('business_permit_payment_requests')->where('id', $paymentId)->update([

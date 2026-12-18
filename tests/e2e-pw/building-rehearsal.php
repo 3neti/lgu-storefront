@@ -30,7 +30,8 @@ if (! $app->environment('testing') || $database !== getenv('LGU_RECORDING_DB')
 $riverglen = getenv('PERMIT_RECORDING_PROFILE') === 'riverglen-building';
 $excavationCorrection = getenv('PERMIT_RECORDING_PROFILE') === 'excavation-corrections';
 $excavationApprovedCorrection = getenv('PERMIT_RECORDING_PROFILE') === 'excavation-approved-corrections';
-$excavation = $excavationApprovedCorrection || $excavationCorrection || getenv('PERMIT_RECORDING_PROFILE') === 'excavation-permit';
+$excavationIssued = getenv('PERMIT_RECORDING_PROFILE') === 'excavation-issued-qr';
+$excavation = $excavationIssued || $excavationApprovedCorrection || $excavationCorrection || getenv('PERMIT_RECORDING_PROFILE') === 'excavation-permit';
 $service = $excavation ? app(ExcavationPermits::class) : app(BuildingPermits::class);
 $fixturePath = $directory.'/Building rehearsal fixture.json';
 if (($argv[1] ?? '') === 'setup') {
@@ -97,7 +98,7 @@ if (($argv[1] ?? '') === 'setup') {
     if (in_array(getenv('PERMIT_RECORDING_PROFILE'), ['building-corrections', 'building-approved-corrections', 'building-issued-qr'], true)) {
         file_put_contents($directory.'/site_plan_revised.pdf', Pdf::loadHTML('<h1>Development specimen: revised site plan with lot dimensions</h1>')->output());
     }
-    if ($excavationCorrection || $excavationApprovedCorrection) {
+    if ($excavationCorrection || $excavationApprovedCorrection || $excavationIssued) {
         file_put_contents($directory.'/site_restoration_plan_revised.pdf', Pdf::loadHTML('<h1>Development specimen: restoration plan with pavement reinstatement details</h1>')->output());
     }
     file_put_contents($fixturePath, json_encode($fixture, JSON_THROW_ON_ERROR));
@@ -122,9 +123,10 @@ $snapshot = json_decode($assessment->snapshot_data, true, flags: JSON_THROW_ON_E
 $payment = DB::table('business_permit_payment_requests')->where('assessment_id', $assessment->id)->sole();
 if ($issuedOutcome === 'pending') {
     $order = app(PermitOrderWorkflow::class)->existing($assessment->id, $assessment->approved_hash);
-    if ($payment->status !== 'awaiting_payment' || ! $payment->renewal_correction_started_at
+    if ((int) $payment->id !== $result['issuedPayment'] || (int) $pin['revision_id'] !== $result['pinnedRevision']
+        || $payment->status !== 'awaiting_payment' || ! $payment->renewal_correction_started_at
         || $payment->qr_image !== null || ! $payment->attempt_reference || ! $payment->provider_checked_at
-        || (int) $payment->provider_target_minor !== 30030 || (int) $payment->provider_collected_minor !== 0
+        || (int) $payment->provider_target_minor !== $fixture['amountMinor'] || (int) $payment->provider_collected_minor !== 0
         || $payment->provider_confirmed_at || $order->invoices()->exists()
         || $paymentEventCount($payment->id, 'renewal_correction_check_started') !== 1
         || $paymentEventCount($payment->id, 'provider_pending') !== 2
@@ -134,7 +136,7 @@ if ($issuedOutcome === 'pending') {
         || app(StaffWorkflowExecution::class)->currentAction($application) !== 'collect_payment') {
         throw new RuntimeException('Pending Building Permit reconciliation did not retain the original hold and checkout.');
     }
-    echo "Verified pending Building Permit QR, one hold, two provider checks, and no correction or replacement checkout.\n";
+    echo "Verified pending project permit QR, one hold, two provider checks, and no correction or replacement checkout.\n";
 
     return;
 }
@@ -169,7 +171,7 @@ if ((int) $pin['revision_id'] !== $result['pinnedRevision']
     || hash_file('sha256', $directory.'/'.$service::NAME.'.pdf') !== $issuance->pdf_hash) {
     throw new RuntimeException('The browser checkout, approved fees, office work, or released documents did not match the pinned Building Permit.');
 }
-if (in_array(getenv('PERMIT_RECORDING_PROFILE'), ['building-corrections', 'building-approved-corrections'], true) || $issuedOutcome === 'final_unpaid') {
+if (! $excavation && (in_array(getenv('PERMIT_RECORDING_PROFILE'), ['building-corrections', 'building-approved-corrections'], true) || $issuedOutcome === 'final_unpaid')) {
     $correction = DB::table('permit_building_document_corrections')->where('application_id', $application)->sole();
     $original = hash_file('sha256', $directory.'/site_plan.pdf');
     $replacement = hash_file('sha256', $directory.'/site_plan_revised.pdf');
@@ -198,8 +200,9 @@ if (getenv('PERMIT_RECORDING_PROFILE') === 'building-approved-corrections' || $e
         || (int) $oldSnapshot['building']['revision_id'] !== $result['pinnedRevision']
         || $assessment->revision !== 2 || $oldPayment->status !== 'superseded'
         || ($issuedOutcome !== 'final_unpaid' && ($oldPayment->pay_code !== null || $oldPayment->attempt_reference !== null))
-        || ($issuedOutcome === 'final_unpaid' && (! $oldPayment->pay_code || ! $oldPayment->attempt_reference
-            || $oldPayment->provider_confirmed_at || (int) $oldPayment->provider_target_minor !== 30030
+        || ($issuedOutcome === 'final_unpaid' && ((int) $oldPayment->id !== $result['issuedPayment']
+            || (int) $payment->id === (int) $oldPayment->id || ! $oldPayment->pay_code || ! $oldPayment->attempt_reference
+            || $oldPayment->provider_confirmed_at || (int) $oldPayment->provider_target_minor !== $fixture['amountMinor']
             || (int) $oldPayment->provider_collected_minor !== 0 || ! $oldPayment->provider_checked_at
             || $paymentEventCount($oldPayment->id, 'renewal_correction_check_started') !== 1
             || $paymentEventCount($oldPayment->id, 'provider_closed_unpaid') !== 1))
@@ -214,13 +217,14 @@ if (getenv('PERMIT_RECORDING_PROFILE') === 'building-approved-corrections' || $e
     echo "Verified the canceled uninvoiced checkout, immutable superseded assessment, and re-reviewed replacement with one matching invoice.\n";
 }
 if ($issuedOutcome === 'confirmed') {
-    if ($paymentEventCount($payment->id, 'renewal_correction_check_started') !== 1
+    if ((int) $payment->id !== $result['issuedPayment']
+        || $paymentEventCount($payment->id, 'renewal_correction_check_started') !== 1
         || $paymentEventCount($payment->id, 'provider_confirmed') !== 1
         || DB::table('business_permit_assessments')->where('application_id', $application)->count() !== 1
         || DB::table('permit_building_document_corrections')->where('application_id', $application)->exists()) {
         throw new RuntimeException('Confirmed Building Permit reconciliation must retain one payment and invoice without reopening review.');
     }
-    echo "Verified confirmed Building Permit QR reconciled once, retained one invoice, and proceeded through Treasury and release.\n";
+    echo "Verified confirmed project permit QR reconciled once, retained one invoice, and proceeded through Treasury and release.\n";
 }
 
 if ($excavation) {
@@ -245,21 +249,22 @@ if ($excavation) {
     echo "Verified distinct Excavation Permit checklist and artwork and the unchanged Building Permit selection, fee, template and pin.\n";
 }
 
-if ($excavationCorrection || $excavationApprovedCorrection) {
+if ($excavationCorrection || $excavationApprovedCorrection || ($excavationIssued && $issuedOutcome === 'final_unpaid')) {
+    $afterApproval = $excavationApprovedCorrection || $excavationIssued;
     $correction = DB::table('permit_building_document_corrections')->where('application_id', $application)->sole();
     $original = hash_file('sha256', $directory.'/site_restoration_plan.pdf');
     $replacement = hash_file('sha256', $directory.'/site_restoration_plan_revised.pdf');
     $reviewed = $snapshot['building']['reviewed_document_hashes'];
     if ((int) $correction->id !== $result['correction'] || $correction->kind !== 'site_restoration_plan'
-        || (! $excavationApprovedCorrection && $correction->superseded_assessment_id !== null) || (int) $correction->work_id !== (int) $work->id
+        || (! $afterApproval && $correction->superseded_assessment_id !== null) || (int) $correction->work_id !== (int) $work->id
         || (int) $correction->requested_by !== $fixture['engineering'] || (int) $correction->reviewed_by !== $fixture['engineering']
         || $correction->previous_hash !== $original || $correction->replacement_hash !== $replacement
         || ! $correction->resubmitted_at || ! $correction->reviewed_at || $correction->reviewed_at < $correction->resubmitted_at
-        || $correction->review_reference !== ($excavationApprovedCorrection ? 'TEST-ENG-REREVIEW: Revised restoration plan accepted' : 'TEST-ENG-REVIEW: Revised restoration plan accepted')
+        || $correction->review_reference !== ($afterApproval ? 'TEST-ENG-REREVIEW: Revised restoration plan accepted' : 'TEST-ENG-REVIEW: Revised restoration plan accepted')
         || $pin['building']['document_hashes']['site_restoration_plan'] !== $original
         || $reviewed !== ['excavation_plan' => $pin['building']['document_hashes']['excavation_plan'], 'site_restoration_plan' => $replacement]
         || hash('sha256', $service->document($application, 'site_restoration_plan', 'original')) !== $original
-        || DB::table('business_permit_assessments')->where('application_id', $application)->count() !== ($excavationApprovedCorrection ? 2 : 1)) {
+        || DB::table('business_permit_assessments')->where('application_id', $application)->count() !== ($afterApproval ? 2 : 1)) {
         throw new RuntimeException('The Excavation Permit audit or approved assessment did not preserve the original and verify the replacement.');
     }
     echo "Verified the Excavation Permit replacement audit, retained original, and ₱650.00 approved assessment with reviewed PDF hashes.\n";

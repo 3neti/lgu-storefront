@@ -165,6 +165,8 @@ Route::prefix(config('app.admin_url'))->middleware(['admin', NoCacheMiddleware::
     Route::get('/permit-treasury', [TreasuryController::class, 'index'])->name('admin.permit-treasury.index');
     Route::get('/permit-treasury/{payment}', [TreasuryController::class, 'show'])->name('admin.permit-treasury.show');
     Route::post('/permit-treasury/{payment}/collection', [TreasuryController::class, 'collect'])->name('admin.permit-treasury.collect');
+    Route::post('/permit-treasury/{payment}/excavation-payment/reconcile', [TreasuryController::class, 'reconcileExcavationCorrection'])
+        ->middleware('throttle:30,1')->name('admin.permit-treasury.excavation-payment.reconcile');
     Route::post('/permit-treasury/{payment}/building-payment/reconcile', [TreasuryController::class, 'reconcileBuildingCorrection'])
         ->middleware('throttle:30,1')->name('admin.permit-treasury.building-payment.reconcile');
     Route::post('/permit-treasury/{payment}/renewal-payment/reconcile', [TreasuryController::class, 'reconcileRenewalCorrection'])->middleware('throttle:30,1')->name('admin.permit-treasury.renewal-payment.reconcile');

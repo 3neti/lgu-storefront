@@ -1,6 +1,9 @@
 <x-admin::layouts>
     <x-slot:title>Permit treasury record</x-slot:title>
-    @php $building = $record->fee_sku === \App\Domain\BusinessPermits\BuildingPermits::SKU; @endphp
+    @php
+        $project = \App\Domain\BusinessPermits\BuildingPermits::forSku($record->fee_sku);
+        $building = $record->fee_sku === \App\Domain\BusinessPermits\BuildingPermits::SKU;
+    @endphp
     <div class="permit-admin">
         @include('business-permits.admin-nav')
 
@@ -9,11 +12,11 @@
         @if ($errors->any())<div role="alert" class="permit-admin__notice permit-admin__notice--error">@foreach ($errors->all() as $error)<p>{{ $error }}</p>@endforeach</div>@endif
         @if ($record->status !== 'provider_confirmed')
             <section class="permit-admin__card">
-                <h2 class="text-lg font-semibold">{{ $building ? 'Original Building Permit QR Ph' : 'Original renewal QR Ph' }}</h2>
+                <h2 class="text-lg font-semibold">{{ $project ? 'Original '.$project::NAME.' QR Ph' : 'Original renewal QR Ph' }}</h2>
                 <p>Amount ₱{{ number_format($record->amount_minor / 100, 2) }} · {{ $record->attempt_reference }}</p>
                 @if ($record->status === 'closed_unpaid')
-                    @if ($building)
-                        <p>The original request is final and unpaid. Engineering can return the Building Permit for correction before a replacement checkout is opened.</p>
+                    @if ($project)
+                        <p>The original request is final and unpaid. Engineering can return the {{ $project::NAME }} for correction before a replacement checkout is opened.</p>
                         @if (bouncer()->hasPermission('business-permits'))
                             <a href="{{ route('admin.business-permits.offices', $record->application_id) }}">Open Engineering review</a>
                         @endif
@@ -27,7 +30,7 @@
                         <p>Last checked {{ $record->provider_checked_at }} UTC · Provider amount ₱{{ number_format($record->provider_collected_minor / 100, 2) }}</p>
                     @endif
                     @if (app()->environment('local', 'testing') && ! app(\App\Domain\BusinessPermits\PilotActivation::class)->current())
-                        <form method="POST" action="{{ route($building ? 'admin.permit-treasury.building-payment.reconcile' : 'admin.permit-treasury.renewal-payment.reconcile', $record->id) }}">
+                        <form method="POST" action="{{ route($project ? ($building ? 'admin.permit-treasury.building-payment.reconcile' : 'admin.permit-treasury.excavation-payment.reconcile') : 'admin.permit-treasury.renewal-payment.reconcile', $record->id) }}">
                             @csrf
                             <button class="primary-button" type="submit">Reconcile original QR for correction</button>
                         </form>

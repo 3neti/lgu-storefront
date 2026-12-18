@@ -43,15 +43,6 @@ final class BuildingDocumentCorrections
         });
     }
 
-    public function canReturnAfterApproval(BuildingPermits $service, ?object $payment): bool
-    {
-        if ($service::SKU === BuildingPermits::SKU) {
-            return PaymentWorkflow::canReturnForCorrection($payment);
-        }
-
-        return ! $payment || ($payment->status === 'ready' && $payment->pay_code === null && $payment->attempt_reference === null);
-    }
-
     public function requestAfterApproval(int $assessmentId, int $actor, string $actorName, string $kind, string $reason): void
     {
         abort_unless($this->building->developmentEnabled(), 404);
@@ -71,9 +62,8 @@ final class BuildingDocumentCorrections
                     $lock = Cache::lock('permit-payment:'.$payment->id, 120);
                     $this->require($lock->get(), 'Payment is being processed. Retry after it finishes.');
                     $paymentLock = $lock;
-                    $this->require($this->canReturnAfterApproval($service, $payment), $service::SKU === BuildingPermits::SKU
-                        ? 'Treasury must reconcile any issued QR Ph and confirm it is closed unpaid before returning the Building Permit.'
-                        : 'Excavation Permit documents can be returned after approval only before QR Ph is issued.');
+                    $this->require(PaymentWorkflow::canReturnForCorrection($payment),
+                        'Treasury must reconcile any issued QR Ph and confirm it is closed unpaid before returning the '.$service::NAME.'.');
                     app(PermitOrderWorkflow::class)->cancelUnpaidCheckout($assessment, $payment);
                 }
                 $correction = $this->recordRequest($application->id, $work->id, $actor, $actorName, $kind, $reason, $assessmentId, $service);
