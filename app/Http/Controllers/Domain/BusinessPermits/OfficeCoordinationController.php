@@ -81,7 +81,7 @@ class OfficeCoordinationController
         $projectService = isset($pin['building']) ? BuildingPermits::forSku($pin['sku']) : null;
         $building = $projectService && $projectService::SKU === BuildingPermits::SKU;
         $requiredBuildingDocuments = $projectService ? array_intersect_key($projectService::DOCUMENTS, $pin['building']['document_hashes']) : [];
-        $buildingHistory = $building && $work->contains(fn ($item) => $item->may_act)
+        $buildingHistory = $projectService && $work->contains(fn ($item) => $item->may_act)
             ? app(BuildingDocumentCorrections::class)->history($application)
             : collect();
         $buildingPending = $buildingHistory->firstWhere('resubmitted_at', null);

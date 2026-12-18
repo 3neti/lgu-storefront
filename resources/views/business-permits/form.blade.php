@@ -20,7 +20,7 @@
             @if ($buildingCorrection ?? null)
                 <section class="civic-application__form" aria-labelledby="building-correction-title">
                     <h2 id="building-correction-title">Engineering requested a replacement</h2>
-                    <p>{{ \App\Domain\BusinessPermits\BuildingPermits::DOCUMENTS[$buildingCorrection->kind] }} · {{ $buildingCorrection->reason }}</p>
+                    <p>{{ $building::DOCUMENTS[$buildingCorrection->kind] }} · {{ $buildingCorrection->reason }}</p>
                     <p>Payment is unavailable until Engineering reviews the replacement.</p>
                     <form method="POST" enctype="multipart/form-data" action="{{ route('building-permits.documents.replace', $application) }}">
                         @csrf

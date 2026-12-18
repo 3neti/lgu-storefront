@@ -40,13 +40,13 @@
                         <li><a href="{{ route('admin.business-permits.building-document', [$application, $kind]) }}">{{ $label }} (PDF)</a></li>
                     @endforeach</ul>
                 @endif
-                @if ($building && $item->may_act && $buildingHistory->isNotEmpty())
+                @if ($projectService && $item->may_act && $buildingHistory->isNotEmpty())
                     <section aria-label="Document correction history">
                         <h3 class="font-semibold">Document correction history</h3>
                         <ul class="list-disc pl-5">
                             @foreach ($buildingHistory as $entry)
                                 <li>
-                                    {{ \App\Domain\BusinessPermits\BuildingPermits::DOCUMENTS[$entry->kind] }} · Requested by {{ $entry->requested_by_name }} · {{ $entry->requested_at }} UTC
+                                    {{ $projectService::DOCUMENTS[$entry->kind] }} · Requested by {{ $entry->requested_by_name }} · {{ $entry->requested_at }} UTC
                                     <p>{{ $entry->reason }}</p>
                                     <a href="{{ route('admin.business-permits.building-document', [$application, $entry->kind, 'version' => 'original']) }}">Original PDF</a>
                                     @if ($entry->resubmitted_at)
@@ -59,7 +59,7 @@
                                         <a href="{{ route('admin.permit-assessments.show', $entry->superseded_assessment_id) }}">Superseded assessment #{{ $entry->superseded_assessment_id }}</a>
                                     @endif
                                     @if ($entry->reviewed_at)
-                                        <p>Engineering re-review recorded · {{ $entry->review_reference }} · {{ $entry->reviewed_at }} UTC</p>
+                                        <p>{{ $entry->superseded_assessment_id ? 'Engineering re-review recorded' : 'Engineering replacement review recorded' }} · {{ $entry->review_reference }} · {{ $entry->reviewed_by_name ?? 'Staff #'.$entry->reviewed_by }} · {{ $entry->reviewed_at }} UTC</p>
                                     @endif
                                 </li>
                             @endforeach
@@ -73,7 +73,7 @@
                     <p>Certified · {{ $item->certification_note }}</p>
                 @endif
                 @php $canReviewDocuments = $action === 'collect_office_orders' && (! $item->ordered_at || $buildingRereview) && $item->may_act && ! $buildingPending; @endphp
-                @if ($building && $item->may_act && ($canReviewDocuments || $canReturnApprovedBuilding))
+                @if ($projectService && $item->may_act && ($canReviewDocuments || $canReturnApprovedBuilding))
                     <form method="POST" class="permit-admin__stack">
                         @csrf
                         <input type="hidden" name="action" value="{{ $canReturnApprovedBuilding ? 'correct-approved-document' : 'correct-document' }}">

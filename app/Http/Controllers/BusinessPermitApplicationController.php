@@ -168,7 +168,7 @@ class BusinessPermitApplicationController extends Controller
             'application' => $businessPermit, 'product' => null, 'intakeQuestions' => $intakeQuestions,
             'rulePin' => $rulePin, 'correction' => $correction, 'paymentId' => $paymentId, 'permit' => $permit,
             'canRenew' => $canRenew, 'renewalAssessment' => $renewalAssessment,
-            'buildingCorrection' => $businessPermit->fee_sku === BuildingPermits::SKU
+            'buildingCorrection' => BuildingPermits::forSku($businessPermit->fee_sku)
                 ? app(BuildingDocumentCorrections::class)->pending($businessPermit->id) : null,
             'receiptAvailable' => $receiptAvailable, 'permitPending' => $permitPending,
             'officeTask' => $officeTask, 'officeAssignment' => $officeAssignment,

@@ -83,6 +83,9 @@ class OfficeCoordination
             DB::table('permit_office_work')->where('id', $work->id)->update([
                 'amount' => $amount, 'order_reference' => $reference, 'ordered_by' => $actorId, 'ordered_at' => now(),
             ]);
+            if (isset($pin['building'])) {
+                app(BuildingDocumentCorrections::class)->recordInitialReview($applicationId, $work->id, $actorId, $reference);
+            }
             if (! DB::table('permit_office_work')->where('routing_id', $work->routing_id)->whereNull('ordered_at')->exists()) {
                 $this->workflow->record($applicationId, 'collect_office_orders', 'completed', $work->routing_id);
             }

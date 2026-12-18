@@ -13,10 +13,15 @@ final class BuildingDocumentCorrections
 
     public function history(int $application): Collection
     {
-        return DB::table('permit_building_document_corrections')->where('application_id', $application)->orderBy('id')->get([
-            'id', 'kind', 'reason', 'requested_by_name', 'requested_at', 'resubmitted_at', 'replacement_hash',
-            'superseded_assessment_id', 'reviewed_at', 'review_reference',
-        ]);
+        return DB::table('permit_building_document_corrections as correction')
+            ->leftJoin('admins as reviewer', 'reviewer.id', '=', 'correction.reviewed_by')
+            ->where('correction.application_id', $application)->orderBy('correction.id')
+            ->get([
+                'correction.id', 'correction.kind', 'correction.reason', 'correction.requested_by_name',
+                'correction.requested_at', 'correction.resubmitted_at', 'correction.replacement_hash',
+                'correction.superseded_assessment_id', 'correction.reviewed_at', 'correction.reviewed_by', 'correction.review_reference',
+                'reviewer.name as reviewed_by_name',
+            ]);
     }
 
     public function pending(int $application): ?object
@@ -27,13 +32,14 @@ final class BuildingDocumentCorrections
 
     public function request(int $application, int $actor, string $actorName, string $kind, string $reason): void
     {
-        abort_unless($this->building->developmentEnabled() && isset(BuildingPermits::DOCUMENTS[$kind]), 404);
+        abort_unless($this->building->developmentEnabled(), 404);
         DB::transaction(function () use ($application, $actor, $actorName, $kind, $reason) {
-            $this->openReview($application);
+            $service = $this->openReview($application);
+            abort_unless(isset($service::DOCUMENTS[$kind]), 404);
             $work = $this->engineeringWork($application, $actor);
             $this->require(! $this->pending($application) && (! $work->ordered_at || $this->awaitingRereview($application, $work->id)),
                 'Resolve the open document correction before requesting another.');
-            $this->recordRequest($application, $work->id, $actor, $actorName, $kind, $reason);
+            $this->recordRequest($application, $work->id, $actor, $actorName, $kind, $reason, service: $service);
         });
     }
 
@@ -95,13 +101,13 @@ final class BuildingDocumentCorrections
         return $work;
     }
 
-    private function recordRequest(int $application, int $work, int $actor, string $actorName, string $kind, string $reason, ?int $assessment = null): int
+    private function recordRequest(int $application, int $work, int $actor, string $actorName, string $kind, string $reason, ?int $assessment = null, ?BuildingPermits $service = null): int
     {
         $this->require(trim($reason) !== '' && mb_strlen($reason) <= 2000, 'Explain why the document must be replaced.');
 
         return DB::table('permit_building_document_corrections')->insertGetId([
             'application_id' => $application, 'work_id' => $work, 'kind' => $kind,
-            'previous_hash' => hash('sha256', $this->building->document($application, $kind)),
+            'previous_hash' => hash('sha256', ($service ?? $this->building)->document($application, $kind)),
             'reason' => trim($reason), 'requested_by' => $actor, 'requested_by_name' => $actorName,
             'requested_at' => now(), 'superseded_assessment_id' => $assessment,
         ]);
@@ -111,12 +117,12 @@ final class BuildingDocumentCorrections
     {
         abort_unless($this->building->developmentEnabled(), 404);
         DB::transaction(function () use ($application, $customer, $correction, $bytes) {
-            $this->openReview($application, $customer);
+            $service = $this->openReview($application, $customer);
             $request = $this->pending($application);
             $this->require($request && (int) $request->id === $correction, 'This document correction has already been handled or is no longer open.');
-            $this->building->validateDocument($request->kind, $bytes);
+            $service->validateDocument($request->kind, $bytes);
             $hash = hash('sha256', $bytes);
-            $this->require(! hash_equals(hash('sha256', $this->building->document($application, $request->kind)), $hash),
+            $this->require(! hash_equals(hash('sha256', $service->document($application, $request->kind)), $hash),
                 'Upload a revised document for this correction.');
             DB::table('permit_building_document_corrections')->where('id', $correction)->update([
                 'replacement_pdf_base64' => base64_encode($bytes), 'replacement_hash' => $hash, 'resubmitted_at' => now(),
@@ -129,15 +135,26 @@ final class BuildingDocumentCorrections
         $this->require(! $this->pending($application), 'Wait for the applicant to resubmit the requested document.');
     }
 
-    private function openReview(int $application, ?int $customer = null): void
+    public function recordInitialReview(int $application, int $work, int $actor, string $reference): void
     {
-        $permit = BusinessPermitApplication::query()->where('fee_sku', BuildingPermits::SKU)
+        DB::table('permit_building_document_corrections')->where('application_id', $application)->where('work_id', $work)
+            ->whereNull('superseded_assessment_id')->whereNull('reviewed_at')->whereNotNull('resubmitted_at')
+            ->update(['reviewed_by' => $actor, 'review_reference' => $reference, 'reviewed_at' => now()]);
+    }
+
+    private function openReview(int $application, ?int $customer = null): BuildingPermits
+    {
+        $permit = BusinessPermitApplication::query()
             ->when($customer !== null, fn ($query) => $query->where('customer_id', $customer))
             ->lockForUpdate()->findOrFail($application);
+        $service = BuildingPermits::forSku($permit->fee_sku);
+        abort_unless($service, 404);
         $this->require($permit->status === ApplicationStatus::Reviewed
             && $this->engine->currentAction($application) === 'collect_office_orders'
             && ! DB::table('business_permit_assessments')->where('application_id', $application)->where('status', '!=', 'superseded')->exists(),
             'Document corrections are available during Engineering review before the next assessment.');
+
+        return $service;
     }
 
     private function require(bool $valid, string $message): void

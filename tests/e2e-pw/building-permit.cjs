@@ -5,7 +5,8 @@ const fs = require('node:fs');
 const { execFileSync } = require('node:child_process');
 const base = process.env.PERMIT_RECORDING_URL;
 const evidence = process.env.PERMIT_RECORDING_DIR;
-const corrections = process.env.PERMIT_RECORDING_PROFILE === 'building-corrections';
+const excavationCorrection = process.env.PERMIT_RECORDING_PROFILE === 'excavation-corrections';
+const corrections = process.env.PERMIT_RECORDING_PROFILE === 'building-corrections' || excavationCorrection;
 const issuedOutcome =
     process.env.PERMIT_RECORDING_PROFILE === 'building-issued-qr'
         ? process.env.PERMIT_RECORDING_BUILDING_OUTCOME
@@ -18,7 +19,7 @@ const treasuryCase =
         : null;
 const fixture = JSON.parse(fs.readFileSync(path.join(evidence, 'Building rehearsal fixture.json')));
 const riverglen = process.env.PERMIT_RECORDING_PROFILE === 'riverglen-building';
-const excavation = process.env.PERMIT_RECORDING_PROFILE === 'excavation-permit';
+const excavation = excavationCorrection || process.env.PERMIT_RECORDING_PROFILE === 'excavation-permit';
 const service = excavation ? 'Excavation Permit' : 'Building Permit';
 const servicePath = excavation ? '/services/excavation-permit' : '/services/building-permit';
 const primaryDocument = excavation ? ['Excavation plan', 'excavation_plan.pdf'] : ['Site plan', 'site_plan.pdf'];
@@ -137,9 +138,24 @@ async function reconcileBuildingTreasury(treasury, officer, customer, edit, appl
     return { mode: treasuryCase, reference, authority, correctedFee };
 }
 
-async function replaceSitePlan(admin, engineer, customer, otherCustomer, application, officeUrl, paymentLink) {
-    const reason = 'Show the lot dimensions on the site plan.';
-    await field(engineer, 'kind').selectOption('site_plan');
+async function replaceProjectDocument(
+    admin,
+    engineer,
+    customer,
+    otherCustomer,
+    application,
+    officeUrl,
+    paymentLink,
+    project
+) {
+    const reason = excavationCorrection
+        ? 'Add pavement reinstatement details to the site restoration plan.'
+        : 'Show the lot dimensions on the site plan.';
+    const kind = excavationCorrection ? 'site_restoration_plan' : 'site_plan';
+    const documentLabel = excavationCorrection ? 'Site restoration plan' : 'Site plan';
+    const originalFile = kind + '.pdf';
+    const replacementFile = kind + '_revised.pdf';
+    await field(engineer, 'kind').selectOption(kind);
     await engineer.getByLabel('Reason for replacement', { exact: true }).fill(reason);
     await button(
         engineer,
@@ -156,6 +172,7 @@ async function replaceSitePlan(admin, engineer, customer, otherCustomer, applica
     const history = engineer.getByRole('region', { name: 'Document correction history' });
     await history.getByText('Awaiting applicant replacement', { exact: true }).waitFor();
     await history.getByText(reason, { exact: true }).waitFor();
+    await history.getByText(new RegExp(documentLabel + '.*Requested by Recorder Approver')).waitFor();
     assert.equal(await button(engineer, 'Record office outcome').count(), 0);
     await rejectWrite(admin, '/admin/permit-assessments/applications/' + application, /office|assessment/i);
 
@@ -169,7 +186,7 @@ async function replaceSitePlan(admin, engineer, customer, otherCustomer, applica
     const correction = Number(await field(form, 'correction').inputValue());
     const outsiderToken = await otherCustomer.locator('input[name="_token"]').first().inputValue();
     assert.equal((await otherCustomer.request.post(action, { form: { _token: outsiderToken } })).status(), 404);
-    await prompt.getByLabel('Replacement PDF (up to 2 MB)').setInputFiles(path.join(evidence, 'site_plan_revised.pdf'));
+    await prompt.getByLabel('Replacement PDF (up to 2 MB)').setInputFiles(path.join(evidence, replacementFile));
     await button(prompt, 'Submit replacement to Engineering').click();
     await customer.getByText('Replacement document submitted for Engineering review.', { exact: true }).waitFor();
     await customer.getByText(/Waiting for Engineering.*Payment is unavailable/).waitFor();
@@ -177,21 +194,23 @@ async function replaceSitePlan(admin, engineer, customer, otherCustomer, applica
     await rejectWrite(admin, '/admin/permit-assessments/applications/' + application, /office|assessment/i);
 
     await engineer.goto(base + '/admin/permit-office-inbox');
-    await engineer.getByRole('link', { name: 'Building smoke project · Engineering', exact: true }).click();
+    await engineer.getByRole('link', { name: project + ' · Engineering', exact: true }).click();
     await engineer.waitForURL(officeUrl);
     for (const [label, expected] of [
-        ['Original PDF', 'site_plan.pdf'],
-        ['Replacement PDF', 'site_plan_revised.pdf'],
+        ['Original PDF', originalFile],
+        ['Replacement PDF', replacementFile],
     ]) {
         const url = await history.getByRole('link', { name: label, exact: true }).getAttribute('href');
         const response = await engineer.request.get(url);
         assert.equal(response.status(), 200);
         assert.deepEqual(await response.body(), fs.readFileSync(path.join(evidence, expected)));
     }
-    const current = await engineer.getByRole('link', { name: 'Site plan (PDF)', exact: true }).getAttribute('href');
+    const current = await engineer
+        .getByRole('link', { name: documentLabel + ' (PDF)', exact: true })
+        .getAttribute('href');
     const currentPdf = await engineer.request.get(current);
     assert.equal(currentPdf.status(), 200);
-    assert.deepEqual(await currentPdf.body(), fs.readFileSync(path.join(evidence, 'site_plan_revised.pdf')));
+    assert.deepEqual(await currentPdf.body(), fs.readFileSync(path.join(evidence, replacementFile)));
     await screenshot(engineer, '02b-building-correction-audit.png');
     return correction;
 }
@@ -540,13 +559,34 @@ async function approveBuildingAssessment(admin, verifier, approver, customer, pr
             assert.ok(newApplication > Number(id));
         }
         let correction = corrections
-            ? await replaceSitePlan(admin, engineer, customer, otherCustomer, id, officeUrl, paymentLink)
+            ? await replaceProjectDocument(
+                  admin,
+                  engineer,
+                  customer,
+                  otherCustomer,
+                  id,
+                  officeUrl,
+                  paymentLink,
+                  inputs['Project name']
+              )
             : undefined;
 
         await field(engineer, 'amount').fill('0.00');
-        await field(engineer, 'reference').fill('TEST-ENG-REVIEW: Site plan and authority reviewed');
+        await field(engineer, 'reference').fill(
+            excavationCorrection
+                ? 'TEST-ENG-REVIEW: Revised restoration plan accepted'
+                : 'TEST-ENG-REVIEW: Site plan and authority reviewed'
+        );
         await button(engineer, 'Record office outcome').click();
         await engineer.getByText(/Office outcome.*TEST-ENG-REVIEW/).waitFor();
+        if (excavationCorrection) {
+            await engineer
+                .getByText(
+                    /Engineering replacement review recorded.*Revised restoration plan accepted.*Recorder Approver/
+                )
+                .waitFor();
+            await screenshot(engineer, '02c-excavation-replacement-reviewed.png');
+        }
         let approved = await approveBuildingAssessment(
             admin,
             unassigned,
@@ -591,7 +631,16 @@ async function approveBuildingAssessment(admin, verifier, approver, customer, pr
             }
             await customer.goto(edit);
             await engineer.goto(officeUrl);
-            correction = await replaceSitePlan(admin, engineer, customer, otherCustomer, id, officeUrl, paymentLink);
+            correction = await replaceProjectDocument(
+                admin,
+                engineer,
+                customer,
+                otherCustomer,
+                id,
+                officeUrl,
+                paymentLink,
+                inputs['Project name']
+            );
             assert.equal((await customer.request.get(oldCheckout)).status(), 410);
             await rejectWrite(
                 customer,

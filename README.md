@@ -159,6 +159,14 @@ PERMIT_RECORDING_PROFILE=excavation-permit tests/e2e-pw/record-permit-scenario.s
 
 The clean-store Chromium rehearsal commissions Riverglen’s excavation and restoration plans, ₱650.00 fee, and excavation artwork. It verifies Engineering and assessment gates, simulated QR Ph, the matching Bagisto invoice, Treasury receipt, and the released permit’s public QR. It also compares the existing Building Permit’s recorded fee, documents, template, and revision fingerprint before and after commissioning Excavation Permit.
 
+Before assessment, Engineering can return a required Excavation Permit PDF from the office task. The applicant replaces it from My Applications. The task retains the original and replacement, records the reviewer and review reference, and blocks assessment until Engineering accepts the documents.
+
+```sh
+PERMIT_RECORDING_PROFILE=excavation-corrections tests/e2e-pw/record-permit-scenario.sh
+```
+
+The Chromium profile returns the site restoration plan, compares both PDF versions, and verifies that payment is unavailable during the return, replacement review, and assessment approval. The original ₱650.00 revision remains pinned through release even after a replacement fee is published.
+
 ## Renewal calculator
 
 The renewal calculator uses the adopted gross receipts for one activity and returns an itemized tax and fee estimate in centavos. The [Fresh Fish Retailer fixture](tests/Fixtures/renewal-fresh-fish.yaml) reproduces historical assessment CAL-2026-001 at ₱14,535.00, including ₱10,710.00 in business tax and ₱3,825.00 in other fees. The [Egg Dealer fixture](tests/Fixtures/renewal-egg-dealer.yaml) preserves the 23 fixed amounts and the final base-plus-rate formula from the legacy catalogue.
