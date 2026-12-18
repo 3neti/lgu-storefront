@@ -88,8 +88,7 @@ final class BuildingPermits
             $hashes = [];
             foreach (self::DOCUMENTS as $kind => $label) {
                 $bytes = $documents[$kind] ?? '';
-                $this->require(strlen($bytes) <= 2 * 1024 * 1024 && str_starts_with($bytes, '%PDF-') && str_contains(substr($bytes, -1024), '%%EOF'),
-                    'Attach a PDF of up to 2 MB for '.$label.'.');
+                $this->validateDocument($kind, $bytes);
                 $hashes[$kind] = hash('sha256', $bytes);
                 DB::table('permit_building_documents')->insert([
                     'application_id' => $application->id, 'kind' => $kind,
@@ -113,12 +112,37 @@ final class BuildingPermits
         });
     }
 
-    public function document(int $application, string $kind): string
+    public function validateDocument(string $kind, string $bytes): void
+    {
+        $this->require(isset(self::DOCUMENTS[$kind]) && strlen($bytes) <= 2 * 1024 * 1024
+            && str_starts_with($bytes, '%PDF-') && str_contains(substr($bytes, -1024), '%%EOF'),
+            'Attach a PDF of up to 2 MB for '.(self::DOCUMENTS[$kind] ?? 'the required document').'.');
+    }
+
+    public function document(int $application, string $kind, ?string $version = null): string
     {
         $hash = app(PermitRulePin::class)->find($application)['building']['document_hashes'][$kind] ?? null;
-        $document = DB::table('permit_building_documents')->where('application_id', $application)->where('kind', $kind)->first();
-        $bytes = $document ? base64_decode($document->pdf_base64, true) : false;
+        $original = DB::table('permit_building_documents')->where('application_id', $application)->where('kind', $kind)->first();
+        $bytes = $original ? base64_decode($original->pdf_base64, true) : false;
         abort_unless($hash && $bytes !== false && hash_equals($hash, hash('sha256', $bytes)), 404);
+        if ($version === 'original') {
+            return $bytes;
+        }
+
+        $replacements = DB::table('permit_building_document_corrections')
+            ->where('application_id', $application)->where('kind', $kind)->whereNotNull('resubmitted_at')
+            ->orderBy('id')->cursor();
+        foreach ($replacements as $replacement) {
+            $content = base64_decode($replacement->replacement_pdf_base64, true);
+            abort_unless($content !== false && hash_equals($hash, $replacement->previous_hash)
+                && hash_equals($replacement->replacement_hash, hash('sha256', $content)), 404);
+            $hash = $replacement->replacement_hash;
+            $bytes = $content;
+            if ($version === (string) $replacement->id) {
+                return $bytes;
+            }
+        }
+        abort_if($version !== null, 404);
 
         return $bytes;
     }

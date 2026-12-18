@@ -46,6 +46,9 @@ if (($argv[1] ?? '') === 'setup') {
     foreach (BuildingPermits::DOCUMENTS as $kind => $label) {
         file_put_contents($directory.'/'.$kind.'.pdf', Pdf::loadHTML('<h1>Development specimen: '.$label.'</h1>')->output());
     }
+    if (getenv('PERMIT_RECORDING_PROFILE') === 'building-corrections') {
+        file_put_contents($directory.'/site_plan_revised.pdf', Pdf::loadHTML('<h1>Development specimen: revised site plan with lot dimensions</h1>')->output());
+    }
     file_put_contents($fixturePath, json_encode($fixture, JSON_THROW_ON_ERROR));
 
     return;
@@ -92,5 +95,22 @@ if ((int) $pin['revision_id'] !== $result['pinnedRevision']
     || (int) $receipt->amount_minor !== 30030 || ! $authorization->released_at
     || hash_file('sha256', $directory.'/Building Permit.pdf') !== $issuance->pdf_hash) {
     throw new RuntimeException('The browser checkout, approved fees, office work, or released documents did not match the pinned Building Permit.');
+}
+if (getenv('PERMIT_RECORDING_PROFILE') === 'building-corrections') {
+    $correction = DB::table('permit_building_document_corrections')->where('application_id', $application)->sole();
+    $original = hash_file('sha256', $directory.'/site_plan.pdf');
+    $replacement = hash_file('sha256', $directory.'/site_plan_revised.pdf');
+    $authority = hash_file('sha256', $directory.'/proof_of_site_authority.pdf');
+    if ($correction->id != $result['correction'] || $correction->kind !== 'site_plan'
+        || (int) $correction->requested_by !== $fixture['engineering']
+        || (int) $correction->work_id !== (int) $work->id
+        || $correction->previous_hash !== $original || $correction->replacement_hash !== $replacement
+        || ! $correction->resubmitted_at || $work->ordered_at < $correction->resubmitted_at
+        || $pin['building']['document_hashes']['site_plan'] !== $original
+        || $snapshot['building']['reviewed_document_hashes'] !== ['site_plan' => $replacement, 'proof_of_site_authority' => $authority]
+        || hash('sha256', app(BuildingPermits::class)->document($application, 'site_plan', 'original')) !== $original) {
+        throw new RuntimeException('Building correction evidence did not preserve the original and record the document Engineering reviewed.');
+    }
+    echo "Verified the requested site plan replacement, authorized actor, retained original, and revised assessment document fingerprint.\n";
 }
 echo "Verified the pinned revision, completed Engineering and staff workflow, paid invoice, Treasury receipt, and released PDF. Live pilot inactive.\n";

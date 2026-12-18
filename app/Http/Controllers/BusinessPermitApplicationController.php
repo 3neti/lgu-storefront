@@ -5,6 +5,7 @@ namespace App\Http\Controllers;
 use App\Domain\BusinessPermits\ApplicationStatus;
 use App\Domain\BusinessPermits\ApplicationWorkflow;
 use App\Domain\BusinessPermits\AssessmentWorkflow;
+use App\Domain\BusinessPermits\BuildingDocumentCorrections;
 use App\Domain\BusinessPermits\BuildingPermits;
 use App\Domain\BusinessPermits\BusinessPermitApplication;
 use App\Domain\BusinessPermits\OfficeTaskAssignments;
@@ -163,6 +164,8 @@ class BusinessPermitApplicationController extends Controller
             'application' => $businessPermit, 'product' => null, 'intakeQuestions' => $intakeQuestions,
             'rulePin' => $rulePin, 'correction' => $correction, 'paymentId' => $paymentId, 'permit' => $permit,
             'canRenew' => $canRenew, 'renewalAssessment' => $renewalAssessment,
+            'buildingCorrection' => $businessPermit->fee_sku === BuildingPermits::SKU
+                ? app(BuildingDocumentCorrections::class)->pending($businessPermit->id) : null,
             'receiptAvailable' => $receiptAvailable, 'permitPending' => $permitPending,
             'officeTask' => $officeTask, 'officeAssignment' => $officeAssignment,
             'asksAboutAlterations' => ! $businessPermit->isRenewal() && $businessPermit->status === ApplicationStatus::Draft

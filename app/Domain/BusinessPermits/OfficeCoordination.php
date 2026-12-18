@@ -65,6 +65,9 @@ class OfficeCoordination
             $municipality = $this->municipality($applicationId, 'collect_office_orders');
             $work = $this->work($applicationId, $officeId, $actorId, $municipality);
             if ($pin = app(PermitRulePin::class)->find($applicationId)) {
+                if (isset($pin['building'])) {
+                    app(BuildingDocumentCorrections::class)->requireComplete($applicationId);
+                }
                 $this->require($amount === '0.00', isset($pin['building'])
                     ? 'The commissioned Engineering review has no additional fee.' : 'The commissioned site visit has no additional fee.');
             }

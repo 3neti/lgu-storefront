@@ -277,6 +277,12 @@ class AssessmentWorkflow
         }
         if (isset($pin['building'])) {
             $data['building'] = $pin['building'] + ['revision_id' => $pin['revision_id']];
+            if (DB::table('permit_building_document_corrections')->where('application_id', $application->id)
+                ->whereNotNull('resubmitted_at')->exists()) {
+                foreach (array_keys($pin['building']['document_hashes']) as $kind) {
+                    $data['building']['reviewed_document_hashes'][$kind] = hash('sha256', app(BuildingPermits::class)->document($application->id, $kind));
+                }
+            }
         }
         if (isset($pin['renewal'])) {
             $data['renewal'] = $pin['renewal'] + ['revision_id' => $pin['revision_id']];

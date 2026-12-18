@@ -17,7 +17,21 @@
             @if (session('status'))<div class="civic-application__success" role="status">{{ session('status') }}</div>@endif
             @if ($errors->any())<div class="civic-application__error" role="alert"><strong>Please review the following:</strong><ul>@foreach ($errors->all() as $error)<li>{{ $error }}</li>@endforeach</ul></div>@endif
             @if (($correction ?? null) && $application->status === \App\Domain\BusinessPermits\ApplicationStatus::ChangesRequested)<div class="civic-application__error"><strong>Changes requested:</strong> {{ $correction }}</div>@endif
-            @if ($officeAssignment ?? null)
+            @if ($buildingCorrection ?? null)
+                <section class="civic-application__form" aria-labelledby="building-correction-title">
+                    <h2 id="building-correction-title">Engineering requested a replacement</h2>
+                    <p>{{ \App\Domain\BusinessPermits\BuildingPermits::DOCUMENTS[$buildingCorrection->kind] }} · {{ $buildingCorrection->reason }}</p>
+                    <p>Payment is unavailable until Engineering reviews the replacement.</p>
+                    <form method="POST" enctype="multipart/form-data" action="{{ route('building-permits.documents.replace', $application) }}">
+                        @csrf
+                        <input type="hidden" name="correction" value="{{ $buildingCorrection->id }}">
+                        <label for="building-replacement">Replacement PDF (up to 2 MB)</label>
+                        <input id="building-replacement" type="file" name="replacement" accept=".pdf,application/pdf" required>
+                        <button type="submit" class="civic-button">Submit replacement to Engineering</button>
+                    </form>
+                </section>
+            @endif
+            @if (($officeAssignment ?? null) && empty($buildingCorrection))
                 <p role="status">{{ $officeAssignment->kind === 'hold' ? 'Waiting for an authorized office assignment.' : 'Waiting for '.$officeTask->office_name.' to complete '.($building ? 'plan and site review.' : 'the site visit.') }} Payment is unavailable until this step is complete.</p>
             @endif
             @if ($receiptAvailable ?? false)

@@ -53,6 +53,8 @@ Route::middleware([AuthenticateCustomer::class, NoCacheMiddleware::class])->grou
     Route::post('/business-permits/prior/{prior}/renew', [BusinessPermitApplicationController::class, 'renewImported'])
         ->whereNumber('prior')->name('business-permits.prior.renew');
     Route::post('/business-permits/{businessPermit}/renew', [BusinessPermitApplicationController::class, 'renew'])->name('business-permits.renew');
+    Route::post('/business-permits/{businessPermit}/building-documents/replace', [BuildingPermitController::class, 'replace'])
+        ->middleware('throttle:10,1')->name('building-permits.documents.replace');
     Route::get('/business-permits/{businessPermit}/edit', [BusinessPermitApplicationController::class, 'edit'])->name('business-permits.edit');
     Route::put('/business-permits/{businessPermit}', [BusinessPermitApplicationController::class, 'update'])->name('business-permits.update');
     Route::get('/business-permits/{businessPermit}/review', [SubmitApplicationController::class, 'review'])->name('business-permits.review');

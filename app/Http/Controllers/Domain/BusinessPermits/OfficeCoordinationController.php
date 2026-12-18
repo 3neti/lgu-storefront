@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers\Domain\BusinessPermits;
 
+use App\Domain\BusinessPermits\BuildingDocumentCorrections;
 use App\Domain\BusinessPermits\OfficeAuthority;
 use App\Domain\BusinessPermits\OfficeCoordination;
 use App\Domain\BusinessPermits\OfficeTaskAssignments;
@@ -22,6 +23,8 @@ class OfficeCoordinationController
             ->join('business_permit_applications as applications', 'applications.id', '=', 'routing.application_id')
             ->join('permit_workflow_runs as runs', 'runs.application_id', '=', 'applications.id')
             ->whereNull('work.certified_at')->whereNull('runs.completed_at')
+            ->whereNotExists(fn ($pending) => $pending->from('permit_building_document_corrections')
+                ->whereColumn('work_id', 'work.id')->whereNull('resubmitted_at'))
             ->select('work.*', 'applications.id as application_id', 'applications.business_name')->get()
             ->filter(fn ($item) => $assignments->mayComplete($item, $actor))
             ->filter(function ($item) use ($engine) {
@@ -73,14 +76,18 @@ class OfficeCoordinationController
             ? $pins->correctionOptions($application) : [];
 
         $building = isset($pin['building']);
+        $buildingHistory = $building && $work->contains(fn ($item) => $item->may_act)
+            ? app(BuildingDocumentCorrections::class)->history($application)
+            : collect();
+        $buildingPending = $buildingHistory->firstWhere('resubmitted_at', null);
 
-        return view('business-permits.staff.offices', compact('building', 'correctionOptions', 'correction', 'application', 'municipality', 'offices', 'canRoute', 'work', 'action', 'canReassign', 'history'));
+        return view('business-permits.staff.offices', compact('building', 'buildingHistory', 'buildingPending', 'correctionOptions', 'correction', 'application', 'municipality', 'offices', 'canRoute', 'work', 'action', 'canReassign', 'history'));
     }
 
     public function update(Request $request, int $application, OfficeCoordination $coordination): RedirectResponse
     {
         $actor = auth()->guard('admin')->id();
-        $action = $request->validate(['action' => 'required|in:route,order,certify,reassign,correct-classification'])['action'];
+        $action = $request->validate(['action' => 'required|in:route,order,certify,reassign,correct-classification,correct-document'])['action'];
         if ($action === 'route') {
             $data = $request->validate(['context' => 'required|string|max:255', 'instructions' => 'required|array', 'instructions.*' => 'nullable|string|max:255']);
             $coordination->route($application, $actor, $data['context'], array_filter($data['instructions'], fn ($value) => filled($value)));
@@ -93,6 +100,11 @@ class OfficeCoordinationController
             $coordination->correctClassification($application, (int) $data['office'], $actor, $data['sku'], $data['reason']);
 
             return redirect()->route('admin.business-permits.offices', $application)->with('status', 'Classification correction recorded.');
+        } elseif ($action === 'correct-document') {
+            $data = $request->validate(['kind' => 'required|string', 'reason' => 'required|string|max:2000']);
+            app(BuildingDocumentCorrections::class)->request($application, (int) $actor, auth('admin')->user()->name, $data['kind'], $data['reason']);
+
+            return redirect()->route('admin.business-permits.offices', $application)->with('status', 'Document correction requested.');
         } elseif ($action === 'order') {
             $data = $request->validate(['office' => 'required|integer', 'amount' => 'required|string', 'reference' => 'required|string|max:255']);
             $coordination->order($application, (int) $data['office'], $actor, $data['amount'], $data['reference']);

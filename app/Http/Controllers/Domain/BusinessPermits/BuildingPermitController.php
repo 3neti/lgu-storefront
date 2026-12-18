@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers\Domain\BusinessPermits;
 
+use App\Domain\BusinessPermits\BuildingDocumentCorrections;
 use App\Domain\BusinessPermits\BuildingPermits;
 use App\Domain\BusinessPermits\BusinessPermitApplication;
 use App\Domain\BusinessPermits\OfficeTaskAssignments;
@@ -53,7 +54,16 @@ final class BuildingPermitController
         return redirect()->route('admin.permit-commissioning.guide')->with('status', "Building Permit fee revision #{$id} selected.");
     }
 
-    public function document(BusinessPermitApplication $businessPermit, string $kind, BuildingPermits $building, OfficeTaskAssignments $assignments): Response
+    public function replace(Request $request, BusinessPermitApplication $businessPermit, BuildingDocumentCorrections $corrections): RedirectResponse
+    {
+        abort_unless((int) $businessPermit->customer_id === (int) auth('customer')->id(), 404);
+        $input = $request->validate(['correction' => 'required|integer|min:1', 'replacement' => 'required|file|mimes:pdf|max:2048']);
+        $corrections->replace($businessPermit->id, (int) auth('customer')->id(), (int) $input['correction'], $input['replacement']->get());
+
+        return redirect()->route('business-permits.edit', $businessPermit)->with('status', 'Replacement document submitted for Engineering review.');
+    }
+
+    public function document(Request $request, BusinessPermitApplication $businessPermit, string $kind, BuildingPermits $building, OfficeTaskAssignments $assignments): Response
     {
         abort_unless($businessPermit->fee_sku === BuildingPermits::SKU && isset(BuildingPermits::DOCUMENTS[$kind]), 404);
         $actor = (int) auth('admin')->id();
@@ -63,7 +73,9 @@ final class BuildingPermitController
             ->where('actor_type', 'admin')->where('to_status', 'under_review')->latest('id')->value('actor_id');
         abort_unless($actor === (int) $reviewer || ($work && $assignments->mayComplete($work, $actor)), 403);
 
-        return response($building->document($businessPermit->id, $kind), 200, [
+        $version = $request->validate(['version' => ['sometimes', 'string', 'regex:/\A(?:original|[1-9][0-9]*)\z/']])['version'] ?? null;
+
+        return response($building->document($businessPermit->id, $kind, $version), 200, [
             'Content-Type' => 'application/pdf', 'Content-Disposition' => 'attachment; filename="'.$kind.'.pdf"',
             'X-Content-Type-Options' => 'nosniff', 'Cache-Control' => 'private, no-store',
         ]);

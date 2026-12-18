@@ -109,6 +109,14 @@ PERMIT_RECORDING_PROFILE=building-browser tests/e2e-pw/record-permit-scenario.sh
 
 The browser profile publishes the Building Permit configuration, tests required PDF uploads and authorized Engineering access, and rejects early assessment and payment actions. It publishes a replacement fee before review, then checks the pinned ₱300.30 payment against the paid Bagisto invoice. It downloads both PDFs, verifies the public QR from the issued permit, and checks another applicant cannot download either document. It keeps screenshots, PDFs, and the result in the local recording directory.
 
+During Building Permit Engineering review, choose **Request document replacement**, select the PDF, and enter a reason. The applicant uploads the replacement from the application page. The task returns to the Engineering inbox, with links to the original and each replacement. Assessment stays blocked until Engineering records its outcome. The replacement leaves the submitted fee revision in place, and the approved assessment records the reviewed document hashes.
+
+```sh
+PERMIT_RECORDING_PROFILE=building-corrections tests/e2e-pw/record-permit-scenario.sh
+```
+
+The Chromium correction profile replaces the site plan and compares both downloads with their original bytes. It tests applicant ownership, the Engineering and approval gates, the pinned ₱300.30 simulated checkout and Bagisto invoice, and the receipt and released permit PDFs.
+
 ## Renewal calculator
 
 The renewal calculator uses the adopted gross receipts for one activity and returns an itemized tax and fee estimate in centavos. The [Fresh Fish Retailer fixture](tests/Fixtures/renewal-fresh-fish.yaml) reproduces historical assessment CAL-2026-001 at ₱14,535.00, including ₱10,710.00 in business tax and ₱3,825.00 in other fees. The [Egg Dealer fixture](tests/Fixtures/renewal-egg-dealer.yaml) preserves the 23 fixed amounts and the final base-plus-rate formula from the legacy catalogue.

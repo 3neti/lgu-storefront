@@ -34,13 +34,49 @@
                         <li><a href="{{ route('admin.business-permits.building-document', [$application, $kind]) }}">{{ $label }} (PDF)</a></li>
                     @endforeach</ul>
                 @endif
+                @if ($building && $item->may_act && $buildingHistory->isNotEmpty())
+                    <section aria-label="Document correction history">
+                        <h3 class="font-semibold">Document correction history</h3>
+                        <ul class="list-disc pl-5">
+                            @foreach ($buildingHistory as $entry)
+                                <li>
+                                    {{ \App\Domain\BusinessPermits\BuildingPermits::DOCUMENTS[$entry->kind] }} · Requested by {{ $entry->requested_by_name }} · {{ $entry->requested_at }} UTC
+                                    <p>{{ $entry->reason }}</p>
+                                    <a href="{{ route('admin.business-permits.building-document', [$application, $entry->kind, 'version' => 'original']) }}">Original PDF</a>
+                                    @if ($entry->resubmitted_at)
+                                        <a href="{{ route('admin.business-permits.building-document', [$application, $entry->kind, 'version' => $entry->id]) }}">Replacement PDF</a>
+                                        <span>Resubmitted {{ $entry->resubmitted_at }} UTC</span>
+                                    @else
+                                        <span>Awaiting applicant replacement</span>
+                                    @endif
+                                </li>
+                            @endforeach
+                        </ul>
+                    </section>
+                @endif
                 @if($item->ordered_at)
                     <p>Office outcome: ₱{{ $item->amount }} · {{ $item->order_reference }}</p>
                 @endif
                 @if($item->certified_at)
                     <p>Certified · {{ $item->certification_note }}</p>
                 @endif
-                @if($action === 'collect_office_orders' && !$item->ordered_at && $item->may_act)
+                @if($action === 'collect_office_orders' && !$item->ordered_at && $item->may_act && ! $buildingPending)
+                    @if ($building)
+                        <form method="POST" class="permit-admin__stack">
+                            @csrf
+                            <input type="hidden" name="action" value="correct-document">
+                            <label>Document to replace
+                                <select name="kind" required>
+                                    <option value="">Choose a document</option>
+                                    @foreach (\App\Domain\BusinessPermits\BuildingPermits::DOCUMENTS as $kind => $label)
+                                        <option value="{{ $kind }}">{{ $label }}</option>
+                                    @endforeach
+                                </select>
+                            </label>
+                            <label>Reason for replacement <textarea name="reason" maxlength="2000" required></textarea></label>
+                            <div><button type="submit" class="secondary-button">Request document replacement</button></div>
+                        </form>
+                    @endif
                     @if ($correctionOptions && $item->assignment)
                         <form method="POST" class="permit-admin__disclosure permit-admin__stack">
                             @csrf

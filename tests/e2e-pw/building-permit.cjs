@@ -5,6 +5,7 @@ const fs = require('node:fs');
 const { execFileSync } = require('node:child_process');
 const base = process.env.PERMIT_RECORDING_URL;
 const evidence = process.env.PERMIT_RECORDING_DIR;
+const corrections = process.env.PERMIT_RECORDING_PROFILE === 'building-corrections';
 const fixture = JSON.parse(fs.readFileSync(path.join(evidence, 'Building rehearsal fixture.json')));
 const button = (page, name) => page.getByRole('button', { name });
 const field = (page, name) => page.locator(`[name="${name}"]`);
@@ -31,6 +32,55 @@ async function rejectWrite(page, endpoint, message) {
     });
     assert.equal(result.status(), 422);
     assert.match(await result.text(), message);
+}
+
+async function replaceSitePlan(admin, engineer, customer, otherCustomer, application, officeUrl, paymentLink) {
+    const reason = 'Show the lot dimensions on the site plan.';
+    await field(engineer, 'kind').selectOption('site_plan');
+    await engineer.getByLabel('Reason for replacement', { exact: true }).fill(reason);
+    await button(engineer, 'Request document replacement').click();
+    await engineer.getByText('Document correction requested.', { exact: true }).waitFor();
+    const history = engineer.getByRole('region', { name: 'Document correction history' });
+    await history.getByText('Awaiting applicant replacement', { exact: true }).waitFor();
+    await history.getByText(reason, { exact: true }).waitFor();
+    assert.equal(await button(engineer, 'Record office outcome').count(), 0);
+    await rejectWrite(admin, '/admin/permit-assessments/applications/' + application, /office|assessment/i);
+
+    await customer.reload();
+    const prompt = customer.getByRole('region', { name: 'Engineering requested a replacement' });
+    await prompt.getByText(new RegExp(reason.replace('.', '\\.'))).waitFor();
+    assert.equal(await paymentLink.count(), 0);
+    await screenshot(customer, '02a-building-correction-request.png');
+    const form = prompt.locator('form');
+    const action = await form.getAttribute('action');
+    const correction = Number(await field(form, 'correction').inputValue());
+    const outsiderToken = await otherCustomer.locator('input[name="_token"]').first().inputValue();
+    assert.equal((await otherCustomer.request.post(action, { form: { _token: outsiderToken } })).status(), 404);
+    await prompt.getByLabel('Replacement PDF (up to 2 MB)').setInputFiles(path.join(evidence, 'site_plan_revised.pdf'));
+    await button(prompt, 'Submit replacement to Engineering').click();
+    await customer.getByText('Replacement document submitted for Engineering review.', { exact: true }).waitFor();
+    await customer.getByText(/Waiting for Engineering.*Payment is unavailable/).waitFor();
+    assert.equal(await paymentLink.count(), 0);
+    await rejectWrite(admin, '/admin/permit-assessments/applications/' + application, /office|assessment/i);
+
+    await engineer.goto(base + '/admin/permit-office-inbox');
+    await engineer.getByRole('link', { name: 'Building smoke project · Engineering', exact: true }).click();
+    await engineer.waitForURL(officeUrl);
+    for (const [label, expected] of [
+        ['Original PDF', 'site_plan.pdf'],
+        ['Replacement PDF', 'site_plan_revised.pdf'],
+    ]) {
+        const url = await history.getByRole('link', { name: label, exact: true }).getAttribute('href');
+        const response = await engineer.request.get(url);
+        assert.equal(response.status(), 200);
+        assert.deepEqual(await response.body(), fs.readFileSync(path.join(evidence, expected)));
+    }
+    const current = await engineer.getByRole('link', { name: 'Site plan (PDF)', exact: true }).getAttribute('href');
+    const currentPdf = await engineer.request.get(current);
+    assert.equal(currentPdf.status(), 200);
+    assert.deepEqual(await currentPdf.body(), fs.readFileSync(path.join(evidence, 'site_plan_revised.pdf')));
+    await screenshot(engineer, '02b-building-correction-audit.png');
+    return correction;
 }
 
 async function publishBuilding(page, minor, amount) {
@@ -138,6 +188,12 @@ async function login(browser, which, email) {
         await admin.goto(base + '/admin/permit-assessments');
         await rejectWrite(admin, '/admin/permit-assessments/applications/' + id, /office|assessment/i);
         await screenshot(customer, '02-payment-held-for-engineering.png');
+
+        const otherCustomer = await login(browser, 'customer', 'other-building@recording.test');
+        await otherCustomer.goto(base + '/business-permits');
+        const correction = corrections
+            ? await replaceSitePlan(admin, engineer, customer, otherCustomer, id, officeUrl, paymentLink)
+            : undefined;
 
         await field(engineer, 'amount').fill('0.00');
         await field(engineer, 'reference').fill('TEST-ENG-REVIEW: Site plan and authority reviewed');
@@ -247,7 +303,6 @@ async function login(browser, which, email) {
         );
         assert.equal((await visitor.goto(qr)).status(), 200);
         await visitor.locator('.civic-fee-card').getByText(permitNumber, { exact: false }).waitFor();
-        const otherCustomer = await login(browser, 'customer', 'other-building@recording.test');
         for (const url of [treasuryPdf.url, issuedPdf.url]) {
             assert.equal((await otherCustomer.request.get(url)).status(), 404);
         }
@@ -263,6 +318,7 @@ async function login(browser, which, email) {
                     assessment: Number(assessment),
                     payment: Number(payment),
                     amountMinor: 30030,
+                    correction,
                     permitNumber,
                     receipt,
                 },

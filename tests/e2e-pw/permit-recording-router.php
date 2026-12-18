@@ -61,7 +61,7 @@ $app->singleton(XChangePartnerClient::class, fn () => new class extends XChangeP
 });
 Http::preventStrayRequests();
 $profile = getenv('PERMIT_RECORDING_PROFILE');
-if ($profile === 'building-browser') {
+if (in_array($profile, ['building-browser', 'building-corrections'], true)) {
     $app->singleton(XChangePartnerClient::class, fn () => new class extends LocalPermitSimulation
     {
         public function enabled(): bool
