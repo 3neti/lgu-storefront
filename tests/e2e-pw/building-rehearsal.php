@@ -250,6 +250,45 @@ if ($excavation) {
     echo "Verified distinct Excavation Permit checklist and artwork and the unchanged Building Permit selection, fee, template and pin.\n";
 }
 
+if (getenv('PERMIT_RECORDING_PROFILE') === 'excavation-permit') {
+    $admin = DB::table('admins')->get(['id', 'name', 'email'])->keyBy('email');
+    $preparer = $admin['preparer@recording.test'];
+    $publisher = $admin['verifier@recording.test'];
+    $template = DB::table('permit_pdf_templates')->whereNotNull('published_at')->find($result['templateId']);
+    $published = DB::table('permit_rule_revisions')->find($result['pinnedRevision']);
+    $newPin = app(PermitRulePin::class)->find($result['newApplication']);
+    $building = app(BuildingPermits::class)->selected();
+    $snapshotPin = DB::table('permit_application_rule_pins')->where('application_id', $application)->sole();
+    if (! $template || (int) $template->created_by !== (int) $preparer->id
+        || (int) $template->published_by !== (int) $publisher->id || (int) $published->published_by !== (int) $publisher->id
+        || $published->municipality_key !== 'riverglen-development' || $published->fingerprint !== $snapshotPin->fingerprint
+        || $newPin['sku'] !== ExcavationPermits::SKU || (int) $newPin['revision_id'] !== $result['replacementRevision']
+        || $newPin['fees']['engineering']['minor'] !== 72500
+        || array_keys($newPin['building']['document_hashes']) !== ExcavationPermits::DEFAULT_DOCUMENTS
+        || isset($newPin['building']['template'])) {
+        throw new RuntimeException('The second-operator handoff or the new excavation application did not match the selected revision.');
+    }
+    file_put_contents($directory.'/Excavation handoff audit.json', json_encode([
+        'draft_created_by' => $preparer->name,
+        'template_published_by' => $publisher->name,
+        'first_excavation_configuration_published_by' => $publisher->name,
+        'building' => [
+            'application' => $fixture['buildingApplication'], 'selected_revision' => (int) $building->id,
+            'pinned_revision' => $fixture['buildingRevision'], 'fee_minor' => 42500,
+            'template_id' => $fixture['buildingTemplate'], 'revision_hash' => $fixture['buildingRevisionHash'],
+            'pin_hash' => $fixture['buildingPin'],
+        ],
+        'excavation' => [
+            'application' => $application, 'pinned_revision' => (int) $pin['revision_id'], 'fee_minor' => $fixture['amountMinor'],
+            'template_id' => $result['templateId'], 'revision_hash' => $published->fingerprint,
+            'pin_hash' => $snapshotPin->effective_hash, 'selected_revision' => $result['replacementRevision'],
+            'new_application' => $result['newApplication'], 'new_application_fee_minor' => $newPin['fees']['engineering']['minor'],
+        ],
+        'live_pilot_active' => false,
+    ], JSON_THROW_ON_ERROR | JSON_PRETTY_PRINT).PHP_EOL);
+    echo "Verified the second operator published the Excavation template and configuration, the original pins remained intact, and the new Excavation Permit uses ₱725.00.\n";
+}
+
 if ($excavationCorrection || $excavationApprovedCorrection || ($excavationIssued && $issuedOutcome === 'final_unpaid')) {
     $afterApproval = $excavationApprovedCorrection || $excavationIssued;
     $correction = DB::table('permit_building_document_corrections')->where('application_id', $application)->sole();

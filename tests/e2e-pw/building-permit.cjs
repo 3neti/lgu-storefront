@@ -20,6 +20,7 @@ const treasuryCase = ['building-treasury', 'excavation-treasury'].includes(proce
     : null;
 const fixture = JSON.parse(fs.readFileSync(path.join(evidence, 'Building rehearsal fixture.json')));
 const riverglen = process.env.PERMIT_RECORDING_PROFILE === 'riverglen-building';
+const excavationHandoff = process.env.PERMIT_RECORDING_PROFILE === 'excavation-permit';
 const excavation =
     excavationApprovedCorrection ||
     excavationCorrection ||
@@ -518,6 +519,18 @@ async function approveBuildingAssessment(admin, verifier, approver, customer, pr
                 await prior.getByLabel('Published Building Permit template').inputValue(),
                 String(fixture.buildingTemplate)
             );
+            const excavationGuide = engineer.getByRole('region', { name: 'Excavation Permit commissioning' });
+            await excavationGuide
+                .getByText(
+                    'Selected revision #' +
+                        replacementRevision +
+                        ' · Workflow #' +
+                        fixture.definition +
+                        ' · ₱' +
+                        replacementAmount,
+                    { exact: true }
+                )
+                .waitFor();
             await screenshot(engineer, '01a-building-revision-unchanged.png');
             await engineer.goto(base + '/admin/business-permits/' + id + '/offices');
         }
@@ -563,6 +576,26 @@ async function approveBuildingAssessment(admin, verifier, approver, customer, pr
                 .waitFor();
             newApplication = Number(new URL(otherCustomer.url()).pathname.split('/').at(-2));
             assert.ok(newApplication > Number(id));
+        }
+        if (excavationHandoff) {
+            await otherCustomer.goto(base + servicePath);
+            assert.equal(await otherCustomer.getByLabel('Site plan', { exact: true }).count(), 0);
+            for (const [label, value] of Object.entries(inputs)) {
+                await otherCustomer
+                    .getByLabel(label, { exact: true })
+                    .fill(label === 'Project name' ? 'Riverglen next excavation application' : value);
+            }
+            for (const [label, filename] of [primaryDocument, secondaryDocument]) {
+                await otherCustomer.getByLabel(label, { exact: true }).setInputFiles(path.join(evidence, filename));
+            }
+            await otherCustomer.getByRole('checkbox').check();
+            await button(otherCustomer, 'Submit ' + service + ' application').click();
+            await otherCustomer
+                .getByText('Your ' + service + ' application was submitted for review.', { exact: true })
+                .waitFor();
+            newApplication = Number(new URL(otherCustomer.url()).pathname.split('/').at(-2));
+            assert.ok(newApplication > Number(id));
+            await screenshot(otherCustomer, '01b-new-excavation-application.png');
         }
         let correction = corrections
             ? await replaceProjectDocument(

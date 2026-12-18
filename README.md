@@ -157,7 +157,7 @@ Use the Excavation Permit section in Guided Commissioning to select its Engineer
 PERMIT_RECORDING_PROFILE=excavation-permit tests/e2e-pw/record-permit-scenario.sh
 ```
 
-The clean-store Chromium rehearsal commissions Riverglen’s excavation and restoration plans, ₱650.00 fee, and excavation artwork. It verifies Engineering and assessment gates, simulated QR Ph, the matching Bagisto invoice, Treasury receipt, and the released permit’s public QR. It also compares the existing Building Permit’s recorded fee, documents, template, and revision fingerprint before and after commissioning Excavation Permit.
+The clean-store Chromium rehearsal commissions Riverglen’s excavation and restoration plans, ₱650.00 fee, and excavation artwork. It verifies Engineering and assessment gates, simulated QR Ph, the matching Bagisto invoice, Treasury receipt, and the released permit’s public QR. One operator leaves the Excavation Permit template as a draft. A second operator resolves the blocker in Guided Commissioning, reviews and publishes the template, and publishes the first fee revision. The runner checks both operators in the database audit. It verifies that the existing Building Permit keeps its ₱425.00 pin and the first Excavation Permit keeps its ₱650.00 pin through release. A second Excavation application uses the newly selected ₱725.00 revision.
 
 Before assessment, Engineering can return a required Excavation Permit PDF from the office task. The applicant replaces it from My Applications. The task retains the original and replacement, records the reviewer and review reference, and blocks assessment until Engineering accepts the documents.
 
