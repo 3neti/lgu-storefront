@@ -35,9 +35,10 @@ $excavationApprovedCorrection = getenv('PERMIT_RECORDING_PROFILE') === 'excavati
 $excavationIssued = getenv('PERMIT_RECORDING_PROFILE') === 'excavation-issued-qr';
 $excavationTreasury = getenv('PERMIT_RECORDING_PROFILE') === 'excavation-treasury';
 $excavation = $excavationTreasury || $excavationIssued || $excavationApprovedCorrection || $excavationCorrection || getenv('PERMIT_RECORDING_PROFILE') === 'excavation-permit';
-$demolition = getenv('PERMIT_RECORDING_PROFILE') === 'demolition-permit';
+$demolitionCorrection = getenv('PERMIT_RECORDING_PROFILE') === 'demolition-corrections';
+$demolition = $demolitionCorrection || getenv('PERMIT_RECORDING_PROFILE') === 'demolition-permit';
 $service = $demolition ? app(DemolitionPermits::class) : ($excavation ? app(ExcavationPermits::class) : app(BuildingPermits::class));
-$guardedWorkflow = getenv('PERMIT_RECORDING_GUARDED_WORKFLOW') === '1';
+$guardedWorkflow = $demolitionCorrection || getenv('PERMIT_RECORDING_GUARDED_WORKFLOW') === '1';
 $fixturePath = $directory.'/Building rehearsal fixture.json';
 if (($argv[1] ?? '') === 'setup') {
     if (Product::query()->exists() || DB::table('business_permit_applications')->exists() || app(BuildingPermits::class)->selected() || app(ExcavationPermits::class)->selected() || app(DemolitionPermits::class)->selected()) {
@@ -135,6 +136,10 @@ if (($argv[1] ?? '') === 'setup') {
     }
     if ($excavationCorrection || $excavationApprovedCorrection || $excavationIssued || ($guardedWorkflow && $excavationTreasury)) {
         file_put_contents($directory.'/site_restoration_plan_revised.pdf', Pdf::loadHTML('<h1>Development specimen: restoration plan with pavement reinstatement details</h1>')->output());
+    }
+    if ($demolitionCorrection) {
+        file_put_contents($directory.'/debris_management_plan_revised.pdf',
+            Pdf::loadHTML('<h1>Development specimen: debris management plan with sorting and hauling details</h1>')->output());
     }
     file_put_contents($fixturePath, json_encode($fixture, JSON_THROW_ON_ERROR));
 
@@ -386,25 +391,31 @@ if (getenv('PERMIT_RECORDING_PROFILE') === 'excavation-permit') {
     echo "Verified the second operator published the Excavation template and configuration, the original pins remained intact, and the new Excavation Permit uses ₱725.00.\n";
 }
 
-if ($excavationCorrection || $excavationApprovedCorrection || ($excavationIssued && $issuedOutcome === 'final_unpaid')) {
+if ($demolitionCorrection || $excavationCorrection || $excavationApprovedCorrection || ($excavationIssued && $issuedOutcome === 'final_unpaid')) {
     $afterApproval = $excavationApprovedCorrection || $excavationIssued;
+    $kind = $demolitionCorrection ? 'debris_management_plan' : 'site_restoration_plan';
+    $reviewReference = match (true) {
+        $demolitionCorrection => 'TEST-ENG-REVIEW: Revised debris management plan accepted',
+        $afterApproval => 'TEST-ENG-REREVIEW: Revised restoration plan accepted',
+        default => 'TEST-ENG-REVIEW: Revised restoration plan accepted',
+    };
     $correction = DB::table('permit_building_document_corrections')->where('application_id', $application)->sole();
-    $original = hash_file('sha256', $directory.'/site_restoration_plan.pdf');
-    $replacement = hash_file('sha256', $directory.'/site_restoration_plan_revised.pdf');
-    $reviewed = $snapshot['building']['reviewed_document_hashes'];
-    if ((int) $correction->id !== $result['correction'] || $correction->kind !== 'site_restoration_plan'
+    $original = hash_file('sha256', $directory.'/'.$kind.'.pdf');
+    $replacement = hash_file('sha256', $directory.'/'.$kind.'_revised.pdf');
+    $expectedReview = array_replace($pin['building']['document_hashes'], [$kind => $replacement]);
+    if ((int) $correction->id !== $result['correction'] || $correction->kind !== $kind
         || (! $afterApproval && $correction->superseded_assessment_id !== null) || (int) $correction->work_id !== (int) $work->id
         || (int) $correction->requested_by !== $fixture['engineering'] || (int) $correction->reviewed_by !== $fixture['engineering']
         || $correction->previous_hash !== $original || $correction->replacement_hash !== $replacement
         || ! $correction->resubmitted_at || ! $correction->reviewed_at || $correction->reviewed_at < $correction->resubmitted_at
-        || $correction->review_reference !== ($afterApproval ? 'TEST-ENG-REREVIEW: Revised restoration plan accepted' : 'TEST-ENG-REVIEW: Revised restoration plan accepted')
-        || $pin['building']['document_hashes']['site_restoration_plan'] !== $original
-        || $reviewed !== ['excavation_plan' => $pin['building']['document_hashes']['excavation_plan'], 'site_restoration_plan' => $replacement]
-        || hash('sha256', $service->document($application, 'site_restoration_plan', 'original')) !== $original
+        || $correction->review_reference !== $reviewReference
+        || $pin['building']['document_hashes'][$kind] !== $original
+        || $snapshot['building']['reviewed_document_hashes'] !== $expectedReview
+        || hash('sha256', $service->document($application, $kind, 'original')) !== $original
         || DB::table('business_permit_assessments')->where('application_id', $application)->count() !== ($afterApproval ? 2 : 1)) {
-        throw new RuntimeException('The Excavation Permit audit or approved assessment did not preserve the original and verify the replacement.');
+        throw new RuntimeException($service::NAME.' correction did not preserve the original PDF or prove which replacement Engineering reviewed.');
     }
-    echo "Verified the Excavation Permit replacement audit, retained original, and ₱650.00 approved assessment with reviewed PDF hashes.\n";
+    echo 'Verified the '.$service::NAME.' replacement audit, retained original PDF and ₱'.$amount." approved assessment with reviewed PDF hashes.\n";
 }
 
 if ($riverglen) {

@@ -201,6 +201,14 @@ PERMIT_RECORDING_GUARDED_WORKFLOW=1 PERMIT_RECORDING_PROFILE=demolition-permit t
 
 The Demolition Chromium rehearsal checks the demolition and debris management plans, the custom storefront label and visibility, the guarded office workflow, and the ₱850.00 checkout through release. It also verifies the existing ₱425.00 Building Permit and ₱650.00 Excavation Permit selections, pinned fee and template, and revision and application hashes.
 
+Before assessment, Engineering can return the Demolition Permit’s debris management plan from the office task. The applicant replaces it in **My Applications**. The correction history retains both PDFs and the staff review reference, and the assessment records the reviewed document hashes under the original fee revision.
+
+```sh
+PERMIT_RECORDING_PROFILE=demolition-corrections tests/e2e-pw/record-permit-scenario.sh
+```
+
+This profile uses guarded office workflow v2. Chromium verifies that an unassigned officer cannot return the document, assessment waits for Engineering review, and QR Ph remains unavailable until approval. Publishing a ₱925.00 replacement revision leaves the original ₱850.00 assessment and checkout pinned.
+
 ### Guarded office workflow
 
 In **Workflow definitions**, load **Office coordination · corrections and holds** to preview the version 2 YAML. The flowchart shows the evidence required for each guarded transition. Document returns, replacement uploads, and payment holds can record an outcome while keeping the application at its current stage. A safely superseded approval returns to Engineering. Treasury corrections hold release until receipting or an exact Treasury decision reconciles the correction.

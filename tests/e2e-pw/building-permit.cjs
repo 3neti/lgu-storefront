@@ -7,7 +7,9 @@ const base = process.env.PERMIT_RECORDING_URL;
 const evidence = process.env.PERMIT_RECORDING_DIR;
 const excavationCorrection = process.env.PERMIT_RECORDING_PROFILE === 'excavation-corrections';
 const excavationApprovedCorrection = process.env.PERMIT_RECORDING_PROFILE === 'excavation-approved-corrections';
-const corrections = process.env.PERMIT_RECORDING_PROFILE === 'building-corrections' || excavationCorrection;
+const demolitionCorrection = process.env.PERMIT_RECORDING_PROFILE === 'demolition-corrections';
+const corrections =
+    process.env.PERMIT_RECORDING_PROFILE === 'building-corrections' || excavationCorrection || demolitionCorrection;
 const issuedOutcome = ['building-issued-qr', 'excavation-issued-qr'].includes(process.env.PERMIT_RECORDING_PROFILE)
     ? process.env.PERMIT_RECORDING_BUILDING_OUTCOME
     : null;
@@ -25,7 +27,7 @@ const excavation =
     excavationApprovedCorrection ||
     excavationCorrection ||
     ['excavation-permit', 'excavation-issued-qr', 'excavation-treasury'].includes(process.env.PERMIT_RECORDING_PROFILE);
-const demolition = process.env.PERMIT_RECORDING_PROFILE === 'demolition-permit';
+const demolition = demolitionCorrection || process.env.PERMIT_RECORDING_PROFILE === 'demolition-permit';
 const service = demolition ? 'Demolition Permit' : excavation ? 'Excavation Permit' : 'Building Permit';
 const servicePath = '/services/' + service.toLowerCase().replace(' ', '-');
 const primaryDocument = demolition
@@ -161,11 +163,13 @@ async function replaceProjectDocument(
     paymentLink,
     project
 ) {
-    const reason = excavation
-        ? 'Add pavement reinstatement details to the site restoration plan.'
-        : 'Show the lot dimensions on the site plan.';
-    const kind = excavation ? 'site_restoration_plan' : 'site_plan';
-    const documentLabel = excavation ? 'Site restoration plan' : 'Site plan';
+    const reason = demolition
+        ? 'Add the debris sorting and hauling details to the debris management plan.'
+        : excavation
+          ? 'Add pavement reinstatement details to the site restoration plan.'
+          : 'Show the lot dimensions on the site plan.';
+    const [documentLabel, filename] = demolition || excavation ? secondaryDocument : primaryDocument;
+    const kind = path.basename(filename, '.pdf');
     const originalFile = kind + '.pdf';
     const replacementFile = kind + '_revised.pdf';
     await field(engineer, 'kind').selectOption(kind);
@@ -681,6 +685,14 @@ async function approveBuildingAssessment(admin, verifier, approver, customer, pr
             assert.ok(newApplication > Number(id));
             await screenshot(otherCustomer, '01b-new-excavation-application.png');
         }
+        if (demolitionCorrection) {
+            const unauthorized = await submitWrite(unassigned, new URL(officeUrl).pathname, {
+                action: 'correct-document',
+                kind: 'debris_management_plan',
+                reason: 'The unassigned officer must not be able to return the plan.',
+            });
+            assert.equal(unauthorized.status(), 403);
+        }
         let correction =
             corrections || (fixture.guardedWorkflow && treasuryCase)
                 ? await replaceProjectDocument(
@@ -696,20 +708,21 @@ async function approveBuildingAssessment(admin, verifier, approver, customer, pr
                 : undefined;
 
         await field(engineer, 'amount').fill('0.00');
-        await field(engineer, 'reference').fill(
-            excavationCorrection
-                ? 'TEST-ENG-REVIEW: Revised restoration plan accepted'
-                : 'TEST-ENG-REVIEW: Site plan and authority reviewed'
-        );
+        const reviewReference = demolitionCorrection
+            ? 'Revised debris management plan accepted'
+            : excavationCorrection
+              ? 'Revised restoration plan accepted'
+              : 'Site plan and authority reviewed';
+        await field(engineer, 'reference').fill('TEST-ENG-REVIEW: ' + reviewReference);
         await button(engineer, 'Record office outcome').click();
         await engineer.getByText(/Office outcome.*TEST-ENG-REVIEW/).waitFor();
-        if (excavationCorrection) {
+        if (demolitionCorrection || excavationCorrection) {
             await engineer
                 .getByText(
-                    /Engineering replacement review recorded.*Revised restoration plan accepted.*Recorder Approver/
+                    new RegExp('Engineering replacement review recorded.*' + reviewReference + '.*Recorder Approver')
                 )
                 .waitFor();
-            await screenshot(engineer, '02c-excavation-replacement-reviewed.png');
+            await screenshot(engineer, '02c-project-replacement-reviewed.png');
         }
         let approved = await approveBuildingAssessment(
             admin,
