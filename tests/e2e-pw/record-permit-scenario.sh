@@ -75,6 +75,7 @@ cleanup() {
         kill "$server_pid" 2>/dev/null || true
         wait "$server_pid" 2>/dev/null || true
     fi
+    if [[ -n "${manifest:-}" ]]; then rm -f "$manifest"; fi
     if [[ "$created" = 1 ]]; then
         php tests/e2e-pw/permit-recording-db.php drop "$database"
     fi
@@ -83,8 +84,32 @@ trap cleanup EXIT
 trap 'exit 130' INT
 trap 'exit 143' TERM
 
-php tests/e2e-pw/permit-recording-db.php create "$database"
+fresh_bootstrap="${PERMIT_RECORDING_FRESH_BOOTSTRAP:-0}"
+if [[ "$fresh_bootstrap" == 1 ]]; then
+    if [[ "${PERMIT_RECORDING_PROFILE:-}" != blank-store ]]; then
+        echo 'Use the blank-store profile for a fresh bootstrap.' >&2
+        exit 1
+    fi
+    php tests/e2e-pw/permit-recording-db.php empty "$database"
+else
+    php tests/e2e-pw/permit-recording-db.php create "$database"
+fi
 created=1
+
+if [[ "$fresh_bootstrap" == 1 ]]; then
+    export APP_KEY="$(php -r 'echo "base64:".base64_encode(random_bytes(32));')"
+    manifest="$(mktemp "${TMPDIR:-/tmp}/lgu-bootstrap.XXXXXXXX")"
+    printf 'key: principal-walkthrough\nurl: %s\ndatabase: %s\n' "$PERMIT_RECORDING_URL" "$database" > "$manifest"
+    run_bootstrap() {
+        APP_ENV=testing APP_URL="$PERMIT_RECORDING_URL" APP_CURRENCY=PHP DB_CONNECTION=mysql DB_URL='' DB_DATABASE="$database" \
+            CACHE_STORE=array MAIL_MAILER=array composer lgu:bootstrap -- --manifest="$manifest" --no-interaction
+    }
+    LGU_BOOTSTRAP_ADMIN_EMAIL=preparer@recording.test LGU_BOOTSTRAP_ADMIN_PASSWORD='RecordingOnly2026!' run_bootstrap
+    run_bootstrap
+    rm "$manifest"
+    APP_ENV=testing APP_URL="$PERMIT_RECORDING_URL" DB_CONNECTION=mysql DB_URL='' DB_DATABASE="$database" \
+        php tests/e2e-pw/permit-bootstrap-recording-staff.php
+fi
 if [[ "${PERMIT_RECORDING_PROFILE:-}" == building-permit ]]; then
     (
         export APP_ENV=testing DB_CONNECTION=mysql DB_URL='' DB_DATABASE="$database" CACHE_STORE=array MAIL_MAILER=array

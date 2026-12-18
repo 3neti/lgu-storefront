@@ -4,7 +4,7 @@ An application for browsing municipal services and processing business permit ap
 
 The current catalogue focuses on Mayor’s Permit fees organized by business classification. The included fee schedules and reference documents are development inputs; each municipality must review and configure its own fees, legal references, and procedures before use.
 
-For the proposed Composer-first installation and per-LGU setup, see [Getting Started](GETTING-STARTED.md) and the [deployment implementation plan](DEPLOYMENT-PLAN.md).
+For local Composer bootstrap and per-LGU setup, see [Getting Started](GETTING-STARTED.md) and the [deployment implementation plan](DEPLOYMENT-PLAN.md).
 
 ## Business permit workflows
 

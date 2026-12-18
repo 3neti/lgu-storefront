@@ -1,6 +1,6 @@
 # Getting started with an LGU instance
 
-**Proposed operator cheat sheet.** The project package and the `lgu:bootstrap` and `bin/lgu-deploy` commands below are planned. See the [deployment implementation plan](DEPLOYMENT-PLAN.md) for delivery and acceptance checks.
+**Operator cheat sheet.** The local Composer bootstrap is available from a repository checkout. The published Composer project package and Laravel Cloud controller are planned. See the [deployment implementation plan](DEPLOYMENT-PLAN.md) for acceptance checks.
 
 Install one instance per LGU from an exact Composer release. Give each instance its own HTTPS domain, database, application key, private storage, backups, staff accounts, and settlement credentials. LGU-specific settings are commissioned on that instance.
 
@@ -11,22 +11,40 @@ The default is a local rehearsal on the DevOps workstation. Stand up a fresh sto
 | Input | What to prepare |
 |---|---|
 | Release | The exact published Composer version in `LGU_VERSION`. |
-| Instance manifest | An absolute path in `INSTANCE` to the LGU's instance YAML. Include its key, URL, environment, and paths to the commissioning files. Resolve relative file paths from the manifest directory. |
+| Instance manifest | An absolute path in `INSTANCE` to the LGU's instance YAML. For the current local bootstrap, include the instance key, URL, and expected database name. Supply commissioning files separately in Admin. Resolve relative file paths from the manifest directory. |
 | Runtime secrets | An absolute path in `SECRETS` to a restricted environment file outside the installation directory. Supply the database credentials and other secrets required for the selected target. |
 | Commissioning files | Bagisto catalogue, Lines of Business and question workbooks, workflow and fee YAML, and permit artwork. Include prior permits, receipt stock, and other inputs where applicable. |
 | Local workstation | PHP, Composer, an empty local MySQL database, private storage, and a local web server such as Herd. Serve Laravel from `public/`. Run a worker and scheduler when the walkthrough exercises queued imports or automatic reconciliation. |
 
 ## 2. Install and commission locally (default)
 
-The Composer package name below is proposed. Prepare the inputs before running this command from the directory that will contain the new installation.
+From the LGU checkout, prepare a complete local environment file based on `.env.example`. Set `APP_ENV=local`, `APP_CURRENCY=PHP`, the local URL, and the empty MySQL database credentials. Supply the first Admin email and a unique password of at least 12 characters through the process environment. The password is required for initial seeding only.
 
 ```sh
-composer create-project 3neti/lgu-storefront riverglen "$LGU_VERSION" --no-interaction \
-  && cd riverglen \
-  && composer lgu:bootstrap -- --manifest="$INSTANCE" --env-file="$SECRETS" --no-interaction
+composer install
+npm ci
+npm run build:workflow-editor
+composer lgu:bootstrap -- --manifest="$INSTANCE" --env-file="$SECRETS" --no-interaction
 ```
 
-If the project directory already exists and installation was interrupted, enter that directory and rerun the bootstrap command. It should identify the completed steps and preserve the application key, accounts, and data. An existing installation moves to a new release through the upgrade path.
+The local manifest names the expected database and URL explicitly.
+
+```yaml
+key: riverglen-local
+url: http://riverglen.test
+database: riverglen_local
+```
+
+The bootstrap writes a fresh local `.env` or uses matching existing configuration. It preserves the application key, migrates without wiping tables, seeds Bagisto's base data without sample products, and prints the storefront and Admin URLs. Foundation setup ends at **Ready for Admin review**. Use Guided Commissioning for the LGU files.
+
+For an interrupted first install, rerun the bootstrap with the same instance manifest and key. It rejects a populated database that it did not initialize. For a repeatable reset, use the disposable Chromium profile below, which creates a fresh database and removes it after the run.
+
+```sh
+PERMIT_RECORDING_FRESH_BOOTSTRAP=1 PERMIT_RECORDING_PROFILE=blank-store \
+  bash tests/e2e-pw/record-permit-scenario.sh
+```
+
+The published release will replace the initial checkout and dependency preparation with the proposed `composer create-project 3neti/lgu-storefront riverglen "$LGU_VERSION"` entry point.
 
 ### Walk the principals through the local instance
 
@@ -34,7 +52,7 @@ Open the local Admin and storefront URLs printed by the bootstrap. Show Guided C
 
 ## 3. Deploy and commission on Laravel Cloud (optional)
 
-From a prepared controller checkout with its dependencies installed, supply the same LGU inputs plus writable paths for the compiled configuration, deployment state, and evidence. The controller deploys the exact release and invokes the same bootstrap on the target.
+For the planned Cloud path, from a prepared controller checkout with its dependencies installed, supply the same LGU inputs plus writable paths for the compiled configuration, deployment state, and evidence. The controller deploys the exact release and invokes the same bootstrap on the target.
 
 ```sh
 bin/lgu-deploy continuous \

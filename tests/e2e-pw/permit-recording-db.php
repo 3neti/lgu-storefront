@@ -10,7 +10,7 @@ $app->make(Kernel::class)->bootstrap();
 
 $operation = $argv[1] ?? '';
 $target = $argv[2] ?? '';
-if (! in_array($operation, ['create', 'drop'], true) || ! preg_match('/\Algu_recording_[a-f0-9]{12}\z/', $target) || ! $app->environment('local')) {
+if (! in_array($operation, ['create', 'empty', 'drop'], true) || ! preg_match('/\Algu_recording_[a-f0-9]{12}\z/', $target) || ! $app->environment('local')) {
     throw new RuntimeException('Only a disposable recording database may be created or dropped from a local installation.');
 }
 $db = DB::connection();
@@ -23,6 +23,10 @@ if ($operation === 'drop') {
     exit;
 }
 $db->unprepared("CREATE DATABASE `{$target}` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci");
+if ($operation === 'empty') {
+    echo "Empty disposable database ready.\n";
+    exit;
+}
 try {
     $allowPrefixes = ['attribute_', 'categor', 'channel_', 'country_', 'product_', 'theme_'];
     $allowTables = ['attributes', 'products', 'channels', 'countries', 'currencies', 'currency_exchange_rates', 'customer_groups', 'inventory_sources', 'locales', 'migrations', 'tax_categories', 'tax_rates'];

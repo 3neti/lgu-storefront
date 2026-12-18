@@ -262,7 +262,15 @@ async function verifyMeasuredInvoice({ owner, id }, scenario, directory) {
         await preparer.locator('[name="workbook"]').setInputFiles(input('classifications'));
         await button(preparer, 'Preview workbook').click();
         await preparer.getByRole('heading', {name:'Review proposed changes'}).waitFor();
-        assert.equal(await preparer.getByRole('cell', {name:'Create',exact:true}).count(), manifest.classificationCount);
+        const alreadySeeded = process.env.PERMIT_RECORDING_FRESH_BOOTSTRAP === '1'
+            ? ['MAYOR-EGG-DEALER', 'MAYOR-FRESH-FISH-RETAILER'] : [];
+        const importTable = preparer.getByRole('table').filter({ has: preparer.getByRole('columnheader', { name: 'Workbook name' }) });
+        assert.equal(await importTable.getByRole('cell', {name:'Create',exact:true}).count(), manifest.classificationCount - alreadySeeded.length);
+        for (const code of alreadySeeded) {
+            const row = importTable.getByRole('row').filter({ has: preparer.getByRole('cell', { name: code, exact: true }) });
+            assert.equal(await row.getByRole('cell', { name: 'Create', exact: true }).count(), 0);
+            assert.equal(await row.count(), 1);
+        }
         await preparer.screenshot({path:output + '/00bc Classification import preview.png'});
         await button(preparer, 'Apply reviewed import').click();
         await preparer.getByText('Reviewed classifications imported.', {exact:true}).waitFor();
@@ -338,7 +346,9 @@ async function verifyMeasuredInvoice({ owner, id }, scenario, directory) {
         await preparer.getByRole('cell', { name: /Multiple officers · staff_permit v3/ }).waitFor();
         await preparer.getByText(/Question revision #\d+ is selected/).waitFor();
         await preparer.getByText(/Fixed-fee revision #\d+ is selected/).waitFor();
-        await preparer.getByText(templateName + ' · Version #', { exact: false }).waitFor();
+        const selectedInputs = preparer.getByRole('heading', { name: 'Selected revisions and template', exact: true })
+            .locator('xpath=../..');
+        await selectedInputs.getByText(templateName + ' · Version #', { exact: false }).waitFor();
         await preparer.getByText('Live pilot inactive', { exact: true }).waitFor();
         await preparer.screenshot({ path: output + '/Commissioning guide before publishing.png' });
         await link(preparer, 'Open workflow review').click();
