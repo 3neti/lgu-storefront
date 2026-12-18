@@ -7,6 +7,7 @@ use App\Domain\BusinessPermits\DemolitionPermits;
 use App\Domain\BusinessPermits\ExcavationPermits;
 use App\Domain\BusinessPermits\PermitOrderWorkflow;
 use App\Domain\BusinessPermits\PermitPdfTemplates;
+use App\Domain\BusinessPermits\PermitQuestionRevisions;
 use App\Domain\BusinessPermits\PermitRulePin;
 use App\Domain\BusinessPermits\PilotActivation;
 use App\Domain\BusinessPermits\StaffWorkflowExecution;
@@ -42,12 +43,13 @@ $demolitionTreasury = getenv('PERMIT_RECORDING_PROFILE') === 'demolition-treasur
 $demolition = $demolitionTreasury || $demolitionIssued || $demolitionApprovedCorrection || $demolitionCorrection || getenv('PERMIT_RECORDING_PROFILE') === 'demolition-permit';
 $service = $demolition ? app(DemolitionPermits::class) : ($excavation ? app(ExcavationPermits::class) : app(BuildingPermits::class));
 $guardedWorkflow = $demolitionTreasury || $demolitionIssued || $demolitionApprovedCorrection || $demolitionCorrection || getenv('PERMIT_RECORDING_GUARDED_WORKFLOW') === '1';
+$fourServices = getenv('PERMIT_RECORDING_FOUR_SERVICES') === '1' && getenv('PERMIT_RECORDING_PROFILE') === 'demolition-permit';
 $fixturePath = $directory.'/Building rehearsal fixture.json';
 if (($argv[1] ?? '') === 'setup') {
     if (Product::query()->exists() || DB::table('business_permit_applications')->exists() || app(BuildingPermits::class)->selected() || app(ExcavationPermits::class)->selected() || app(DemolitionPermits::class)->selected()) {
         throw new RuntimeException('The Building Permit browser rehearsal must start with an empty catalogue and no applications or selected rules.');
     }
-    $fixture = DB::transaction(function () use ($riverglen, $excavation, $demolition, $guardedWorkflow) {
+    $fixture = DB::transaction(function () use ($riverglen, $excavation, $demolition, $guardedWorkflow, $fourServices) {
         $staff = DB::table('admins')->pluck('id', 'email');
         $municipality = ($riverglen || $excavation || $demolition) ? 'riverglen-development' : 'building-browser';
         $office = DB::table('permit_offices')->insertGetId(['municipality_key' => $municipality, 'code' => 'engineering', 'name' => 'Engineering']);
@@ -101,6 +103,10 @@ if (($argv[1] ?? '') === 'setup') {
             $pin = DB::table('permit_application_rule_pins')->where('application_id', $application->id)->sole();
             $fixture += ['excavationApplication' => $application->id, 'excavationRevision' => $revision,
                 'excavationTemplate' => $template, 'excavationPin' => $pin->effective_hash, 'excavationRevisionHash' => $pin->fingerprint];
+        }
+
+        if ($fourServices) {
+            Product::factory()->virtual()->create(['sku' => 'MAYOR-MANUFACTURER-1']);
         }
 
         return $fixture;
@@ -332,6 +338,23 @@ if ($excavation) {
         throw new RuntimeException('Excavation Permit issuance or Building Permit revision isolation failed.');
     }
     echo "Verified distinct Excavation Permit checklist and artwork and the unchanged Building Permit selection, fee, template and pin.\n";
+}
+
+if ($fourServices) {
+    $business = $result['business'];
+    $businessPin = app(PermitRulePin::class)->find($business['application']);
+    $newDemolition = app(PermitRulePin::class)->find($result['newApplication']);
+    $question = DB::table('business_permit_applications')->where('id', $business['application'])->value('question_revision_id');
+    $selectedQuestion = app(PermitQuestionRevisions::class)->selected();
+    if ((int) $businessPin['revision_id'] !== $business['revision'] || (int) $question !== (int) $selectedQuestion->id
+        || $businessPin['businesses'] !== ['MAYOR-MANUFACTURER-1']
+        || array_column($businessPin['fixed_business_lines'], 'amount') !== ['425.00']
+        || (int) $newDemolition['revision_id'] !== $result['replacementRevision']
+        || $newDemolition['fees']['engineering']['minor'] !== 92500
+        || (int) $pin['revision_id'] !== $result['pinnedRevision'] || $pin['fees']['engineering']['minor'] !== 85000) {
+        throw new RuntimeException('The four-service rehearsal changed a pinned application or failed to apply the replacement fee to the new application.');
+    }
+    echo "Verified the signed New Business fee pin and the original and replacement Demolition application fees.\n";
 }
 
 if ($demolition) {

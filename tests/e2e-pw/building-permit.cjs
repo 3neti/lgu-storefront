@@ -37,6 +37,8 @@ const demolition =
     demolitionApprovedCorrection ||
     demolitionCorrection ||
     process.env.PERMIT_RECORDING_PROFILE === 'demolition-permit';
+const fourServices = process.env.PERMIT_RECORDING_FOUR_SERVICES === '1' &&
+    process.env.PERMIT_RECORDING_PROFILE === 'demolition-permit';
 const service = demolition ? 'Demolition Permit' : excavation ? 'Excavation Permit' : 'Building Permit';
 const servicePath = '/services/' + service.toLowerCase().replace(' ', '-');
 const primaryDocument = demolition
@@ -239,6 +241,86 @@ async function replaceProjectDocument(
     assert.deepEqual(await currentPdf.body(), fs.readFileSync(path.join(evidence, replacementFile)));
     await screenshot(engineer, '02b-building-correction-audit.png');
     return correction;
+}
+
+async function commissionNewBusiness(page) {
+    const root = path.resolve(__dirname, '../..');
+    await page.goto(base + '/admin/permit-workflow/lines-of-business');
+    await field(page, 'workbook').setInputFiles(path.join(root, 'tests/Fixtures/blank-store-commissioning/classifications.xlsx'));
+    await button(page, 'Preview workbook').click();
+    await button(page, 'Apply reviewed import').click();
+    await page.getByText('Reviewed classifications imported.', { exact: true }).waitFor();
+    await page.goto(base + '/admin/permit-workflow/questions');
+    await field(page, 'workbook').setInputFiles(path.join(root, 'resources/catalog/permit-questions-all-60-classifications.xlsx'));
+    await field(page, 'name').fill('Four-service applicant questions');
+    await button(page, 'Import as draft').click();
+    await field(page, 'reviewed').check();
+    await button(page, 'Publish question revision').click();
+    await button(page, 'Use on storefront').click();
+    await page.getByText('Selected for the storefront.', { exact: true }).waitFor();
+
+    await page.goto(base + '/admin/permit-workflow/fees');
+    await page.getByText('Import a fee draft', { exact: true }).click();
+    await field(page, 'draft_name').fill('Riverglen four-service business fee');
+    await field(page, 'draft_yaml').fill(fs.readFileSync(path.join(root, 'tests/Fixtures/blank-store-commissioning/riverglen/fees.yaml'), 'utf8'));
+    await button(page, 'Save for preview').click();
+    await page.getByRole('link', { name: /Review draft.*fixed-fee publication/ }).click();
+    await button(page, 'Publish fixed-fee revision').click();
+    const message = await page.getByText(/Published fixed-fee revision #\d+\./).innerText();
+    const revision = message.match(/#(\d+)/)[1];
+    await field(page, 'revision').selectOption(revision);
+    await button(page, 'Use for new applications').click();
+    await page.getByText('Fixed-fee revision #' + revision + ' selected for new staff-reviewed applications.', { exact: true }).first().waitFor();
+    return Number(revision);
+}
+
+async function verifyServiceCards(page, demolitionVisible, suffix) {
+    for (const [url, selector, name] of [
+        ['/', '.civic-hero .civic-actions', 'homepage'],
+        ['/business-permits', '[aria-label="Business permit services"]', 'applications'],
+    ]) {
+        await page.goto(base + url);
+        const links = page.locator(selector).getByRole('link');
+        for (const label of ['New Business Permit', 'Building Permit', 'Excavation Permit']) {
+            await links.filter({ hasText: new RegExp('^' + label) }).waitFor();
+        }
+        const demolitionCard = links.filter({ hasText: /^Demolition Permit/ });
+        if (demolitionVisible) await demolitionCard.waitFor();
+        else assert.equal(await demolitionCard.count(), 0);
+        await screenshot(page, 'four-services-' + name + '-' + suffix + '.png');
+    }
+}
+
+async function submitNewBusiness(page) {
+    await page.goto(base + '/');
+    await page.getByRole('link', { name: /^New Business Permit/ }).click();
+    await page.locator('input[name="classifications[]"][value="MAYOR-MANUFACTURER-1"]').check();
+    await button(page, 'Continue to questions').click();
+    await field(page, 'answers[employee_count]').fill('3');
+    await button(page, /Continue application/).click();
+    await page.getByRole('link', { name: /Untitled application/ }).click();
+    for (const [name, value] of Object.entries({
+        business_name: 'Riverglen Test Manufacturer', owner_name: 'Test applicant',
+        business_address: 'Riverglen Civic Annex', nature_of_business: 'Food manufacturing',
+        contact_number: '09000000000',
+    })) await field(page, name).fill(value);
+    const id = Number(page.url().match(/business-permits\/(\d+)\/edit/)[1]);
+    await button(page, /Save draft/).click();
+    await page.getByText(/Your draft has been saved/).waitFor();
+    await button(page, /Review and sign/).click();
+    await field(page, 'undertaking').check();
+    const canvas = page.locator('#permit-signature');
+    await canvas.scrollIntoViewIfNeeded();
+    const box = await canvas.boundingBox();
+    await page.mouse.move(box.x + 30, box.y + 35);
+    await page.mouse.down();
+    await page.mouse.move(box.x + 75, box.y + 65, { steps: 6 });
+    await page.mouse.move(box.x + 130, box.y + 30, { steps: 8 });
+    await page.mouse.up();
+    await button(page, /Sign and submit/).click();
+    await page.getByText('Your application has been submitted for review.', { exact: true }).waitFor();
+    await screenshot(page, 'four-services-new-business-submitted.png');
+    return id;
 }
 
 async function publishBuilding(page, minor, amount, template = null, visible = true) {
@@ -480,6 +562,7 @@ async function approveBuildingAssessment(admin, verifier, approver, customer, pr
             commissioning = await login(browser, 'admin', 'verifier@recording.test');
             templateId = await handoffRiverglenTemplate(commissioning);
         }
+        const businessRevision = fourServices ? await commissionNewBusiness(commissioning) : null;
         let hiddenRevision;
         if (demolition) {
             hiddenRevision = await publishBuilding(commissioning, fixture.amountMinor, amount, templateId, false);
@@ -491,7 +574,7 @@ async function approveBuildingAssessment(admin, verifier, approver, customer, pr
             await visitor.getByRole('link', { name: /^Building Permit/ }).waitFor();
             await visitor.getByRole('link', { name: /^Excavation Permit/ }).waitFor();
             assert.equal(await visitor.getByRole('link', { name: /^Demolition Permit/ }).count(), 0);
-            assert.equal(await visitor.getByRole('link', { name: /^New Business Permit/ }).count(), 0);
+            assert.equal(await visitor.getByRole('link', { name: /^New Business Permit/ }).count(), fourServices ? 1 : 0);
             await screenshot(visitor, '01a-demolition-hidden-on-storefront.png');
             await visitor.close();
         }
@@ -523,6 +606,12 @@ async function approveBuildingAssessment(admin, verifier, approver, customer, pr
             .first()
             .click();
         await customer.waitForURL('**' + servicePath);
+        let business;
+        if (fourServices) {
+            await verifyServiceCards(customer, true, 'all-visible');
+            business = { revision: businessRevision, application: await submitNewBusiness(customer) };
+            await customer.goto(base + servicePath);
+        }
         const inputs = {
             'Project name': demolition
                 ? 'Riverglen Old Annex Demolition'
@@ -578,8 +667,30 @@ async function approveBuildingAssessment(admin, verifier, approver, customer, pr
         const edit = customer.url();
         const paymentLink = customer.getByRole('link', { name: /Review assessment and payment/ });
         assert.equal(await paymentLink.count(), 0);
-        const replacementRevision = await publishBuilding(admin, fixture.replacementMinor, replacementAmount);
+        let newApplication;
+        if (fourServices) {
+            const hiddenReplacement = await publishBuilding(admin, fixture.replacementMinor, replacementAmount, templateId, false);
+            await verifyServiceCards(customer, false, 'demolition-hidden');
+            assert.equal((await customer.request.get(base + servicePath)).status(), 404);
+            assert.equal(await publishBuilding(admin, fixture.replacementMinor, replacementAmount, templateId), hiddenReplacement);
+        }
+        const replacementRevision = await publishBuilding(admin, fixture.replacementMinor, replacementAmount, fourServices ? templateId : null);
         assert.notEqual(replacementRevision, pinnedRevision);
+        if (fourServices) {
+            await verifyServiceCards(customer, true, 'demolition-restored');
+            await customer.goto(base + servicePath);
+            for (const [label, value] of Object.entries(inputs)) {
+                await customer.getByLabel(label, { exact: true }).fill(label === 'Project name' ? 'Riverglen replacement fee application' : value);
+            }
+            for (const [label, filename] of [primaryDocument, secondaryDocument]) {
+                await customer.getByLabel(label, { exact: true }).setInputFiles(path.join(evidence, filename));
+            }
+            await customer.getByRole('checkbox').check();
+            await button(customer, 'Submit ' + service + ' application').click();
+            await customer.getByText('Your ' + service + ' application was submitted for review.', { exact: true }).waitFor();
+            newApplication = Number(new URL(customer.url()).pathname.split('/').at(-2));
+            await customer.goto(edit);
+        }
         await admin.goto(base + '/admin/business-permits/' + id);
         await button(admin, 'Start review').click();
         await button(admin, 'Complete review').click();
@@ -649,9 +760,8 @@ async function approveBuildingAssessment(admin, verifier, approver, customer, pr
             for (const label of ['Building Permit', 'Excavation Permit', fixture.storefrontLabel]) {
                 await entries.getByRole('link', { name: new RegExp('^' + label) }).waitFor();
             }
-            assert.equal(await entries.getByRole('link', { name: /^New Business Permit/ }).count(), 0);
+            assert.equal(await entries.getByRole('link', { name: /^New Business Permit/ }).count(), fourServices ? 1 : 0);
         }
-        let newApplication;
         if (riverglen) {
             const commissionedDocument = engineer.getByRole('link', {
                 name: secondaryDocument[0] + ' (PDF)',
@@ -991,6 +1101,7 @@ async function approveBuildingAssessment(admin, verifier, approver, customer, pr
                     payment: Number(payment),
                     amountMinor: fixture.amountMinor,
                     newApplication,
+                    business,
                     templateId,
                     correction,
                     oldAssessment,

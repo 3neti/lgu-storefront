@@ -233,6 +233,14 @@ PERMIT_RECORDING_PROFILE=demolition-treasury tests/e2e-pw/record-permit-scenario
 
 The increase requires a ₱50.00 supplemental QR Ph payment and receipt for a reconciled total of ₱900.00. The credit and refund each reconcile to ₱800.00. The rehearsal checks that wrong amounts hold release, retries preserve the original invoice and receipt without duplicates, and the released permit shows the reconciliation with a working public QR.
 
+### Four-service storefront rehearsal
+
+```sh
+PERMIT_RECORDING_PROFILE=demolition-permit PERMIT_RECORDING_FOUR_SERVICES=1 tests/e2e-pw/record-permit-scenario.sh
+```
+
+In a disposable store, the rehearsal imports New Business Permit classifications and questions, selects its fee revision, and checks the four commissioned services on the homepage and in My Applications. It hides and reprices Demolition, verifies that both pages remove its card, then restores the card and submits a new application at ₱925.00. Existing applications retain their original fee pins, including the ₱850.00 Demolition application through simulated checkout and release.
+
 ### Guarded office workflow
 
 In **Workflow definitions**, load **Office coordination · corrections and holds** to preview the version 2 YAML. The flowchart shows the evidence required for each guarded transition. Document returns, replacement uploads, and payment holds can record an outcome while keeping the application at its current stage. A safely superseded approval returns to Engineering. Treasury corrections hold release until receipting or an exact Treasury decision reconciles the correction.
