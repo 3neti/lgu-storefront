@@ -109,6 +109,14 @@ PERMIT_RECORDING_PROFILE=building-browser tests/e2e-pw/record-permit-scenario.sh
 
 The browser profile publishes the Building Permit configuration, tests required PDF uploads and authorized Engineering access, and rejects early assessment and payment actions. It publishes a replacement fee before review, then checks the pinned ₱300.30 payment against the paid Bagisto invoice. It downloads both PDFs, verifies the public QR from the issued permit, and checks another applicant cannot download either document. It keeps screenshots, PDFs, and the result in the local recording directory.
 
+Guided Commissioning lets an operator set the Building Permit fee, required PDFs, and published permit template. New submissions retain those choices on their published revision. Earlier applications keep the checklist and template they were submitted under.
+
+```sh
+PERMIT_RECORDING_PROFILE=riverglen-building tests/e2e-pw/record-permit-scenario.sh
+```
+
+The Riverglen Chromium profile reviews and publishes the Riverglen artwork in a disposable clean store. It requires a site plan and construction scope, submits at ₱425.00, then publishes ₱575.00 with the default checklist and layout. The first application retains its fee, documents, and Riverglen template through simulated QR Ph, invoicing, Treasury receipting, permit release, and public verification. A second submission uses the replacement revision.
+
 During Building Permit Engineering review, choose **Request document replacement**, select the PDF, and enter a reason. The applicant uploads the replacement from the application page. The task returns to the Engineering inbox, with links to the original and each replacement. Assessment stays blocked until Engineering records its outcome. The replacement leaves the submitted fee revision in place, and the approved assessment records the reviewed document hashes.
 
 ```sh

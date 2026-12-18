@@ -11,9 +11,20 @@ final class BuildingPermits
 {
     public const SKU = 'SERVICE-BUILDING-PERMIT';
 
-    public const DOCUMENTS = ['site_plan' => 'Site plan', 'proof_of_site_authority' => 'Proof of authority to build on the site'];
+    public const DOCUMENTS = [
+        'site_plan' => 'Site plan',
+        'proof_of_site_authority' => 'Proof of authority to build on the site',
+        'construction_scope' => 'Construction scope and specifications',
+    ];
 
-    public const ENGINEERING_INSTRUCTIONS = 'Review the submitted site plan and proof of authority, then record the Engineering outcome.';
+    public const DEFAULT_DOCUMENTS = ['site_plan', 'proof_of_site_authority'];
+
+    public static function requiredDocuments(object $revision): array
+    {
+        $rules = json_decode($revision->rules, true, flags: JSON_THROW_ON_ERROR);
+
+        return array_intersect_key(self::DOCUMENTS, array_flip($rules['documents'] ?? self::DEFAULT_DOCUMENTS));
+    }
 
     public function developmentEnabled(): bool
     {
@@ -36,12 +47,26 @@ final class BuildingPermits
         return DB::table('permit_workflow_definitions')->where('workflow', 'office_permit')->whereNotNull('published_at');
     }
 
-    public function commission(int $definitionId, int $feeMinor, int $actor): int
+    public function commission(int $definitionId, int $feeMinor, int $actor, array $documents = self::DEFAULT_DOCUMENTS, ?int $templateId = null): int
     {
         abort_unless($this->developmentEnabled(), 404);
         $definition = $this->readyDefinition($definitionId);
         $this->require($feeMinor > 0 && $feeMinor <= 99999999999, 'Enter a positive development fee.');
-        $rules = json_encode(['kind' => 'building_development', 'definition_id' => $definitionId, 'fee_minor' => $feeMinor], JSON_THROW_ON_ERROR);
+        $this->require(in_array('site_plan', $documents, true) && ! array_diff($documents, array_keys(self::DOCUMENTS)),
+            'Include a site plan and choose from the supported documents.');
+        $template = $templateId ? DB::table('permit_pdf_templates')->whereNotNull('published_at')->find($templateId) : null;
+        $this->require(! $templateId || $template, 'Publish the Building Permit template before selecting it.');
+        $configuration = ['kind' => 'building_development', 'definition_id' => $definitionId, 'fee_minor' => $feeMinor];
+        $documents = array_values(array_intersect(array_keys(self::DOCUMENTS), $documents));
+        if ($documents !== self::DEFAULT_DOCUMENTS) {
+            $configuration['documents'] = $documents;
+        }
+        if ($template) {
+            $configuration['template'] = [
+                'id' => $template->id, 'background_hash' => $template->background_hash, 'field_map_hash' => $template->field_map_hash,
+            ];
+        }
+        $rules = json_encode($configuration, JSON_THROW_ON_ERROR);
         $key = ['municipality_key' => $definition->municipality_key, 'fingerprint' => hash('sha256', $rules)];
 
         return DB::transaction(function () use ($key, $rules, $actor) {
@@ -73,11 +98,12 @@ final class BuildingPermits
     }
 
     /** @param array<string, string> $documents */
-    public function submit(int $customer, string $actorName, array $details, array $documents): BusinessPermitApplication
+    public function submit(int $customer, string $actorName, array $details, array $documents, ?int $revisionId = null): BusinessPermitApplication
     {
-        return DB::transaction(function () use ($customer, $actorName, $details, $documents) {
+        return DB::transaction(function () use ($customer, $actorName, $details, $documents, $revisionId) {
             $revision = $this->selected();
             $this->require($revision && hash_equals($revision->fingerprint, hash('sha256', $revision->rules)), 'Commission Building Permit before accepting applications.');
+            $this->require(! $revisionId || (int) $revision->id === $revisionId, 'Building Permit requirements changed. Review the current requirements and attach your PDFs again.');
             $rules = json_decode($revision->rules, true, flags: JSON_THROW_ON_ERROR);
             $this->require(($rules['kind'] ?? null) === 'building_development', 'Select a valid Building Permit revision.');
             $definition = $this->readyDefinition($rules['definition_id']);
@@ -86,7 +112,7 @@ final class BuildingPermits
             $application->forceFill(['customer_id' => $customer, 'fee_sku' => self::SKU, 'fee_name' => 'Building Permit'])->save();
 
             $hashes = [];
-            foreach (self::DOCUMENTS as $kind => $label) {
+            foreach (self::requiredDocuments($revision) as $kind => $label) {
                 $bytes = $documents[$kind] ?? '';
                 $this->validateDocument($kind, $bytes);
                 $hashes[$kind] = hash('sha256', $bytes);
@@ -97,7 +123,7 @@ final class BuildingPermits
             }
 
             $effective = json_encode([
-                'sku' => self::SKU, 'building' => ['document_hashes' => $hashes],
+                'sku' => self::SKU, 'building' => ['document_hashes' => $hashes] + array_intersect_key($rules, ['template' => true]),
                 'tasks' => [['office' => 'engineering', 'action' => 'Review building plans']],
                 'fees' => ['engineering' => ['outcome' => 'fixed', 'minor' => $rules['fee_minor']]],
             ], JSON_THROW_ON_ERROR);

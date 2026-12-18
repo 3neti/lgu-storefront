@@ -18,25 +18,28 @@ final class BuildingPermitController
 {
     public function show(BuildingPermits $building): View
     {
-        abort_unless($building->selected(), 404);
+        $revision = $building->selected();
+        abort_unless($revision, 404);
 
-        return view('business-permits.building-intake');
+        return view('business-permits.building-intake', ['documents' => BuildingPermits::requiredDocuments($revision), 'revision' => $revision]);
     }
 
     public function submit(Request $request, BuildingPermits $building): RedirectResponse
     {
-        abort_unless($building->selected(), 404);
+        $revision = $building->selected();
+        abort_unless($revision, 404);
+        $requirements = BuildingPermits::requiredDocuments($revision);
         $fields = array_keys(PermitDeclaration::DETAILS);
         $input = $request->validate(array_fill_keys($fields, 'required|string|max:255')
-            + array_fill_keys(array_keys(BuildingPermits::DOCUMENTS), 'required|file|mimes:pdf|max:2048')
-            + ['confirmed' => 'accepted']);
+            + array_fill_keys(array_keys($requirements), 'required|file|mimes:pdf|max:2048')
+            + ['confirmed' => 'accepted', 'revision' => 'sometimes|integer|in:'.$revision->id]);
         $customer = auth('customer')->user();
         $documents = [];
-        foreach (BuildingPermits::DOCUMENTS as $kind => $label) {
+        foreach ($requirements as $kind => $label) {
             $documents[$kind] = $input[$kind]->get();
         }
         $permit = $building->submit($customer->id, trim($customer->first_name.' '.$customer->last_name),
-            array_intersect_key($input, array_flip($fields)), $documents);
+            array_intersect_key($input, array_flip($fields)), $documents, (int) $revision->id);
 
         return redirect()->route('business-permits.edit', $permit)->with('status', 'Your Building Permit application was submitted for review.');
     }
@@ -45,9 +48,12 @@ final class BuildingPermitController
     {
         $input = $request->validate([
             'definition' => 'required|integer|min:1', 'fee_minor' => 'required|integer|min:1|max:99999999999',
-            'confirmed' => 'accepted',
+            'confirmed' => 'accepted', 'documents' => 'sometimes|required|array',
+            'documents.*' => 'required|string|distinct|in:'.implode(',', array_keys(BuildingPermits::DOCUMENTS)),
+            'template' => 'nullable|integer|min:1',
         ]);
-        $id = $building->commission((int) $input['definition'], (int) $input['fee_minor'], (int) auth('admin')->id());
+        $id = $building->commission((int) $input['definition'], (int) $input['fee_minor'], (int) auth('admin')->id(),
+            $input['documents'] ?? BuildingPermits::DEFAULT_DOCUMENTS, isset($input['template']) ? (int) $input['template'] : null);
 
         ResponseCache::forget(route('shop.home.index'));
 

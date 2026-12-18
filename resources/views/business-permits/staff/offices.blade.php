@@ -36,7 +36,7 @@
                 <h2 class="font-semibold">{{ $item->office_name }}</h2>
                 <p>{{ $item->instructions }}</p>
                 @if ($building && $item->may_act)
-                    <ul>@foreach (\App\Domain\BusinessPermits\BuildingPermits::DOCUMENTS as $kind => $label)
+                    <ul>@foreach ($requiredBuildingDocuments as $kind => $label)
                         <li><a href="{{ route('admin.business-permits.building-document', [$application, $kind]) }}">{{ $label }} (PDF)</a></li>
                     @endforeach</ul>
                 @endif
@@ -80,7 +80,7 @@
                         <label>Document to replace
                             <select name="kind" required>
                                 <option value="">Choose a document</option>
-                                @foreach (\App\Domain\BusinessPermits\BuildingPermits::DOCUMENTS as $kind => $label)
+                                @foreach ($requiredBuildingDocuments as $kind => $label)
                                     <option value="{{ $kind }}">{{ $label }}</option>
                                 @endforeach
                             </select>

@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Domain\BusinessPermits;
 
 use App\Domain\BusinessPermits\BuildingDocumentCorrections;
+use App\Domain\BusinessPermits\BuildingPermits;
 use App\Domain\BusinessPermits\OfficeAuthority;
 use App\Domain\BusinessPermits\OfficeCoordination;
 use App\Domain\BusinessPermits\OfficeTaskAssignments;
@@ -78,6 +79,7 @@ class OfficeCoordinationController
             ? $pins->correctionOptions($application) : [];
 
         $building = isset($pin['building']);
+        $requiredBuildingDocuments = array_intersect_key(BuildingPermits::DOCUMENTS, $pin['building']['document_hashes'] ?? []);
         $buildingHistory = $building && $work->contains(fn ($item) => $item->may_act)
             ? app(BuildingDocumentCorrections::class)->history($application)
             : collect();
@@ -95,7 +97,7 @@ class OfficeCoordinationController
             }
         }
 
-        return view('business-permits.staff.offices', compact('building', 'buildingHistory', 'buildingPending', 'buildingRereview', 'canReturnApprovedBuilding', 'buildingTreasuryPayment', 'correctionOptions', 'correction', 'application', 'municipality', 'offices', 'canRoute', 'work', 'action', 'canReassign', 'history'));
+        return view('business-permits.staff.offices', compact('building', 'requiredBuildingDocuments', 'buildingHistory', 'buildingPending', 'buildingRereview', 'canReturnApprovedBuilding', 'buildingTreasuryPayment', 'correctionOptions', 'correction', 'application', 'municipality', 'offices', 'canRoute', 'work', 'action', 'canReassign', 'history'));
     }
 
     public function update(Request $request, int $application, OfficeCoordination $coordination): RedirectResponse

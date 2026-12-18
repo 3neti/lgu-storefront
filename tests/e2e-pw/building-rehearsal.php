@@ -25,17 +25,19 @@ if (! $app->environment('testing') || $database !== getenv('LGU_RECORDING_DB')
     throw new RuntimeException('The Building Permit rehearsal requires a disposable store with the live pilot inactive.');
 }
 
+$riverglen = getenv('PERMIT_RECORDING_PROFILE') === 'riverglen-building';
 $fixturePath = $directory.'/Building rehearsal fixture.json';
 if (($argv[1] ?? '') === 'setup') {
     if (Product::query()->exists() || DB::table('business_permit_applications')->exists() || app(BuildingPermits::class)->selected()) {
         throw new RuntimeException('The Building Permit browser rehearsal must start with an empty catalogue and no applications or selected rules.');
     }
-    $fixture = DB::transaction(function () {
+    $fixture = DB::transaction(function () use ($riverglen) {
         $staff = DB::table('admins')->pluck('id', 'email');
-        $office = DB::table('permit_offices')->insertGetId(['municipality_key' => 'building-browser', 'code' => 'engineering', 'name' => 'Engineering']);
+        $municipality = $riverglen ? 'riverglen-development' : 'building-browser';
+        $office = DB::table('permit_offices')->insertGetId(['municipality_key' => $municipality, 'code' => 'engineering', 'name' => 'Engineering']);
         DB::table('permit_office_memberships')->insert(['office_id' => $office, 'admin_id' => $staff['approver@recording.test']]);
         $definitions = app(WorkflowDefinitionRepository::class);
-        $id = $definitions->storeDraft('building-browser', file_get_contents(app_path('Domain/BusinessPermits/Definitions/office-permit.v1.yaml')), $staff['preparer@recording.test']);
+        $id = $definitions->storeDraft($municipality, file_get_contents(app_path('Domain/BusinessPermits/Definitions/office-permit.v1.yaml')), $staff['preparer@recording.test']);
         $definitions->publish($id, $staff['preparer@recording.test']);
         Product::factory()->virtual()->create(['sku' => BuildingPermits::SKU]);
         foreach (['building@recording.test', 'other-building@recording.test'] as $email) {
@@ -44,6 +46,12 @@ if (($argv[1] ?? '') === 'setup') {
 
         return ['definition' => $id, 'engineering' => $staff['approver@recording.test'], 'today' => now()->toDateString()];
     });
+    $fixture += $riverglen ? [
+        'amountMinor' => 42500, 'replacementMinor' => 57500,
+        'templateName' => 'Riverglen Building Permit · Development',
+        'templateMarker' => 'RIVERGLEN MUNICIPAL SERVICES',
+        'artwork' => base_path('tests/Fixtures/blank-store-commissioning/riverglen/permit-artwork.pdf'),
+    ] : ['amountMinor' => 30030, 'replacementMinor' => 35030];
     foreach (BuildingPermits::DOCUMENTS as $kind => $label) {
         file_put_contents($directory.'/'.$kind.'.pdf', Pdf::loadHTML('<h1>Development specimen: '.$label.'</h1>')->output());
     }
@@ -88,6 +96,7 @@ if ($issuedOutcome === 'pending') {
 
     return;
 }
+$amount = number_format($fixture['amountMinor'] / 100, 2, '.', '');
 $collection = DB::table('business_permit_collections')->where('payment_id', $payment->id)->sole();
 $receipt = DB::table('business_permit_receipts')->where('collection_id', $collection->id)->whereNull('renewal_adjustment_id')->sole();
 $authorization = DB::table('business_permit_authorizations')->where('application_id', $application)->sole();
@@ -106,15 +115,15 @@ if ((int) $pin['revision_id'] !== $result['pinnedRevision']
     || (int) $work->ordered_by !== $fixture['engineering'] || (int) $work->certified_by !== $fixture['engineering']
     || $snapshot['building']['revision_id'] != $pin['revision_id']
     || count($snapshot['lines']) !== 1 || $line['description'] !== 'Building Permit fee'
-    || $line['amount'] !== '300.30' || $assessment->submitted_total !== '300.30'
+    || $line['amount'] !== $amount || $assessment->submitted_total !== $amount
     || $payment->status !== 'provider_confirmed' || $payment->attempt_reference !== 'SIM-BUILDING-'.$payment->id
     || ! hash_equals($assessment->approved_hash, $payment->assessment_hash)
-    || (int) $payment->amount_minor !== 30030 || (int) $payment->provider_collected_minor !== 30030
+    || (int) $payment->amount_minor !== $fixture['amountMinor'] || (int) $payment->provider_collected_minor !== $fixture['amountMinor']
     || $orderItem->sku !== BuildingPermits::SKU || (string) $orderItem->additional['permit_assessment_line_id'] !== $line['id']
     || (int) $invoiceItem->order_item_id !== (int) $orderItem->id || $invoice->state !== 'paid'
-    || (int) round($order->grand_total * 100) !== 30030 || (int) round($invoice->grand_total * 100) !== 30030
-    || (int) round($invoiceItem->total * 100) !== 30030
-    || (int) $receipt->amount_minor !== 30030 || ! $authorization->released_at
+    || (int) round($order->grand_total * 100) !== $fixture['amountMinor'] || (int) round($invoice->grand_total * 100) !== $fixture['amountMinor']
+    || (int) round($invoiceItem->total * 100) !== $fixture['amountMinor']
+    || (int) $receipt->amount_minor !== $fixture['amountMinor'] || ! $authorization->released_at
     || hash_file('sha256', $directory.'/Building Permit.pdf') !== $issuance->pdf_hash) {
     throw new RuntimeException('The browser checkout, approved fees, office work, or released documents did not match the pinned Building Permit.');
 }
@@ -168,6 +177,27 @@ if ($issuedOutcome === 'confirmed') {
         throw new RuntimeException('Confirmed Building Permit reconciliation must retain one payment and invoice without reopening review.');
     }
     echo "Verified confirmed Building Permit QR reconciled once, retained one invoice, and proceeded through Treasury and release.\n";
+}
+
+if ($riverglen) {
+    $newPin = app(PermitRulePin::class)->find($result['newApplication']);
+    $template = json_decode($issuance->template_snapshot, true, flags: JSON_THROW_ON_ERROR);
+    $originalRules = DB::table('permit_rule_revisions')->find($pin['revision_id']);
+    if ($originalRules->municipality_key !== 'riverglen-development'
+        || array_keys($pin['building']['document_hashes']) !== ['site_plan', 'construction_scope']
+        || $pin['building']['document_hashes']['construction_scope'] !== hash_file('sha256', $directory.'/construction_scope.pdf')
+        || $snapshot['building']['document_hashes'] !== $pin['building']['document_hashes']
+        || (int) $newPin['revision_id'] !== $result['replacementRevision']
+        || $newPin['fees']['engineering']['minor'] !== 57500
+        || array_keys($newPin['building']['document_hashes']) !== BuildingPermits::DEFAULT_DOCUMENTS
+        || isset($newPin['building']['template'])
+        || $template['heading'] !== 'Building Permit'
+        || (int) $template['admin_version_id'] !== $result['templateId']
+        || (int) $template['admin_version_id'] !== (int) $pin['building']['template']['id']
+        || $template['background_hash'] !== hash_file('sha256', $fixture['artwork'])) {
+        throw new RuntimeException('Riverglen failed to preserve the old document and template selections or use the replacement rules for new applications.');
+    }
+    echo "Verified Riverglen’s original ₱425.00 pin and the new application’s ₱575.00 pin, document requirements, and template.\n";
 }
 
 if ($treasury = $result['treasury'] ?? null) {

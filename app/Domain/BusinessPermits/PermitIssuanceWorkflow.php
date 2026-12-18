@@ -62,18 +62,32 @@ class PermitIssuanceWorkflow
                     $template['prior_permit_number'] = $priorPermitNumber;
                 }
                 $selected = $building ? null : $this->templates->active();
+                if ($building) {
+                    $pin = app(PermitRulePin::class)->find($source['application']->id)['building']['template'] ?? null;
+                    if ($pin) {
+                        $selected = DB::table('permit_pdf_templates')->whereNotNull('published_at')->find($pin['id']);
+                        if (! $selected || $selected->background_hash !== $pin['background_hash'] || $selected->field_map_hash !== $pin['field_map_hash']) {
+                            throw ValidationException::withMessages(['document' => 'The pinned Building Permit template failed its integrity check.']);
+                        }
+                    }
+                }
                 if ($selected) {
                     $template['version'] = 'merged-permit-v1';
                     $template['admin_version_id'] = $selected->id;
                     $template['background_hash'] = $selected->background_hash;
                     $template['field_map_hash'] = $selected->field_map_hash;
                     $application = $source['application'];
+                    $statement = $data['statement'];
+                    if ($correction = $source['buildingTreasuryCorrection']) {
+                        $statement .= sprintf(' Treasury %s %s. Reconciled total PHP %s.',
+                            $correction['disposition'], $correction['reference'], number_format($correction['revised_minor'] / 100, 2));
+                    }
                     $pdf = $this->templates->render($selected, [
                         'heading' => $data['heading'], 'municipality' => $data['municipality'],
                         'permit_number' => $data['permit_number'], 'issued_on' => $data['issued_on'],
                         'valid_until' => $data['valid_until'],
                         'validity' => $data['valid_from'].' to '.$data['valid_until'],
-                        'statement' => $data['statement'],
+                        'statement' => $statement,
                         'prior_permit_number' => $priorPermitNumber,
                         'valid_from' => $data['valid_from'],
                         'business' => $application->business_name, 'owner' => $application->owner_name,

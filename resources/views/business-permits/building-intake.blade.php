@@ -10,6 +10,7 @@
         @endif
         <form method="POST" enctype="multipart/form-data" action="{{ route('building-permits.submit') }}" class="civic-application__form">
             @csrf
+            <input type="hidden" name="revision" value="{{ $revision->id }}">
             <h2>Project details</h2>
             @foreach (['business_name' => 'Project name', 'owner_name' => 'Applicant or authorized representative', 'business_address' => 'Project site address', 'nature_of_business' => 'Proposed work', 'contact_number' => 'Contact number'] as $field => $label)
                 <label for="building-{{ $field }}">{{ $label }}</label>
@@ -17,7 +18,7 @@
             @endforeach
             <h2>Required documents</h2>
             <p>Upload each document as a PDF of up to 2 MB.</p>
-            @foreach (\App\Domain\BusinessPermits\BuildingPermits::DOCUMENTS as $kind => $label)
+            @foreach ($documents as $kind => $label)
                 <label for="building-{{ $kind }}">{{ $label }}</label>
                 <input id="building-{{ $kind }}" type="file" name="{{ $kind }}" accept=".pdf,application/pdf" required>
             @endforeach

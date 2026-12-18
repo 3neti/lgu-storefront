@@ -105,7 +105,7 @@
         @if ($buildingSettings)
             <section id="building-permit" class="permit-admin__card permit-admin__stack" aria-labelledby="building-title">
                 <h2 id="building-title">Building Permit commissioning</h2>
-                <p>Publish the standard office workflow, assign Engineering staff, and create the virtual product <code>SERVICE-BUILDING-PERMIT</code>. Applications require a site plan and proof of authority to build on the site.</p>
+                <p>Publish the standard office workflow, assign Engineering staff, and create the virtual product <code>SERVICE-BUILDING-PERMIT</code>. Choose the required PDFs and the template for new applications.</p>
                 @php $buildingRules = $buildingSettings['revision'] ? json_decode($buildingSettings['revision']->rules, true) : []; @endphp
                 @if ($buildingSettings['revision'])
                     <p>Selected revision #{{ $buildingSettings['revision']->id }} · Workflow #{{ $buildingRules['definition_id'] }} · ₱{{ number_format($buildingRules['fee_minor'] / 100, 2) }}</p>
@@ -123,6 +123,19 @@
                     </select>
                     <label for="building-fee">Fixed development fee (centavos)</label>
                     <input id="building-fee" name="fee_minor" type="number" min="1" required value="{{ old('fee_minor', $buildingRules['fee_minor'] ?? '') }}">
+                    <fieldset class="permit-admin__stack">
+                        <legend>Required PDFs</legend>
+                        @foreach (\App\Domain\BusinessPermits\BuildingPermits::DOCUMENTS as $kind => $label)
+                            <label><input name="documents[]" value="{{ $kind }}" type="checkbox" @checked(in_array($kind, old('documents', $buildingRules['documents'] ?? \App\Domain\BusinessPermits\BuildingPermits::DEFAULT_DOCUMENTS), true))> {{ $label }}</label>
+                        @endforeach
+                    </fieldset>
+                    <label for="building-template">Published Building Permit template</label>
+                    <select name="template" id="building-template">
+                        <option value="">Built-in Building Permit layout</option>
+                        @foreach ($buildingSettings['templates'] as $template)
+                            <option value="{{ $template->id }}" @selected((int) old('template', $buildingRules['template']['id'] ?? 0) === (int) $template->id)>{{ $template->name }} · #{{ $template->id }}</option>
+                        @endforeach
+                    </select>
                     <label><input name="confirmed" value="1" type="checkbox" required> Publish this configuration for new development applications.</label>
                     <div><button type="submit" class="secondary-button">Publish Building Permit configuration</button></div>
                 </form>

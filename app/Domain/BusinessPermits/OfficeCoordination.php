@@ -50,9 +50,12 @@ class OfficeCoordination
         $office = DB::table('permit_offices')->where('municipality_key', $municipality)->where('code', 'engineering')->where('active', true)->value('id');
         $this->require((bool) $office, 'An active Engineering office is required.');
         $pin = app(PermitRulePin::class)->find($applicationId);
-        $this->route($applicationId, PermitSystemActor::ID, 'Published rule revision #'.$pin['revision_id'], [
-            (int) $office => isset($pin['building']) ? BuildingPermits::ENGINEERING_INSTRUCTIONS : 'Site visit: confirm the alterations to the premises and record the outcome.',
-        ]);
+        $instructions = 'Site visit: confirm the alterations to the premises and record the outcome.';
+        if (isset($pin['building'])) {
+            $documents = array_intersect_key(BuildingPermits::DOCUMENTS, $pin['building']['document_hashes']);
+            $instructions = 'Review the submitted '.implode(', ', array_map('strtolower', $documents)).', then record the Engineering outcome.';
+        }
+        $this->route($applicationId, PermitSystemActor::ID, 'Published rule revision #'.$pin['revision_id'], [(int) $office => $instructions]);
     }
 
     public function order(int $applicationId, int $officeId, int $actorId, string $amount, string $reference): void

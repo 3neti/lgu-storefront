@@ -17,6 +17,12 @@ const treasuryCase =
         ? process.env.PERMIT_RECORDING_BUILDING_TREASURY
         : null;
 const fixture = JSON.parse(fs.readFileSync(path.join(evidence, 'Building rehearsal fixture.json')));
+const riverglen = process.env.PERMIT_RECORDING_PROFILE === 'riverglen-building';
+const amount = (fixture.amountMinor / 100).toFixed(2);
+const replacementAmount = (fixture.replacementMinor / 100).toFixed(2);
+const secondaryDocument = riverglen
+    ? ['Construction scope and specifications', 'construction_scope.pdf']
+    : ['Proof of authority to build on the site', 'proof_of_site_authority.pdf'];
 const button = (page, name) => page.getByRole('button', { name });
 const field = (page, name) => page.locator(`[name="${name}"]`);
 const screenshot = (page, name) => page.screenshot({ path: path.join(evidence, name), fullPage: true });
@@ -184,16 +190,45 @@ async function replaceSitePlan(admin, engineer, customer, otherCustomer, applica
     return correction;
 }
 
-async function publishBuilding(page, minor, amount) {
+async function publishBuilding(page, minor, amount, template = null) {
     await page.goto(base + '/admin/permit-workflow/guide');
     await page.getByText('Live pilot inactive', { exact: true }).waitFor();
     const building = page.getByRole('region', { name: 'Building Permit commissioning' });
     await building.getByLabel('Published office workflow').selectOption(String(fixture.definition));
     await building.getByLabel('Fixed development fee (centavos)').fill(String(minor));
-    await building.getByRole('checkbox').check();
+    await building.getByLabel('Proof of authority to build on the site', { exact: true }).setChecked(!template);
+    await building.getByLabel('Construction scope and specifications', { exact: true }).setChecked(Boolean(template));
+    await building.getByLabel('Published Building Permit template').selectOption(template ? String(template) : '');
+    await field(building, 'confirmed').check();
     await button(building, 'Publish Building Permit configuration').click();
     const selection = building.getByText(new RegExp('Selected revision #\\d+.*₱' + amount.replace('.', '\\.')));
     return Number((await selection.innerText()).match(/revision #(\d+)/)[1]);
+}
+
+async function publishRiverglenTemplate(page) {
+    await page.goto(base + '/admin/permit-workflow/templates');
+    await page.locator('#app[data-v-app]').waitFor({ state: 'attached' });
+    await page.locator('#permit-template-name').fill(fixture.templateName);
+    await page.locator('#permit-template-background').setInputFiles(fixture.artwork);
+    await button(page, 'Save draft').click();
+    await page.getByRole('row').filter({ hasText: fixture.templateName }).getByText('Draft', { exact: true }).waitFor();
+    const specimen = await page.getByRole('link', { name: /Open specimen PDF/ }).getAttribute('href');
+    const preview = await page.request.get(new URL(specimen, base).href);
+    assert.equal(preview.status(), 200);
+    const bytes = await preview.body();
+    assert.equal(bytes.subarray(0, 5).toString(), '%PDF-');
+    fs.writeFileSync(path.join(evidence, 'Riverglen template specimen.pdf'), bytes);
+    await field(page, 'reviewed').check();
+    await button(page, /^Publish$/).click();
+    const row = page.getByRole('row').filter({ hasText: fixture.templateName });
+    await row.getByText('Published', { exact: true }).waitFor();
+    await screenshot(page, '00-riverglen-template.png');
+    await page.goto(base + '/admin/permit-workflow/guide');
+    const option = page
+        .getByLabel('Published Building Permit template')
+        .locator('option')
+        .filter({ hasText: fixture.templateName });
+    return Number(await option.getAttribute('value'));
 }
 
 async function login(browser, which, email) {
@@ -286,7 +321,7 @@ async function approveBuildingAssessment(admin, verifier, approver, customer, pr
     await admin
         .getByRole('row')
         .filter({ hasText: 'Building Permit fee' })
-        .getByText('₱300.30', { exact: true })
+        .getByText('₱' + amount, { exact: true })
         .waitFor();
     assert.equal(await button(admin, 'Prepare payment request').count(), 0);
     await rejectWrite(admin, paymentEndpoint, /approved assessment|approved/i);
@@ -301,7 +336,7 @@ async function approveBuildingAssessment(admin, verifier, approver, customer, pr
 
     await approver.goto(assessmentUrl);
     await button(approver, 'Approve assessment').click();
-    await approver.getByText('Submitted total: ₱300.30', { exact: true }).waitFor();
+    await approver.getByText('Submitted total: ₱' + amount, { exact: true }).waitFor();
     await button(approver, 'Prepare payment request').click();
     await approver.getByText('Payment request prepared for the approved assessment.', { exact: true }).waitFor();
     return { assessment, assessmentUrl, paymentEndpoint };
@@ -311,7 +346,8 @@ async function approveBuildingAssessment(admin, verifier, approver, customer, pr
     const browser = await chromium.launch();
     try {
         const admin = await login(browser, 'admin', 'preparer@recording.test');
-        const pinnedRevision = await publishBuilding(admin, 30030, '300.30');
+        const templateId = riverglen ? await publishRiverglenTemplate(admin) : null;
+        const pinnedRevision = await publishBuilding(admin, fixture.amountMinor, amount, templateId);
         await screenshot(admin, '01-building-commissioned.png');
         const customer = await browser.newPage();
         customer.setDefaultTimeout(15000);
@@ -328,7 +364,7 @@ async function approveBuildingAssessment(admin, verifier, approver, customer, pr
             .click();
         await customer.waitForURL('**/services/building-permit');
         const inputs = {
-            'Project name': 'Building smoke project',
+            'Project name': riverglen ? 'Riverglen Civic Annex' : 'Building smoke project',
             'Applicant or authorized representative': 'Test applicant',
             'Project site address': 'Test site',
             'Proposed work': 'One-storey extension',
@@ -344,14 +380,16 @@ async function approveBuildingAssessment(admin, verifier, approver, customer, pr
         await button(customer, 'Submit Building Permit application').click();
         await customer
             .getByRole('alert')
-            .getByText(/proof of site authority field is required/i)
+            .getByText(
+                riverglen ? /construction scope field is required/i : /proof of site authority field is required/i
+            )
             .waitFor();
         for (const [label, value] of Object.entries(inputs))
             await customer.getByLabel(label, { exact: true }).fill(value);
         await customer.getByLabel('Site plan', { exact: true }).setInputFiles(path.join(evidence, 'site_plan.pdf'));
         await customer
-            .getByLabel('Proof of authority to build on the site', { exact: true })
-            .setInputFiles(path.join(evidence, 'proof_of_site_authority.pdf'));
+            .getByLabel(secondaryDocument[0], { exact: true })
+            .setInputFiles(path.join(evidence, secondaryDocument[1]));
         await customer.getByRole('checkbox').check();
         await button(customer, 'Submit Building Permit application').click();
         await customer
@@ -362,7 +400,7 @@ async function approveBuildingAssessment(admin, verifier, approver, customer, pr
         const edit = customer.url();
         const paymentLink = customer.getByRole('link', { name: /Review assessment and payment/ });
         assert.equal(await paymentLink.count(), 0);
-        const replacementRevision = await publishBuilding(admin, 35030, '350.30');
+        const replacementRevision = await publishBuilding(admin, fixture.replacementMinor, replacementAmount);
         assert.notEqual(replacementRevision, pinnedRevision);
         await admin.goto(base + '/admin/business-permits/' + id);
         await button(admin, 'Start review').click();
@@ -388,6 +426,37 @@ async function approveBuildingAssessment(admin, verifier, approver, customer, pr
 
         const otherCustomer = await login(browser, 'customer', 'other-building@recording.test');
         await otherCustomer.goto(base + '/business-permits');
+        let newApplication;
+        if (riverglen) {
+            const commissionedDocument = engineer.getByRole('link', {
+                name: secondaryDocument[0] + ' (PDF)',
+                exact: true,
+            });
+            const submitted = await engineer.request.get(await commissionedDocument.getAttribute('href'));
+            assert.equal(submitted.status(), 200);
+            assert.deepEqual(await submitted.body(), fs.readFileSync(path.join(evidence, secondaryDocument[1])));
+            assert.equal(await engineer.getByRole('link', { name: /Proof of authority to build/ }).count(), 0);
+            await otherCustomer.goto(base + '/services/building-permit');
+            assert.equal(await otherCustomer.getByLabel(secondaryDocument[0], { exact: true }).count(), 0);
+            for (const [label, value] of Object.entries(inputs)) {
+                await otherCustomer
+                    .getByLabel(label, { exact: true })
+                    .fill(label === 'Project name' ? 'Riverglen next application' : value);
+            }
+            await otherCustomer
+                .getByLabel('Site plan', { exact: true })
+                .setInputFiles(path.join(evidence, 'site_plan.pdf'));
+            await otherCustomer
+                .getByLabel('Proof of authority to build on the site', { exact: true })
+                .setInputFiles(path.join(evidence, 'proof_of_site_authority.pdf'));
+            await otherCustomer.getByRole('checkbox').check();
+            await button(otherCustomer, 'Submit Building Permit application').click();
+            await otherCustomer
+                .getByText('Your Building Permit application was submitted for review.', { exact: true })
+                .waitFor();
+            newApplication = Number(new URL(otherCustomer.url()).pathname.split('/').at(-2));
+            assert.ok(newApplication > Number(id));
+        }
         let correction = corrections
             ? await replaceSitePlan(admin, engineer, customer, otherCustomer, id, officeUrl, paymentLink)
             : undefined;
@@ -468,6 +537,7 @@ async function approveBuildingAssessment(admin, verifier, approver, customer, pr
         await customer.goto(edit);
         await paymentLink.click();
         await customer.getByText('Development simulation. No money will be collected.', { exact: true }).waitFor();
+        assert.equal(await customer.locator('.civic-fee-card__amount').innerText(), '₱' + amount);
         const payment = new URL(customer.url()).pathname.split('/').at(-1);
         if (oldCheckout) {
             assert.notEqual(Number(payment), oldPayment);
@@ -507,7 +577,7 @@ async function approveBuildingAssessment(admin, verifier, approver, customer, pr
         }
         await invoiceLink.click();
         await engineer
-            .getByText(/₱300\.30/)
+            .getByText(new RegExp('₱' + amount.replace('.', '\\.')))
             .first()
             .waitFor();
         await engineer.getByText('SKU - SERVICE-BUILDING-PERMIT', { exact: true }).waitFor();
@@ -522,7 +592,7 @@ async function approveBuildingAssessment(admin, verifier, approver, customer, pr
         await unassigned.getByText('Receipt ' + receipt + ' · ' + fixture.today).waitFor();
         await customer.goto(edit);
         const treasuryPdf = await capturePdf(customer, 'Download official receipt', 'Official receipt.pdf');
-        assert.ok(treasuryPdf.text.includes(receipt) && treasuryPdf.text.includes('PHP 300.30'));
+        assert.ok(treasuryPdf.text.includes(receipt) && treasuryPdf.text.includes('PHP ' + amount));
         assert.equal(await customer.getByRole('link', { name: 'Download permit PDF' }).count(), 0);
         await engineer.goto(officeUrl);
         await field(engineer, 'note').fill('TEST-ENG-CERT: Building review complete.');
@@ -548,7 +618,7 @@ async function approveBuildingAssessment(admin, verifier, approver, customer, pr
         const permitNumber = 'TEST-BUILDING-' + id;
         for (const [name, value] of Object.entries({
             permit_number: permitNumber,
-            municipality: 'Development Rehearsal',
+            municipality: riverglen ? 'Riverglen Development' : 'Development Rehearsal',
             signatory_name: 'Test Municipal Signatory',
             signatory_title: 'Development only',
             issued_on: fixture.today,
@@ -566,7 +636,13 @@ async function approveBuildingAssessment(admin, verifier, approver, customer, pr
         const qrUrl = await engineer.getByRole('link', { name: 'View public verification' }).getAttribute('href');
         await customer.goto(edit);
         const issuedPdf = await capturePdf(customer, 'Download permit PDF', 'Building Permit.pdf');
-        for (const text of ['Building Permit', 'Development specimen', inputs['Project name'], receipt, permitNumber]) {
+        for (const text of [
+            'Building Permit',
+            riverglen ? fixture.templateMarker : 'Development specimen',
+            inputs['Project name'],
+            receipt,
+            permitNumber,
+        ]) {
             assert.ok(issuedPdf.text.includes(text), 'Released PDF is missing ' + text);
         }
         if (treasury) {
@@ -599,7 +675,9 @@ async function approveBuildingAssessment(admin, verifier, approver, customer, pr
                     replacementRevision,
                     assessment: Number(assessment),
                     payment: Number(payment),
-                    amountMinor: 30030,
+                    amountMinor: fixture.amountMinor,
+                    newApplication,
+                    templateId,
                     correction,
                     oldAssessment,
                     oldPayment,
