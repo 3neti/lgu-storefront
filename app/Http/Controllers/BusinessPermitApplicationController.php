@@ -8,7 +8,6 @@ use App\Domain\BusinessPermits\AssessmentWorkflow;
 use App\Domain\BusinessPermits\BuildingDocumentCorrections;
 use App\Domain\BusinessPermits\BuildingPermits;
 use App\Domain\BusinessPermits\BusinessPermitApplication;
-use App\Domain\BusinessPermits\ExcavationPermits;
 use App\Domain\BusinessPermits\OfficeTaskAssignments;
 use App\Domain\BusinessPermits\PermitClassifications;
 use App\Domain\BusinessPermits\PermitDeclaration;
@@ -136,7 +135,7 @@ class BusinessPermitApplicationController extends Controller
 
         $project = BuildingPermits::forSku($businessPermit->fee_sku);
         if (($businessPermit->isRenewal() || $project) && app(RenewalTreasuryAdjustments::class)->holdsRelease($businessPermit->id)) {
-            $permitPending = $project ? 'Permit release is on hold for '.($project::SKU === ExcavationPermits::SKU ? 'an ' : 'a ').$project::NAME.' Treasury correction.'
+            $permitPending = $project ? $project->treasuryHoldMessage()
                 : 'Permit release is on hold for a Treasury renewal correction.';
         }
 

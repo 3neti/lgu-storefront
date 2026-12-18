@@ -5,7 +5,6 @@ namespace App\Http\Controllers\Domain\BusinessPermits;
 use App\Domain\BusinessPermits\BuildingDocumentCorrections;
 use App\Domain\BusinessPermits\BuildingPermits;
 use App\Domain\BusinessPermits\BusinessPermitApplication;
-use App\Domain\BusinessPermits\ExcavationPermits;
 use App\Domain\BusinessPermits\OfficeTaskAssignments;
 use App\Domain\BusinessPermits\PermitDeclaration;
 use Illuminate\Http\RedirectResponse;
@@ -17,18 +16,20 @@ use Spatie\ResponseCache\Facades\ResponseCache;
 
 final class BuildingPermitController
 {
-    public function show(Request $request, BuildingPermits $building): View
+    public function show(Request $request): View
     {
-        $building = $request->routeIs('excavation-permits.*') ? app(ExcavationPermits::class) : $building;
+        $building = $this->service($request);
+        abort_unless($building->storefrontVisible(), 404);
         $revision = $building->selected();
         abort_unless($revision, 404);
 
         return view('business-permits.building-intake', ['documents' => $building::requiredDocuments($revision), 'revision' => $revision, 'service' => $building]);
     }
 
-    public function submit(Request $request, BuildingPermits $building): RedirectResponse
+    public function submit(Request $request): RedirectResponse
     {
-        $building = $request->routeIs('excavation-permits.*') ? app(ExcavationPermits::class) : $building;
+        $building = $this->service($request);
+        abort_unless($building->storefrontVisible(), 404);
         $revision = $building->selected();
         abort_unless($revision, 404);
         $requirements = $building::requiredDocuments($revision);
@@ -47,17 +48,19 @@ final class BuildingPermitController
         return redirect()->route('business-permits.edit', $permit)->with('status', 'Your '.$building::NAME.' application was submitted for review.');
     }
 
-    public function commission(Request $request, BuildingPermits $building): RedirectResponse
+    public function commission(Request $request): RedirectResponse
     {
-        $building = $request->routeIs('admin.permit-commissioning.excavation.publish') ? app(ExcavationPermits::class) : $building;
+        $building = $this->service($request);
         $input = $request->validate([
             'definition' => 'required|integer|min:1', 'fee_minor' => 'required|integer|min:1|max:99999999999',
             'confirmed' => 'accepted', 'documents' => 'sometimes|required|array',
             'documents.*' => 'required|string|distinct|in:'.implode(',', array_keys($building::DOCUMENTS)),
             'template' => 'nullable|integer|min:1',
+            'storefront_label' => 'sometimes|required|string|max:80', 'visible' => 'sometimes|boolean',
         ]);
         $id = $building->commission((int) $input['definition'], (int) $input['fee_minor'], (int) auth('admin')->id(),
-            $input['documents'] ?? $building::DEFAULT_DOCUMENTS, isset($input['template']) ? (int) $input['template'] : null);
+            $input['documents'] ?? $building::DEFAULT_DOCUMENTS, isset($input['template']) ? (int) $input['template'] : null,
+            $input['storefront_label'] ?? null, isset($input['visible']) ? (bool) $input['visible'] : null);
 
         ResponseCache::forget(route('shop.home.index'));
 
@@ -90,5 +93,10 @@ final class BuildingPermitController
             'Content-Type' => 'application/pdf', 'Content-Disposition' => 'attachment; filename="'.$kind.'.pdf"',
             'X-Content-Type-Options' => 'nosniff', 'Cache-Control' => 'private, no-store',
         ]);
+    }
+
+    private function service(Request $request): BuildingPermits
+    {
+        return BuildingPermits::forSlug((string) $request->route('permitService')) ?? abort(404);
     }
 }

@@ -191,6 +191,16 @@ PERMIT_RECORDING_PROFILE=excavation-treasury tests/e2e-pw/record-permit-scenario
 
 The three Chromium cases start from ₱650.00. They verify the ₱50.00 supplemental payment or overpayment decision, wrong-amount release holds, duplicate-free retries, and the released permit’s public verification QR.
 
+## Demolition Permit and shared service commissioning
+
+Engineering permits share the same Guided Commissioning form. Each registered service has an independent storefront label and availability, a published office workflow, a fixed fee revision, a required PDF checklist, and a permit template. Changing storefront visibility preserves applications already underway. Existing Building and Excavation selections are read from their original settings until they are published through the shared form.
+
+```sh
+PERMIT_RECORDING_GUARDED_WORKFLOW=1 PERMIT_RECORDING_PROFILE=demolition-permit tests/e2e-pw/record-permit-scenario.sh
+```
+
+The Demolition Chromium rehearsal checks the demolition and debris management plans, the custom storefront label and visibility, the guarded office workflow, and the ₱850.00 checkout through release. It also verifies the existing ₱425.00 Building Permit and ₱650.00 Excavation Permit selections, pinned fee and template, and revision and application hashes.
+
 ### Guarded office workflow
 
 In **Workflow definitions**, load **Office coordination · corrections and holds** to preview the version 2 YAML. The flowchart shows the evidence required for each guarded transition. Document returns, replacement uploads, and payment holds can record an outcome while keeping the application at its current stage. A safely superseded approval returns to Engineering. Treasury corrections hold release until receipting or an exact Treasury decision reconciles the correction.

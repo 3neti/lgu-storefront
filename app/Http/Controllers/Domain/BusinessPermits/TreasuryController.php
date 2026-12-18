@@ -4,7 +4,6 @@ namespace App\Http\Controllers\Domain\BusinessPermits;
 
 use App\Domain\BusinessPermits\BuildingPermits;
 use App\Domain\BusinessPermits\BusinessPermitApplication;
-use App\Domain\BusinessPermits\ExcavationPermits;
 use App\Domain\BusinessPermits\PaymentWorkflow;
 use App\Domain\BusinessPermits\PilotActivation;
 use App\Domain\BusinessPermits\ReceiptGroups;
@@ -30,7 +29,7 @@ class TreasuryController extends Controller
             ->leftJoin('business_permit_collections as collections', 'collections.payment_id', '=', 'payments.id')
             ->leftJoin('permit_renewal_treasury_adjustments as adjustments', 'adjustments.payment_id', '=', 'payments.id')
             ->where(fn ($query) => $query->where('payments.status', 'provider_confirmed')
-                ->orWhere(fn ($issued) => $issued->where(fn ($source) => $source->whereNotNull('applications.renews_issuance_id')->orWhereNotNull('applications.renews_prior_import_id')->orWhereIn('applications.fee_sku', [BuildingPermits::SKU, ExcavationPermits::SKU]))
+                ->orWhere(fn ($issued) => $issued->where(fn ($source) => $source->whereNotNull('applications.renews_issuance_id')->orWhereNotNull('applications.renews_prior_import_id')->orWhereIn('applications.fee_sku', array_map(fn ($service) => $service::SKU, BuildingPermits::services())))
                     ->whereNotNull('payments.attempt_reference')
                     ->whereIn('payments.status', ['awaiting_payment', 'review_required', 'closed_unpaid'])))
             ->select('payments.id', 'payments.amount_minor', 'payments.status as payment_status', 'payments.provider_confirmed_at', 'applications.business_name', 'applications.fee_name', 'collections.recorded_at as collection_recorded_at', 'collections.receipt_completed_at', 'adjustments.status as adjustment_status', 'adjustments.delta_minor as adjustment_delta_minor')
@@ -46,7 +45,7 @@ class TreasuryController extends Controller
             ->join('business_permit_assessments as assessments', 'assessments.id', '=', 'payments.assessment_id')
             ->join('business_permit_applications as applications', 'applications.id', '=', 'assessments.application_id')
             ->where('payments.id', $payment)->where(fn ($query) => $query->where('payments.status', 'provider_confirmed')
-            ->orWhere(fn ($issued) => $issued->where(fn ($source) => $source->whereNotNull('applications.renews_issuance_id')->orWhereNotNull('applications.renews_prior_import_id')->orWhereIn('applications.fee_sku', [BuildingPermits::SKU, ExcavationPermits::SKU]))
+            ->orWhere(fn ($issued) => $issued->where(fn ($source) => $source->whereNotNull('applications.renews_issuance_id')->orWhereNotNull('applications.renews_prior_import_id')->orWhereIn('applications.fee_sku', array_map(fn ($service) => $service::SKU, BuildingPermits::services())))
                 ->whereNotNull('payments.attempt_reference')
                 ->whereIn('payments.status', ['awaiting_payment', 'review_required', 'closed_unpaid'])))
             ->select('payments.*', 'applications.id as application_id', 'applications.renews_issuance_id', 'applications.renews_prior_import_id', 'applications.fee_sku', 'applications.business_name', 'applications.owner_name', 'applications.fee_name')->first();
@@ -100,26 +99,23 @@ class TreasuryController extends Controller
         return $this->reconcileCorrection($payment, $workflow, service: null);
     }
 
-    public function reconcileBuildingCorrection(int $payment, PaymentWorkflow $workflow): RedirectResponse
+    public function reconcileProjectCorrection(Request $request, int $payment, PaymentWorkflow $workflow): RedirectResponse
     {
-        return $this->reconcileCorrection($payment, $workflow, service: BuildingPermits::NAME);
+        $service = BuildingPermits::forSlug((string) $request->route('permitService')) ?? abort(404);
+
+        return $this->reconcileCorrection($payment, $workflow, $service);
     }
 
-    public function reconcileExcavationCorrection(int $payment, PaymentWorkflow $workflow): RedirectResponse
-    {
-        return $this->reconcileCorrection($payment, $workflow, service: ExcavationPermits::NAME);
-    }
-
-    private function reconcileCorrection(int $payment, PaymentWorkflow $workflow, ?string $service): RedirectResponse
+    private function reconcileCorrection(int $payment, PaymentWorkflow $workflow, ?BuildingPermits $service): RedirectResponse
     {
         $page = redirect()->route('admin.permit-treasury.show', $payment);
         try {
             $actor = auth('admin')->id();
-            match ($service) {
-                BuildingPermits::NAME => $workflow->reconcileBuildingCorrection($payment, $actor),
-                ExcavationPermits::NAME => $workflow->reconcileExcavationCorrection($payment, $actor),
-                default => $workflow->reconcileRenewalCorrection($payment, $actor),
-            };
+            if ($service) {
+                $workflow->reconcileProjectCorrection($payment, $actor, $service);
+            } else {
+                $workflow->reconcileRenewalCorrection($payment, $actor);
+            }
         } catch (HttpExceptionInterface $exception) {
             throw $exception;
         } catch (ConnectionException|RequestException|RuntimeException) {
@@ -131,7 +127,7 @@ class TreasuryController extends Controller
                 ? 'Original payment confirmed. Record the collection and official receipt in Treasury.'
                 : 'Original payment confirmed. Record the collection and official receipt before applying a Treasury correction.',
             'closed_unpaid' => $service
-                ? 'Provider closed the original request unpaid. Engineering can return the '.$service.' for correction.'
+                ? 'Provider closed the original request unpaid. Engineering can return the '.$service::NAME.' for correction.'
                 : 'Provider closed the original request unpaid. Staff can return the renewal for correction.',
             default => 'Original payment is pending or requires review. Replacement checkout remains on hold.',
         });
@@ -158,7 +154,7 @@ class TreasuryController extends Controller
             'reason' => 'required|string|max:1000',
         ]);
         $actor = auth('admin')->user();
-        $service = $request->routeIs('admin.permit-treasury.excavation-correction') ? app(ExcavationPermits::class) : app(BuildingPermits::class);
+        $service = BuildingPermits::forSlug((string) $request->route('permitService')) ?? abort(404);
         $adjustments->recordProject($service, $payment, $this->minor($input['corrected_fee']), $input['authority'], $input['reason'], $actor->id, $actor->name);
 
         return redirect()->route('admin.permit-treasury.show', $payment)->with('status', $service::NAME.' Treasury correction recorded. Permit release is on hold.');

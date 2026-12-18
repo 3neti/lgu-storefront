@@ -121,7 +121,7 @@ class PermitReleaseWorkflow
         $project = BuildingPermits::forSku($application->fee_sku);
         if (($isRenewal || $project) && app(RenewalTreasuryAdjustments::class)->holdsRelease($applicationId)) {
             throw ValidationException::withMessages(['authorization' => $project
-                ? 'Permit release is on hold for '.($project::SKU === ExcavationPermits::SKU ? 'an ' : 'a ').$project::NAME.' Treasury correction.'
+                ? $project->treasuryHoldMessage()
                 : 'Permit release is on hold for a Treasury renewal correction.']);
         }
         if ($application->status !== 'reviewed') {

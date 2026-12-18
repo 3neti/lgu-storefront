@@ -41,14 +41,20 @@ Route::post('/business-permits/configure', PermitQuestionIntakeController::class
     ->middleware([NoCacheMiddleware::class, 'throttle:30,1'])->name('business-permits.configure');
 
 Route::get('/services/building-permit', [BuildingPermitController::class, 'show'])
-    ->middleware([NoCacheMiddleware::class, RememberPermitApplicationDestination::class, AuthenticateCustomer::class])->name('building-permits.start');
+    ->middleware([NoCacheMiddleware::class, RememberPermitApplicationDestination::class, AuthenticateCustomer::class])->defaults('permitService', 'building-permit')->name('building-permits.start');
 
 Route::get('/services/excavation-permit', [BuildingPermitController::class, 'show'])
-    ->middleware([NoCacheMiddleware::class, RememberPermitApplicationDestination::class, AuthenticateCustomer::class])->name('excavation-permits.start');
+    ->middleware([NoCacheMiddleware::class, RememberPermitApplicationDestination::class, AuthenticateCustomer::class])->defaults('permitService', 'excavation-permit')->name('excavation-permits.start');
+
+Route::get('/services/{permitService}', [BuildingPermitController::class, 'show'])
+    ->where('permitService', '[a-z][a-z0-9-]+')
+    ->middleware([NoCacheMiddleware::class, RememberPermitApplicationDestination::class, AuthenticateCustomer::class])->name('project-permits.start');
 
 Route::middleware([AuthenticateCustomer::class, NoCacheMiddleware::class])->group(function () {
-    Route::post('/services/excavation-permit', [BuildingPermitController::class, 'submit'])->middleware('throttle:10,1')->name('excavation-permits.submit');
-    Route::post('/services/building-permit', [BuildingPermitController::class, 'submit'])->middleware('throttle:10,1')->name('building-permits.submit');
+    Route::post('/services/excavation-permit', [BuildingPermitController::class, 'submit'])->middleware('throttle:10,1')->defaults('permitService', 'excavation-permit')->name('excavation-permits.submit');
+    Route::post('/services/building-permit', [BuildingPermitController::class, 'submit'])->middleware('throttle:10,1')->defaults('permitService', 'building-permit')->name('building-permits.submit');
+    Route::post('/services/{permitService}', [BuildingPermitController::class, 'submit'])
+        ->where('permitService', '[a-z][a-z0-9-]+')->middleware('throttle:10,1')->name('project-permits.submit');
     Route::get('/business-permits', [BusinessPermitApplicationController::class, 'index'])->name('business-permits.index');
     Route::get('/business-permits/inbox', [PermitInboxController::class, 'index'])->name('business-permits.inbox');
     Route::post('/business-permits/inbox/{kind}/{reference}', [PermitInboxController::class, 'open'])
@@ -134,8 +140,10 @@ Route::prefix(config('app.admin_url'))->middleware(['admin', NoCacheMiddleware::
     Route::post('/permit-workflow/rules/publish', [PermitCommissioningController::class, 'publishRules'])->name('admin.permit-commissioning.rules.publish');
     Route::post('/permit-workflow/review', [PermitCommissioningController::class, 'review'])->name('admin.permit-commissioning.review');
     Route::post('/permit-workflow/publish', [PermitCommissioningController::class, 'publish'])->name('admin.permit-commissioning.publish');
-    Route::post('/permit-workflow/excavation-permit', [BuildingPermitController::class, 'commission'])->name('admin.permit-commissioning.excavation.publish');
-    Route::post('/permit-workflow/building-permit', [BuildingPermitController::class, 'commission'])->name('admin.permit-commissioning.building.publish');
+    Route::post('/permit-workflow/services/{permitService}', [BuildingPermitController::class, 'commission'])
+        ->where('permitService', '[a-z][a-z0-9-]+')->name('admin.permit-commissioning.service.publish');
+    Route::post('/permit-workflow/excavation-permit', [BuildingPermitController::class, 'commission'])->defaults('permitService', 'excavation-permit')->name('admin.permit-commissioning.excavation.publish');
+    Route::post('/permit-workflow/building-permit', [BuildingPermitController::class, 'commission'])->defaults('permitService', 'building-permit')->name('admin.permit-commissioning.building.publish');
     Route::get('/business-permits/{businessPermit}/building-documents/{kind}', [BuildingPermitController::class, 'document'])->name('admin.business-permits.building-document');
     Route::get('/business-permits', [StaffReviewController::class, 'index'])->name('admin.business-permits.index');
     Route::get('/business-permits/{businessPermit}', [StaffReviewController::class, 'show'])->name('admin.business-permits.show');
@@ -165,13 +173,17 @@ Route::prefix(config('app.admin_url'))->middleware(['admin', NoCacheMiddleware::
     Route::get('/permit-treasury', [TreasuryController::class, 'index'])->name('admin.permit-treasury.index');
     Route::get('/permit-treasury/{payment}', [TreasuryController::class, 'show'])->name('admin.permit-treasury.show');
     Route::post('/permit-treasury/{payment}/collection', [TreasuryController::class, 'collect'])->name('admin.permit-treasury.collect');
-    Route::post('/permit-treasury/{payment}/excavation-payment/reconcile', [TreasuryController::class, 'reconcileExcavationCorrection'])
-        ->middleware('throttle:30,1')->name('admin.permit-treasury.excavation-payment.reconcile');
-    Route::post('/permit-treasury/{payment}/building-payment/reconcile', [TreasuryController::class, 'reconcileBuildingCorrection'])
-        ->middleware('throttle:30,1')->name('admin.permit-treasury.building-payment.reconcile');
+    Route::post('/permit-treasury/{payment}/services/{permitService}/reconcile', [TreasuryController::class, 'reconcileProjectCorrection'])
+        ->where('permitService', '[a-z][a-z0-9-]+')->middleware('throttle:30,1')->name('admin.permit-treasury.service.reconcile');
+    Route::post('/permit-treasury/{payment}/services/{permitService}/correction', [TreasuryController::class, 'correctProject'])
+        ->where('permitService', '[a-z][a-z0-9-]+')->name('admin.permit-treasury.service.correction');
+    Route::post('/permit-treasury/{payment}/excavation-payment/reconcile', [TreasuryController::class, 'reconcileProjectCorrection'])
+        ->middleware('throttle:30,1')->defaults('permitService', 'excavation-permit')->name('admin.permit-treasury.excavation-payment.reconcile');
+    Route::post('/permit-treasury/{payment}/building-payment/reconcile', [TreasuryController::class, 'reconcileProjectCorrection'])
+        ->middleware('throttle:30,1')->defaults('permitService', 'building-permit')->name('admin.permit-treasury.building-payment.reconcile');
     Route::post('/permit-treasury/{payment}/renewal-payment/reconcile', [TreasuryController::class, 'reconcileRenewalCorrection'])->middleware('throttle:30,1')->name('admin.permit-treasury.renewal-payment.reconcile');
-    Route::post('/permit-treasury/{payment}/excavation-correction', [TreasuryController::class, 'correctProject'])->name('admin.permit-treasury.excavation-correction');
-    Route::post('/permit-treasury/{payment}/building-correction', [TreasuryController::class, 'correctProject'])->name('admin.permit-treasury.building-correction');
+    Route::post('/permit-treasury/{payment}/excavation-correction', [TreasuryController::class, 'correctProject'])->defaults('permitService', 'excavation-permit')->name('admin.permit-treasury.excavation-correction');
+    Route::post('/permit-treasury/{payment}/building-correction', [TreasuryController::class, 'correctProject'])->defaults('permitService', 'building-permit')->name('admin.permit-treasury.building-correction');
     Route::post('/permit-treasury/{payment}/renewal-correction', [TreasuryController::class, 'correctRenewal'])->name('admin.permit-treasury.renewal-correction');
     Route::post('/permit-treasury/{payment}/renewal-decrease/resolve', [TreasuryController::class, 'resolveDecrease'])->name('admin.permit-treasury.renewal-decrease.resolve');
     Route::post('/permit-treasury/{payment}/renewal-supplement/qr', [TreasuryController::class, 'generateSupplement'])->name('admin.permit-treasury.renewal-supplement.qr');

@@ -25,16 +25,23 @@ const excavation =
     excavationApprovedCorrection ||
     excavationCorrection ||
     ['excavation-permit', 'excavation-issued-qr', 'excavation-treasury'].includes(process.env.PERMIT_RECORDING_PROFILE);
-const service = excavation ? 'Excavation Permit' : 'Building Permit';
-const servicePath = excavation ? '/services/excavation-permit' : '/services/building-permit';
-const primaryDocument = excavation ? ['Excavation plan', 'excavation_plan.pdf'] : ['Site plan', 'site_plan.pdf'];
+const demolition = process.env.PERMIT_RECORDING_PROFILE === 'demolition-permit';
+const service = demolition ? 'Demolition Permit' : excavation ? 'Excavation Permit' : 'Building Permit';
+const servicePath = '/services/' + service.toLowerCase().replace(' ', '-');
+const primaryDocument = demolition
+    ? ['Demolition plan', 'demolition_plan.pdf']
+    : excavation
+      ? ['Excavation plan', 'excavation_plan.pdf']
+      : ['Site plan', 'site_plan.pdf'];
 const amount = (fixture.amountMinor / 100).toFixed(2);
 const replacementAmount = (fixture.replacementMinor / 100).toFixed(2);
-const secondaryDocument = excavation
-    ? ['Site restoration plan', 'site_restoration_plan.pdf']
-    : riverglen
-      ? ['Construction scope and specifications', 'construction_scope.pdf']
-      : ['Proof of authority to build on the site', 'proof_of_site_authority.pdf'];
+const secondaryDocument = demolition
+    ? ['Debris management plan', 'debris_management_plan.pdf']
+    : excavation
+      ? ['Site restoration plan', 'site_restoration_plan.pdf']
+      : riverglen
+        ? ['Construction scope and specifications', 'construction_scope.pdf']
+        : ['Proof of authority to build on the site', 'proof_of_site_authority.pdf'];
 const button = (page, name) => page.getByRole('button', { name });
 const field = (page, name) => page.locator(`[name="${name}"]`);
 const screenshot = (page, name) => page.screenshot({ path: path.join(evidence, name), fullPage: true });
@@ -221,19 +228,23 @@ async function replaceProjectDocument(
     return correction;
 }
 
-async function publishBuilding(page, minor, amount, template = null) {
+async function publishBuilding(page, minor, amount, template = null, visible = true) {
     await page.goto(base + '/admin/permit-workflow/guide');
     await page.getByText('Live pilot inactive', { exact: true }).waitFor();
     const building = page.getByRole('region', { name: service + ' commissioning' });
     await building.getByLabel('Published office workflow').selectOption(String(fixture.definition));
     await building.getByLabel('Fixed development fee (centavos)').fill(String(minor));
-    if (!excavation) {
+    if (!excavation && !demolition) {
         await building.getByLabel('Proof of authority to build on the site', { exact: true }).setChecked(!template);
         await building
             .getByLabel('Construction scope and specifications', { exact: true })
             .setChecked(Boolean(template));
     }
     await building.getByLabel('Published ' + service + ' template').selectOption(template ? String(template) : '');
+    if (demolition) {
+        await building.getByLabel('Storefront service label').fill(fixture.storefrontLabel);
+        await building.getByLabel('Accept new applications on the storefront').setChecked(visible);
+    }
     await field(building, 'confirmed').check();
     await button(building, 'Publish ' + service + ' configuration').click();
     const selection = building.getByText(new RegExp('Selected revision #\\d+.*₱' + amount.replace('.', '\\.')));
@@ -281,7 +292,10 @@ async function handoffRiverglenTemplate(page) {
     const bytes = await preview.body();
     assert.equal(bytes.subarray(0, 5).toString(), '%PDF-');
     fs.writeFileSync(
-        path.join(evidence, excavation ? 'Excavation Permit template specimen.pdf' : 'Riverglen template specimen.pdf'),
+        path.join(
+            evidence,
+            excavation || demolition ? service + ' template specimen.pdf' : 'Riverglen template specimen.pdf'
+        ),
         bytes
     );
     await field(page, 'reviewed').check();
@@ -371,8 +385,7 @@ async function reconcileIssuedProject(customer, engineer, treasury, edit, office
         .filter({ hasText: project })
         .locator('a[href$="' + treasuryPath + '"]')
         .click();
-    const serviceKey = excavation ? 'excavation' : 'building';
-    const form = treasury.locator('form[action$="/' + serviceKey + '-payment/reconcile"]');
+    const form = treasury.locator('form[action$="' + servicePath + '/reconcile"]');
     const endpoint = await form.getAttribute('action');
     const token = await field(form, '_token').inputValue();
     await button(form, 'Reconcile original QR for correction').click();
@@ -448,15 +461,30 @@ async function approveBuildingAssessment(admin, verifier, approver, customer, pr
         if (fixture.guardedWorkflow) await verifyGuardedFlowchart(admin);
         let templateId = null;
         let commissioning = admin;
-        if (riverglen || excavation) {
+        if (riverglen || excavation || demolition) {
             await saveRiverglenTemplateDraft(admin);
             await admin.context().close();
             commissioning = await login(browser, 'admin', 'verifier@recording.test');
             templateId = await handoffRiverglenTemplate(commissioning);
         }
+        let hiddenRevision;
+        if (demolition) {
+            hiddenRevision = await publishBuilding(commissioning, fixture.amountMinor, amount, templateId, false);
+            const visitor = await browser.newPage();
+            await visitor.route('**/*', (route) =>
+                new URL(route.request().url()).origin === base ? route.continue() : route.abort()
+            );
+            await visitor.goto(base + '/');
+            await visitor.getByRole('link', { name: /^Building Permit/ }).waitFor();
+            await visitor.getByRole('link', { name: /^Excavation Permit/ }).waitFor();
+            assert.equal(await visitor.getByRole('link', { name: /^Demolition Permit/ }).count(), 0);
+            await screenshot(visitor, '01a-demolition-hidden-on-storefront.png');
+            await visitor.close();
+        }
         const pinnedRevision = await publishBuilding(commissioning, fixture.amountMinor, amount, templateId);
+        if (demolition) assert.equal(pinnedRevision, hiddenRevision);
         await screenshot(commissioning, '01-building-commissioned.png');
-        if (riverglen || excavation) {
+        if (riverglen || excavation || demolition) {
             await commissioning.context().close();
             admin = await login(browser, 'admin', 'preparer@recording.test');
         }
@@ -466,7 +494,14 @@ async function approveBuildingAssessment(admin, verifier, approver, customer, pr
             new URL(route.request().url()).origin === base ? route.continue() : route.abort()
         );
         await customer.goto(base + '/');
-        await customer.getByRole('link', { name: new RegExp('^' + service) }).click();
+        const storefrontLink = customer.getByRole('link', {
+            name: new RegExp('^' + (fixture.storefrontLabel || service)),
+        });
+        if (demolition) {
+            await storefrontLink.waitFor();
+            await screenshot(customer, '01b-demolition-visible-on-storefront.png');
+        }
+        await storefrontLink.click();
         await customer.waitForURL('**/customer/login');
         await customer.locator('[name=email]').fill('building@recording.test');
         await customer.locator('[name=password]').fill('RecordingOnly2026!');
@@ -475,14 +510,20 @@ async function approveBuildingAssessment(admin, verifier, approver, customer, pr
             .click();
         await customer.waitForURL('**' + servicePath);
         const inputs = {
-            'Project name': excavation
-                ? 'Riverglen Road Trench'
-                : riverglen
-                  ? 'Riverglen Civic Annex'
-                  : 'Building smoke project',
+            'Project name': demolition
+                ? 'Riverglen Old Annex Demolition'
+                : excavation
+                  ? 'Riverglen Road Trench'
+                  : riverglen
+                    ? 'Riverglen Civic Annex'
+                    : 'Building smoke project',
             'Applicant or authorized representative': 'Test applicant',
             'Project site address': 'Test site',
-            'Proposed work': excavation ? 'Drainage trench and road restoration' : 'One-storey extension',
+            'Proposed work': demolition
+                ? 'Remove the former annex and clear debris'
+                : excavation
+                  ? 'Drainage trench and road restoration'
+                  : 'One-storey extension',
             'Contact number': '09000000000',
         };
         for (const [label, value] of Object.entries(inputs))
@@ -496,11 +537,13 @@ async function approveBuildingAssessment(admin, verifier, approver, customer, pr
         await customer
             .getByRole('alert')
             .getByText(
-                excavation
-                    ? /site restoration plan field is required/i
-                    : riverglen
-                      ? /construction scope field is required/i
-                      : /proof of site authority field is required/i
+                demolition
+                    ? /debris management plan field is required/i
+                    : excavation
+                      ? /site restoration plan field is required/i
+                      : riverglen
+                        ? /construction scope field is required/i
+                        : /proof of site authority field is required/i
             )
             .waitFor();
         for (const [label, value] of Object.entries(inputs))
@@ -535,7 +578,7 @@ async function approveBuildingAssessment(admin, verifier, approver, customer, pr
         const download = await engineer.request.get(document);
         assert.equal(download.status(), 200);
         assert.deepEqual(await download.body(), fs.readFileSync(path.join(evidence, primaryDocument[1])));
-        if (excavation) {
+        if (excavation || demolition) {
             const other = await engineer
                 .getByRole('link', { name: secondaryDocument[0] + ' (PDF)', exact: true })
                 .getAttribute('href');
@@ -550,7 +593,17 @@ async function approveBuildingAssessment(admin, verifier, approver, customer, pr
                 await prior.getByLabel('Published Building Permit template').inputValue(),
                 String(fixture.buildingTemplate)
             );
-            const excavationGuide = engineer.getByRole('region', { name: 'Excavation Permit commissioning' });
+            if (demolition) {
+                const existingExcavation = engineer.getByRole('region', { name: 'Excavation Permit commissioning' });
+                await existingExcavation
+                    .getByText(new RegExp('Selected revision #' + fixture.excavationRevision + '.*₱650'))
+                    .waitFor();
+                assert.equal(
+                    await existingExcavation.getByLabel('Published Excavation Permit template').inputValue(),
+                    String(fixture.excavationTemplate)
+                );
+            }
+            const excavationGuide = engineer.getByRole('region', { name: service + ' commissioning' });
             await excavationGuide
                 .getByText(
                     'Selected revision #' +
@@ -628,18 +681,19 @@ async function approveBuildingAssessment(admin, verifier, approver, customer, pr
             assert.ok(newApplication > Number(id));
             await screenshot(otherCustomer, '01b-new-excavation-application.png');
         }
-        let correction = corrections || (fixture.guardedWorkflow && treasuryCase)
-            ? await replaceProjectDocument(
-                  admin,
-                  engineer,
-                  customer,
-                  otherCustomer,
-                  id,
-                  officeUrl,
-                  paymentLink,
-                  inputs['Project name']
-              )
-            : undefined;
+        let correction =
+            corrections || (fixture.guardedWorkflow && treasuryCase)
+                ? await replaceProjectDocument(
+                      admin,
+                      engineer,
+                      customer,
+                      otherCustomer,
+                      id,
+                      officeUrl,
+                      paymentLink,
+                      inputs['Project name']
+                  )
+                : undefined;
 
         await field(engineer, 'amount').fill('0.00');
         await field(engineer, 'reference').fill(
@@ -795,13 +849,13 @@ async function approveBuildingAssessment(admin, verifier, approver, customer, pr
             .first()
             .waitFor();
         await engineer
-            .getByText(excavation ? 'SKU - SERVICE-EXCAVATION-PERMIT' : 'SKU - SERVICE-BUILDING-PERMIT', {
+            .getByText('SKU - SERVICE-' + service.toUpperCase().replace(' ', '-'), {
                 exact: true,
             })
             .waitFor();
         await screenshot(engineer, '05-paid-bagisto-invoice.png');
 
-        const receipt = (excavation ? 'TEST-EXCAVATION-OR-' : 'TEST-BUILDING-OR-') + id;
+        const receipt = 'TEST-' + service.split(' ')[0].toUpperCase() + '-OR-' + id;
         await unassigned.goto(base + '/admin/permit-treasury/' + payment);
         await button(unassigned, 'Record collection').click();
         await field(unassigned, 'receipt_number').fill(receipt);
@@ -833,10 +887,10 @@ async function approveBuildingAssessment(admin, verifier, approver, customer, pr
         await field(engineer, 'authorization_reference').fill('TEST-BUILDING-AUTH');
         await field(engineer, 'requirements_confirmed').check();
         await button(engineer, 'Record authorization').click();
-        const permitNumber = (excavation ? 'TEST-EXCAVATION-' : 'TEST-BUILDING-') + id;
+        const permitNumber = 'TEST-' + service.split(' ')[0].toUpperCase() + '-' + id;
         for (const [name, value] of Object.entries({
             permit_number: permitNumber,
-            municipality: riverglen || excavation ? 'Riverglen Development' : 'Development Rehearsal',
+            municipality: riverglen || excavation || demolition ? 'Riverglen Development' : 'Development Rehearsal',
             signatory_name: 'Test Municipal Signatory',
             signatory_title: 'Development only',
             issued_on: fixture.today,
@@ -856,7 +910,7 @@ async function approveBuildingAssessment(admin, verifier, approver, customer, pr
         const issuedPdf = await capturePdf(customer, 'Download permit PDF', service + '.pdf');
         for (const text of [
             service,
-            riverglen || excavation ? fixture.templateMarker : 'Development specimen',
+            riverglen || excavation || demolition ? fixture.templateMarker : 'Development specimen',
             inputs['Project name'],
             receipt,
             permitNumber,

@@ -171,7 +171,9 @@ class LocalPermitSimulation extends XChangePartnerClient
 
             $sku = app(PermitRulePin::class)->find($assessment->application_id)['sku'];
 
-            return ($sku === ExcavationPermits::SKU ? 'SIM-EXCAVATION-' : 'SIM-BUILDING-').$payment->id;
+            $service = BuildingPermits::forSku($sku);
+
+            return 'SIM-'.strtoupper($service->serviceKey()).'-'.$payment->id;
         }
         if ($assessment && $this->renewalCheckoutEnabled($assessment)) {
             app(PaymentWorkflow::class)->validateCurrent($payment);

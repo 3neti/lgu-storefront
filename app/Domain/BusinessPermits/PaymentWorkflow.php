@@ -102,14 +102,9 @@ class PaymentWorkflow
         $this->reconcileIssuedCorrection($paymentId, $staffId, 'renewal');
     }
 
-    public function reconcileBuildingCorrection(int $paymentId, int $staffId): void
+    public function reconcileProjectCorrection(int $paymentId, int $staffId, BuildingPermits $service): void
     {
-        $this->reconcileIssuedCorrection($paymentId, $staffId, BuildingPermits::SKU);
-    }
-
-    public function reconcileExcavationCorrection(int $paymentId, int $staffId): void
-    {
-        $this->reconcileIssuedCorrection($paymentId, $staffId, ExcavationPermits::SKU);
+        $this->reconcileIssuedCorrection($paymentId, $staffId, $service::SKU);
     }
 
     public static function canReturnForCorrection(?object $payment): bool

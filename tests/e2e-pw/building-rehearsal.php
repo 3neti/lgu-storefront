@@ -3,6 +3,7 @@
 use App\Domain\BusinessPermits\AssessmentWorkflow;
 use App\Domain\BusinessPermits\BuildingPermits;
 use App\Domain\BusinessPermits\ConfigurableWorkflowDefinition;
+use App\Domain\BusinessPermits\DemolitionPermits;
 use App\Domain\BusinessPermits\ExcavationPermits;
 use App\Domain\BusinessPermits\PermitOrderWorkflow;
 use App\Domain\BusinessPermits\PermitPdfTemplates;
@@ -34,16 +35,17 @@ $excavationApprovedCorrection = getenv('PERMIT_RECORDING_PROFILE') === 'excavati
 $excavationIssued = getenv('PERMIT_RECORDING_PROFILE') === 'excavation-issued-qr';
 $excavationTreasury = getenv('PERMIT_RECORDING_PROFILE') === 'excavation-treasury';
 $excavation = $excavationTreasury || $excavationIssued || $excavationApprovedCorrection || $excavationCorrection || getenv('PERMIT_RECORDING_PROFILE') === 'excavation-permit';
-$service = $excavation ? app(ExcavationPermits::class) : app(BuildingPermits::class);
+$demolition = getenv('PERMIT_RECORDING_PROFILE') === 'demolition-permit';
+$service = $demolition ? app(DemolitionPermits::class) : ($excavation ? app(ExcavationPermits::class) : app(BuildingPermits::class));
 $guardedWorkflow = getenv('PERMIT_RECORDING_GUARDED_WORKFLOW') === '1';
 $fixturePath = $directory.'/Building rehearsal fixture.json';
 if (($argv[1] ?? '') === 'setup') {
-    if (Product::query()->exists() || DB::table('business_permit_applications')->exists() || app(BuildingPermits::class)->selected() || app(ExcavationPermits::class)->selected()) {
+    if (Product::query()->exists() || DB::table('business_permit_applications')->exists() || app(BuildingPermits::class)->selected() || app(ExcavationPermits::class)->selected() || app(DemolitionPermits::class)->selected()) {
         throw new RuntimeException('The Building Permit browser rehearsal must start with an empty catalogue and no applications or selected rules.');
     }
-    $fixture = DB::transaction(function () use ($riverglen, $excavation, $guardedWorkflow) {
+    $fixture = DB::transaction(function () use ($riverglen, $excavation, $demolition, $guardedWorkflow) {
         $staff = DB::table('admins')->pluck('id', 'email');
-        $municipality = ($riverglen || $excavation) ? 'riverglen-development' : 'building-browser';
+        $municipality = ($riverglen || $excavation || $demolition) ? 'riverglen-development' : 'building-browser';
         $office = DB::table('permit_offices')->insertGetId(['municipality_key' => $municipality, 'code' => 'engineering', 'name' => 'Engineering']);
         DB::table('permit_office_memberships')->insert(['office_id' => $office, 'admin_id' => $staff['approver@recording.test']]);
         $definitions = app(WorkflowDefinitionRepository::class);
@@ -55,7 +57,7 @@ if (($argv[1] ?? '') === 'setup') {
         }
 
         $fixture = ['definition' => $id, 'guardedWorkflow' => $guardedWorkflow, 'engineering' => $staff['approver@recording.test'], 'today' => now()->toDateString()];
-        if ($excavation) {
+        if ($excavation || $demolition) {
             Product::factory()->virtual()->create(['sku' => ExcavationPermits::SKU]);
             $actor = $staff['preparer@recording.test'];
             $artwork = file_get_contents(base_path('tests/Fixtures/blank-store-commissioning/riverglen/permit-artwork.pdf'));
@@ -77,6 +79,26 @@ if (($argv[1] ?? '') === 'setup') {
                 'buildingTemplate' => $template, 'buildingPin' => $pin->effective_hash, 'buildingRevisionHash' => $pin->fingerprint];
         }
 
+        if ($demolition) {
+            Product::factory()->virtual()->create(['sku' => DemolitionPermits::SKU]);
+            $excavationService = app(ExcavationPermits::class);
+            $excavationArtwork = Pdf::loadHTML('<h1>RIVERGLEN EXCAVATION BASELINE</h1>')->setPaper('a4')->output();
+            $template = app(PermitPdfTemplates::class)->store('Riverglen Excavation baseline', $excavationArtwork, $actor);
+            DB::table('permit_pdf_templates')->where('id', $template)->update(['published_at' => now(), 'published_by' => $actor]);
+            $revision = $excavationService->commission($id, 65000, $actor, templateId: $template);
+            $application = $excavationService->submit($applicant->id, 'Test applicant', [
+                'business_name' => 'Excavation Permit baseline', 'owner_name' => 'Test applicant',
+                'business_address' => 'Riverglen Civic Annex', 'nature_of_business' => 'Drainage trench',
+                'contact_number' => '09000000000',
+            ], [
+                'excavation_plan' => Pdf::loadHTML('<h1>Baseline excavation plan</h1>')->output(),
+                'site_restoration_plan' => Pdf::loadHTML('<h1>Baseline restoration plan</h1>')->output(),
+            ]);
+            $pin = DB::table('permit_application_rule_pins')->where('application_id', $application->id)->sole();
+            $fixture += ['excavationApplication' => $application->id, 'excavationRevision' => $revision,
+                'excavationTemplate' => $template, 'excavationPin' => $pin->effective_hash, 'excavationRevisionHash' => $pin->fingerprint];
+        }
+
         return $fixture;
     });
     $fixture += $riverglen ? [
@@ -93,6 +115,15 @@ if (($argv[1] ?? '') === 'setup') {
             'templateName' => 'Riverglen Excavation Permit · Development',
             'templateMarker' => 'RIVERGLEN EXCAVATION SERVICES',
             'artwork' => $artwork,
+        ] + $fixture;
+    }
+    if ($demolition) {
+        $artwork = $directory.'/Riverglen demolition artwork.pdf';
+        file_put_contents($artwork, Pdf::loadHTML('<style>@page{margin:12mm}h1{color:#496041;font-size:17pt}hr{color:#496041}</style><h1>RIVERGLEN DEMOLITION SERVICES</h1><hr>')->setPaper('a4')->output());
+        $fixture = [
+            'amountMinor' => 85000, 'replacementMinor' => 92500,
+            'templateName' => 'Riverglen Demolition Permit · Development', 'templateMarker' => 'RIVERGLEN DEMOLITION SERVICES',
+            'storefrontLabel' => 'Demolition Permit · Riverglen', 'artwork' => $artwork,
         ] + $fixture;
     }
     foreach ($service::DOCUMENTS as $kind => $label) {
@@ -202,7 +233,7 @@ if ((int) $pin['revision_id'] !== $result['pinnedRevision']
     || $snapshot['building']['revision_id'] != $pin['revision_id']
     || count($snapshot['lines']) !== 1 || $line['description'] !== $service::NAME.' fee'
     || $line['amount'] !== $amount || $assessment->submitted_total !== $amount
-    || $payment->status !== 'provider_confirmed' || $payment->attempt_reference !== ($excavation ? 'SIM-EXCAVATION-' : 'SIM-BUILDING-').$payment->id
+    || $payment->status !== 'provider_confirmed' || $payment->attempt_reference !== 'SIM-'.strtoupper($service->serviceKey()).'-'.$payment->id
     || ! hash_equals($assessment->approved_hash, $payment->assessment_hash)
     || (int) $payment->amount_minor !== $fixture['amountMinor'] || (int) $payment->provider_collected_minor !== $fixture['amountMinor']
     || $orderItem->sku !== $service::SKU || (string) $orderItem->additional['permit_assessment_line_id'] !== $line['id']
@@ -289,6 +320,31 @@ if ($excavation) {
         throw new RuntimeException('Excavation Permit issuance or Building Permit revision isolation failed.');
     }
     echo "Verified distinct Excavation Permit checklist and artwork and the unchanged Building Permit selection, fee, template and pin.\n";
+}
+
+if ($demolition) {
+    foreach (['building' => app(BuildingPermits::class), 'excavation' => app(ExcavationPermits::class)] as $key => $baselineService) {
+        $selection = $baselineService->selected();
+        $applicationId = $fixture[$key.'Application'];
+        $prior = app(PermitRulePin::class)->find($applicationId);
+        $saved = DB::table('permit_application_rule_pins')->where('application_id', $applicationId)->sole();
+        if ((int) $selection->id !== $fixture[$key.'Revision'] || (int) $prior['revision_id'] !== $fixture[$key.'Revision']
+            || $saved->effective_hash !== $fixture[$key.'Pin'] || $saved->fingerprint !== $fixture[$key.'RevisionHash']
+            || $selection->fingerprint !== $fixture[$key.'RevisionHash'] || $prior['building']['template']['id'] != $fixture[$key.'Template']
+            || $prior['fees']['engineering']['minor'] !== ($key === 'building' ? 42500 : 65000)) {
+            throw new RuntimeException('Publishing Demolition Permit changed an existing project permit selection or pin.');
+        }
+    }
+    $template = json_decode($issuance->template_snapshot, true, flags: JSON_THROW_ON_ERROR);
+    if (array_keys($pin['building']['document_hashes']) !== DemolitionPermits::DEFAULT_DOCUMENTS
+        || $pin['building']['document_hashes']['debris_management_plan'] !== hash_file('sha256', $directory.'/debris_management_plan.pdf')
+        || $snapshot['building']['document_hashes'] !== $pin['building']['document_hashes']
+        || $template['heading'] !== DemolitionPermits::NAME || $template['admin_version_id'] != $result['templateId']
+        || $template['background_hash'] !== hash_file('sha256', $fixture['artwork'])
+        || $service->storefrontLabel() !== $fixture['storefrontLabel'] || ! $service->storefrontVisible()) {
+        throw new RuntimeException('The Demolition checkout did not preserve its commissioned checklist or template.');
+    }
+    echo "Verified reusable Demolition commissioning, storefront visibility, pinned ₱850.00 checkout, and preserved Building and Excavation selections and pins.\n";
 }
 
 if (getenv('PERMIT_RECORDING_PROFILE') === 'excavation-permit') {

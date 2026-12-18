@@ -7,12 +7,9 @@
         <section class="civic-application__form" aria-label="Business permit services">
             <h2>Business permit services</h2>
             <p><a class="civic-button" href="{{ route('business-permits.start') }}">New Business Permit →</a></p>
-            @if (app(\App\Domain\BusinessPermits\ExcavationPermits::class)->selected())
-                <p><a class="civic-button" href="{{ route('excavation-permits.start') }}">Excavation Permit →</a></p>
-            @endif
-            @if (app(\App\Domain\BusinessPermits\BuildingPermits::class)->selected())
-                <p><a class="civic-button" href="{{ route('building-permits.start') }}">Building Permit →</a></p>
-            @endif
+            @foreach (\App\Domain\BusinessPermits\BuildingPermits::storefrontEntries() as $serviceKey => $label)
+                <p><a class="civic-button" href="{{ route('project-permits.start', $serviceKey) }}">{{ $label }} →</a></p>
+            @endforeach
             <h3>Renew Business Permit</h3>
             @if (app(\App\Domain\BusinessPermits\PermitRenewals::class)->enabled())
                 <p>Open your released permit and choose Renew this permit to review your business details and declare gross receipts.</p>

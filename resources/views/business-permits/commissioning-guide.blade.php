@@ -105,7 +105,6 @@
         @foreach ($projectServices as $service)
             @php
                 $serviceKey = $service::SLUG;
-                $routeKey = $serviceKey === 'building-permit' ? 'building' : 'excavation';
                 $serviceRevision = $service->selected();
                 $previousInput = old('commissioning_service') === $serviceKey;
             @endphp
@@ -118,9 +117,15 @@
                 @endif
                 @if (session('status'))<p role="status">{{ session('status') }}</p>@endif
                 @if ($errors->any())<ul role="alert">@foreach ($errors->all() as $error)<li>{{ $error }}</li>@endforeach</ul>@endif
-                <form action="{{ route('admin.permit-commissioning.'.$routeKey.'.publish') }}" method="POST" class="permit-admin__stack">
+                <form action="{{ route('admin.permit-commissioning.service.publish', $serviceKey) }}" method="POST" class="permit-admin__stack">
                     @csrf
                     <input type="hidden" name="commissioning_service" value="{{ $serviceKey }}">
+                    @if ($service::hasServiceSettings())
+                        <label for="{{ $serviceKey }}-label">Storefront service label</label>
+                        <input id="{{ $serviceKey }}-label" name="storefront_label" maxlength="80" required value="{{ $previousInput ? old('storefront_label', $service->storefrontLabel()) : $service->storefrontLabel() }}">
+                        <input type="hidden" name="visible" value="0">
+                        <label><input name="visible" value="1" type="checkbox" @checked($previousInput ? old('visible', $service->storefrontVisible()) : $service->storefrontVisible())> Accept new applications on the storefront</label>
+                    @endif
                     <label for="{{ $serviceKey }}-workflow">Published office workflow</label>
                     <select name="definition" id="{{ $serviceKey }}-workflow" required>
                         <option value="">Choose an office workflow</option>

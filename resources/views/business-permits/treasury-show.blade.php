@@ -2,7 +2,6 @@
     <x-slot:title>Permit treasury record</x-slot:title>
     @php
         $project = \App\Domain\BusinessPermits\BuildingPermits::forSku($record->fee_sku);
-        $building = $record->fee_sku === \App\Domain\BusinessPermits\BuildingPermits::SKU;
     @endphp
     <div class="permit-admin">
         @include('business-permits.admin-nav')
@@ -30,7 +29,7 @@
                         <p>Last checked {{ $record->provider_checked_at }} UTC · Provider amount ₱{{ number_format($record->provider_collected_minor / 100, 2) }}</p>
                     @endif
                     @if (app()->environment('local', 'testing') && ! app(\App\Domain\BusinessPermits\PilotActivation::class)->current())
-                        <form method="POST" action="{{ route($project ? ($building ? 'admin.permit-treasury.building-payment.reconcile' : 'admin.permit-treasury.excavation-payment.reconcile') : 'admin.permit-treasury.renewal-payment.reconcile', $record->id) }}">
+                        <form method="POST" action="{{ ($project ? route('admin.permit-treasury.service.reconcile', [$record->id, $project::SLUG]) : route('admin.permit-treasury.renewal-payment.reconcile', $record->id)) }}">
                             @csrf
                             <button class="primary-button" type="submit">Reconcile original QR for correction</button>
                         </form>
@@ -136,7 +135,7 @@
             <section class="permit-admin__card">
                 <h2 class="text-lg font-semibold">Correct a receipted {{ $project::NAME }}</h2>
                 <p>The original assessment, invoice, and receipt stay in the record. Enter the corrected total before permit authorization.</p>
-                <form method="POST" action="{{ route($building ? 'admin.permit-treasury.building-correction' : 'admin.permit-treasury.excavation-correction', $record->id) }}" class="mt-3 flex max-w-xl flex-col gap-2">
+                <form method="POST" action="{{ route('admin.permit-treasury.service.correction', [$record->id, $project::SLUG]) }}" class="mt-3 flex max-w-xl flex-col gap-2">
                     @csrf
                     <label for="building-corrected-fee">Corrected permit fee in pesos</label>
                     <input id="building-corrected-fee" class="rounded border p-2" name="corrected_fee" inputmode="decimal" value="{{ old('corrected_fee') }}" required>

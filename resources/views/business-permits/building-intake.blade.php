@@ -8,7 +8,7 @@
         @if ($errors->any())
             <ul role="alert" class="civic-application__error">@foreach ($errors->all() as $error)<li>{{ $error }}</li>@endforeach</ul>
         @endif
-        <form method="POST" enctype="multipart/form-data" action="{{ route($service::SLUG.'s.submit') }}" class="civic-application__form">
+        <form method="POST" enctype="multipart/form-data" action="{{ route('project-permits.submit', $service::SLUG) }}" class="civic-application__form">
             @csrf
             <input type="hidden" name="revision" value="{{ $revision->id }}">
             <h2>Project details</h2>

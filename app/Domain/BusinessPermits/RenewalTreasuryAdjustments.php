@@ -17,6 +17,8 @@ final class RenewalTreasuryAdjustments
 
     public const EXCAVATION_RECEIPT_GROUP = 'excavation-supplement';
 
+    public const DEMOLITION_RECEIPT_GROUP = 'demolition-supplement';
+
     public function __construct(private PaymentWorkflow $payments, private PermitRenewals $renewals) {}
 
     public function record(int $paymentId, string $sku, int $receiptsMinor, string $reason, int $actorId, string $actorName): int
@@ -59,7 +61,7 @@ final class RenewalTreasuryAdjustments
                 abort_unless(isset($pin['building']), 404);
 
                 return [
-                    'service' => $service::SKU === ExcavationPermits::SKU ? 'excavation' : 'building', 'authority' => trim($authority),
+                    'service' => $service->serviceKey(), 'authority' => trim($authority),
                     'calculation' => ['total_minor' => $correctedMinor],
                     'lines' => [$service::NAME.' fee' => ['amount_minor' => $correctedMinor]],
                 ];
@@ -305,6 +307,7 @@ final class RenewalTreasuryAdjustments
             $this->reject(match (self::receiptGroup($adjustment)) {
                 self::BUILDING_RECEIPT_GROUP => 'Permit release is on hold for a Building Permit Treasury correction.',
                 self::EXCAVATION_RECEIPT_GROUP => 'Permit release is on hold for an Excavation Permit Treasury correction.',
+                self::DEMOLITION_RECEIPT_GROUP => 'Permit release is on hold for a Demolition Permit Treasury correction.',
                 default => 'Permit release is on hold for a Treasury renewal correction.',
             });
         }
@@ -352,6 +355,7 @@ final class RenewalTreasuryAdjustments
         $prefix = match (self::receiptGroup($adjustment)) {
             self::BUILDING_RECEIPT_GROUP => 'SIM-BUILDING-SUPPLEMENT-',
             self::EXCAVATION_RECEIPT_GROUP => 'SIM-EXCAVATION-SUPPLEMENT-',
+            self::DEMOLITION_RECEIPT_GROUP => 'SIM-DEMOLITION-SUPPLEMENT-',
             default => 'SIM-RENEWAL-SUPPLEMENT-',
         };
 
@@ -363,6 +367,7 @@ final class RenewalTreasuryAdjustments
         return match (json_decode($adjustment->evidence, true, flags: JSON_THROW_ON_ERROR)['service'] ?? null) {
             'building' => self::BUILDING_RECEIPT_GROUP,
             'excavation' => self::EXCAVATION_RECEIPT_GROUP,
+            'demolition' => self::DEMOLITION_RECEIPT_GROUP,
             default => self::RECEIPT_GROUP,
         };
     }

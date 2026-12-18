@@ -22,5 +22,7 @@ final class ExcavationPermits extends BuildingPermits
 
     public const DEFAULT_DOCUMENTS = ['excavation_plan', 'site_restoration_plan'];
 
+    public const REVIEW_ACTION = 'Review excavation plans';
+
     public const REQUIRED_PLAN = 'excavation_plan';
 }

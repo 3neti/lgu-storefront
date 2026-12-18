@@ -21,6 +21,8 @@ class BuildingPermits
 
     public const REQUIRED_PLAN = 'site_plan';
 
+    public const REVIEW_ACTION = 'Review building plans';
+
     public const DOCUMENTS = [
         'site_plan' => 'Site plan',
         'proof_of_site_authority' => 'Proof of authority to build on the site',
@@ -29,13 +31,55 @@ class BuildingPermits
 
     public const DEFAULT_DOCUMENTS = ['site_plan', 'proof_of_site_authority'];
 
+    private const SERVICES = [
+        self::SLUG => self::class,
+        ExcavationPermits::SLUG => ExcavationPermits::class,
+        DemolitionPermits::SLUG => DemolitionPermits::class,
+    ];
+
+    /** @return list<self> */
+    public static function services(): array
+    {
+        return array_values(array_map(fn ($class) => app($class), self::SERVICES));
+    }
+
+    public static function forSlug(string $slug): ?self
+    {
+        return isset(self::SERVICES[$slug]) ? app(self::SERVICES[$slug]) : null;
+    }
+
     public static function forSku(?string $sku): ?self
     {
-        return match ($sku) {
-            self::SKU => app(self::class),
-            ExcavationPermits::SKU => app(ExcavationPermits::class),
-            default => null,
-        };
+        foreach (self::SERVICES as $class) {
+            if ($class::SKU === $sku) {
+                return app($class);
+            }
+        }
+
+        return null;
+    }
+
+    /** @return array<string, string> */
+    public static function storefrontEntries(): array
+    {
+        $entries = [];
+        foreach (self::services() as $service) {
+            if ($service->acceptingApplications()) {
+                $entries[$service::SLUG] = $service->storefrontLabel();
+            }
+        }
+
+        return $entries;
+    }
+
+    public function serviceKey(): string
+    {
+        return substr(static::SLUG, 0, -strlen('-permit'));
+    }
+
+    public function treasuryHoldMessage(): string
+    {
+        return 'Permit release is on hold for '.(static::SKU === ExcavationPermits::SKU ? 'an ' : 'a ').static::NAME.' Treasury correction.';
     }
 
     public static function requiredDocuments(object $revision): array
@@ -50,9 +94,15 @@ class BuildingPermits
         return app()->environment('local', 'testing') && ! app(PilotActivation::class)->current();
     }
 
+    public static function hasServiceSettings(): bool
+    {
+        return Schema::hasTable('permit_service_settings');
+    }
+
     public function commissioningAvailable(): bool
     {
-        return $this->developmentEnabled() && Schema::hasColumn('permit_commissioning_settings', static::REVISION_COLUMN);
+        return $this->developmentEnabled() && (self::hasServiceSettings()
+            || (static::REVISION_COLUMN && Schema::hasColumn('permit_commissioning_settings', static::REVISION_COLUMN)));
     }
 
     public function selected(): ?object
@@ -61,9 +111,34 @@ class BuildingPermits
             return null;
         }
 
-        $id = DB::table('permit_commissioning_settings')->where('id', 1)->value(static::REVISION_COLUMN);
+        $id = $this->settings()?->revision_id;
+        if (! $id && static::REVISION_COLUMN && Schema::hasColumn('permit_commissioning_settings', static::REVISION_COLUMN)) {
+            $id = DB::table('permit_commissioning_settings')->where('id', 1)->value(static::REVISION_COLUMN);
+        }
 
         return $id ? DB::table('permit_rule_revisions')->whereNotNull('published_at')->find($id) : null;
+    }
+
+    private function settings(): ?object
+    {
+        return self::hasServiceSettings()
+            ? DB::table('permit_service_settings')->where('service_key', static::SLUG)->first()
+            : null;
+    }
+
+    public function storefrontLabel(): string
+    {
+        return $this->settings()?->storefront_label ?? static::NAME;
+    }
+
+    public function storefrontVisible(): bool
+    {
+        return (bool) ($this->settings()?->visible ?? true);
+    }
+
+    public function acceptingApplications(): bool
+    {
+        return $this->selected() !== null && $this->storefrontVisible();
     }
 
     public function workflows()
@@ -71,9 +146,10 @@ class BuildingPermits
         return DB::table('permit_workflow_definitions')->where('workflow', 'office_permit')->whereNotNull('published_at');
     }
 
-    public function commission(int $definitionId, int $feeMinor, int $actor, ?array $documents = null, ?int $templateId = null): int
+    public function commission(int $definitionId, int $feeMinor, int $actor, ?array $documents = null, ?int $templateId = null, ?string $storefrontLabel = null, ?bool $visible = null): int
     {
         abort_unless($this->commissioningAvailable(), 404);
+        $this->require(($storefrontLabel === null && $visible === null) || self::hasServiceSettings(), 'Apply the permit service settings migration before configuring the storefront.');
         $documents ??= static::DEFAULT_DOCUMENTS;
         $definition = $this->readyDefinition($definitionId);
         $this->require($feeMinor > 0 && $feeMinor <= 99999999999, 'Enter a positive development fee.');
@@ -94,11 +170,21 @@ class BuildingPermits
         $rules = json_encode($configuration, JSON_THROW_ON_ERROR);
         $key = ['municipality_key' => $definition->municipality_key, 'fingerprint' => hash('sha256', $rules)];
 
-        return DB::transaction(function () use ($key, $rules, $actor) {
+        return DB::transaction(function () use ($key, $rules, $actor, $storefrontLabel, $visible) {
             DB::table('permit_rule_revisions')->insertOrIgnore($key + ['rules' => $rules, 'published_by' => $actor, 'published_at' => now()]);
             $id = (int) DB::table('permit_rule_revisions')->where($key)->sole()->id;
-            DB::table('permit_commissioning_settings')->insertOrIgnore(['id' => 1]);
-            DB::table('permit_commissioning_settings')->where('id', 1)->update([static::REVISION_COLUMN => $id]);
+            if (self::hasServiceSettings()) {
+                DB::table('permit_service_settings')->insertOrIgnore([
+                    'service_key' => static::SLUG, 'revision_id' => $id,
+                    'storefront_label' => $storefrontLabel ?? static::NAME, 'visible' => $visible ?? true,
+                ]);
+                DB::table('permit_service_settings')->where('service_key', static::SLUG)->update(
+                    ['revision_id' => $id] + array_filter(['storefront_label' => $storefrontLabel, 'visible' => $visible], fn ($value) => $value !== null)
+                );
+            } else {
+                DB::table('permit_commissioning_settings')->insertOrIgnore(['id' => 1]);
+                DB::table('permit_commissioning_settings')->where('id', 1)->update([static::REVISION_COLUMN => $id]);
+            }
 
             return $id;
         });
@@ -128,6 +214,7 @@ class BuildingPermits
     {
         return DB::transaction(function () use ($customer, $actorName, $details, $documents, $revisionId) {
             $revision = $this->selected();
+            $this->require($this->storefrontVisible(), 'This permit service is closed for new applications.');
             $this->require($revision && hash_equals($revision->fingerprint, hash('sha256', $revision->rules)), 'Commission '.static::NAME.' before accepting applications.');
             $this->require(! $revisionId || (int) $revision->id === $revisionId, static::NAME.' requirements changed. Review the current requirements and attach your PDFs again.');
             $rules = json_decode($revision->rules, true, flags: JSON_THROW_ON_ERROR);
@@ -150,7 +237,7 @@ class BuildingPermits
 
             $effective = json_encode([
                 'sku' => static::SKU, 'building' => ['document_hashes' => $hashes] + array_intersect_key($rules, ['template' => true]),
-                'tasks' => [['office' => 'engineering', 'action' => static::SKU === self::SKU ? 'Review building plans' : 'Review excavation plans']],
+                'tasks' => [['office' => 'engineering', 'action' => static::REVIEW_ACTION]],
                 'fees' => ['engineering' => ['outcome' => 'fixed', 'minor' => $rules['fee_minor']]],
             ], JSON_THROW_ON_ERROR);
             DB::table('permit_application_rule_pins')->insert([
