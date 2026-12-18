@@ -38,9 +38,10 @@ $excavation = $excavationTreasury || $excavationIssued || $excavationApprovedCor
 $demolitionCorrection = getenv('PERMIT_RECORDING_PROFILE') === 'demolition-corrections';
 $demolitionApprovedCorrection = getenv('PERMIT_RECORDING_PROFILE') === 'demolition-approved-corrections';
 $demolitionIssued = getenv('PERMIT_RECORDING_PROFILE') === 'demolition-issued-qr';
-$demolition = $demolitionIssued || $demolitionApprovedCorrection || $demolitionCorrection || getenv('PERMIT_RECORDING_PROFILE') === 'demolition-permit';
+$demolitionTreasury = getenv('PERMIT_RECORDING_PROFILE') === 'demolition-treasury';
+$demolition = $demolitionTreasury || $demolitionIssued || $demolitionApprovedCorrection || $demolitionCorrection || getenv('PERMIT_RECORDING_PROFILE') === 'demolition-permit';
 $service = $demolition ? app(DemolitionPermits::class) : ($excavation ? app(ExcavationPermits::class) : app(BuildingPermits::class));
-$guardedWorkflow = $demolitionIssued || $demolitionApprovedCorrection || $demolitionCorrection || getenv('PERMIT_RECORDING_GUARDED_WORKFLOW') === '1';
+$guardedWorkflow = $demolitionTreasury || $demolitionIssued || $demolitionApprovedCorrection || $demolitionCorrection || getenv('PERMIT_RECORDING_GUARDED_WORKFLOW') === '1';
 $fixturePath = $directory.'/Building rehearsal fixture.json';
 if (($argv[1] ?? '') === 'setup') {
     if (Product::query()->exists() || DB::table('business_permit_applications')->exists() || app(BuildingPermits::class)->selected() || app(ExcavationPermits::class)->selected() || app(DemolitionPermits::class)->selected()) {
@@ -139,7 +140,7 @@ if (($argv[1] ?? '') === 'setup') {
     if ($excavationCorrection || $excavationApprovedCorrection || $excavationIssued || ($guardedWorkflow && $excavationTreasury)) {
         file_put_contents($directory.'/site_restoration_plan_revised.pdf', Pdf::loadHTML('<h1>Development specimen: restoration plan with pavement reinstatement details</h1>')->output());
     }
-    if ($demolitionCorrection || $demolitionApprovedCorrection || $demolitionIssued) {
+    if ($demolitionCorrection || $demolitionApprovedCorrection || $demolitionIssued || $demolitionTreasury) {
         file_put_contents($directory.'/debris_management_plan_revised.pdf',
             Pdf::loadHTML('<h1>Development specimen: debris management plan with sorting and hauling details</h1>')->output());
     }
@@ -397,12 +398,12 @@ if (getenv('PERMIT_RECORDING_PROFILE') === 'excavation-permit') {
     echo "Verified the second operator published the Excavation template and configuration, the original pins remained intact, and the new Excavation Permit uses ₱725.00.\n";
 }
 
-if ($demolitionCorrection || $demolitionApprovedCorrection || $excavationCorrection || $excavationApprovedCorrection || (($excavationIssued || $demolitionIssued) && $issuedOutcome === 'final_unpaid')) {
+if ($demolitionTreasury || $demolitionCorrection || $demolitionApprovedCorrection || $excavationCorrection || $excavationApprovedCorrection || (($excavationIssued || $demolitionIssued) && $issuedOutcome === 'final_unpaid')) {
     $afterApproval = $demolitionApprovedCorrection || $excavationApprovedCorrection || $excavationIssued || $demolitionIssued;
     $kind = $demolition ? 'debris_management_plan' : 'site_restoration_plan';
     $reviewReference = match (true) {
         $demolition && $afterApproval => 'TEST-ENG-REREVIEW: Revised debris management plan accepted',
-        $demolitionCorrection => 'TEST-ENG-REVIEW: Revised debris management plan accepted',
+        $demolition => 'TEST-ENG-REVIEW: Revised debris management plan accepted',
         $afterApproval => 'TEST-ENG-REREVIEW: Revised restoration plan accepted',
         default => 'TEST-ENG-REVIEW: Revised restoration plan accepted',
     };
@@ -466,6 +467,7 @@ if ($riverglen) {
 
 if ($treasury = $result['treasury'] ?? null) {
     $increase = $treasury['mode'] === 'increase';
+    $serviceKey = $demolition ? 'demolition' : ($excavation ? 'excavation' : 'building');
     $adjustment = DB::table('permit_renewal_treasury_adjustments')->where('application_id', $application)->sole();
     $evidence = json_decode($adjustment->evidence, true, flags: JSON_THROW_ON_ERROR);
     $supplements = DB::table('business_permit_receipts')->where('renewal_adjustment_id', $adjustment->id);
@@ -476,17 +478,17 @@ if ($treasury = $result['treasury'] ?? null) {
         || (int) $adjustment->revision_id !== $result['pinnedRevision']
         || (int) $adjustment->payment_id !== (int) $payment->id || (int) $collection->amount_minor !== $fixture['amountMinor']
         || $adjustment->assessment_hash !== $assessment->approved_hash || $receipt->receipt_number !== $result['receipt']
-        || $evidence['service'] !== ($excavation ? 'excavation' : 'building') || $evidence['authority'] !== $treasury['authority']
+        || $evidence['service'] !== $serviceKey || $evidence['authority'] !== $treasury['authority']
         || $evidence['receipt_ids'] !== [$receipt->id]
         || DB::table('business_permit_payment_requests')->where('assessment_id', $assessment->id)->count() !== 1) {
-        throw new RuntimeException('Building Permit correction did not preserve its original checkout or pinned Treasury evidence.');
+        throw new RuntimeException($service::NAME.' correction did not preserve its original checkout or pinned Treasury evidence.');
     }
     if ($increase) {
         $supplement = $supplements->sole();
-        if ($supplement->receipt_group !== ($excavation ? 'excavation-supplement' : 'building-supplement') || (int) $supplement->amount_minor !== 5000
+        if ($supplement->receipt_group !== $serviceKey.'-supplement' || (int) $supplement->amount_minor !== 5000
             || (int) $supplement->collection_id !== (int) $collection->id || $supplement->receipt_number !== $treasury['reference']
             || (int) $adjustment->confirmed_minor !== 5000 || $resolutions->exists()
-            || $adjustment->simulation_reference !== ($excavation ? 'SIM-EXCAVATION-SUPPLEMENT-' : 'SIM-BUILDING-SUPPLEMENT-').$adjustment->id) {
+            || $adjustment->simulation_reference !== 'SIM-'.strtoupper($serviceKey).'-SUPPLEMENT-'.$adjustment->id) {
             throw new RuntimeException('The supplemental payment and receipt must reconcile exactly once.');
         }
     } else {

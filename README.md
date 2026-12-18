@@ -225,6 +225,14 @@ PERMIT_RECORDING_PROFILE=demolition-issued-qr tests/e2e-pw/record-permit-scenari
 
 Confirmation retains one ₱850.00 payment and invoice through release. A pending payment holds the correction. A final-unpaid result closes the original checkout and allows replacement checkout only after Engineering re-review and fresh approval under the pinned revision.
 
+To rehearse Demolition Permit Treasury corrections after the ₱850.00 payment has been receipted, run the three simulated cases in Chromium.
+
+```sh
+PERMIT_RECORDING_PROFILE=demolition-treasury tests/e2e-pw/record-permit-scenario.sh
+```
+
+The increase requires a ₱50.00 supplemental QR Ph payment and receipt for a reconciled total of ₱900.00. The credit and refund each reconcile to ₱800.00. The rehearsal checks that wrong amounts hold release, retries preserve the original invoice and receipt without duplicates, and the released permit shows the reconciliation with a working public QR.
+
 ### Guarded office workflow
 
 In **Workflow definitions**, load **Office coordination · corrections and holds** to preview the version 2 YAML. The flowchart shows the evidence required for each guarded transition. Document returns, replacement uploads, and payment holds can record an outcome while keeping the application at its current stage. A safely superseded approval returns to Engineering. Treasury corrections hold release until receipting or an exact Treasury decision reconciles the correction.

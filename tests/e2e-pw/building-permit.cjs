@@ -20,7 +20,8 @@ const approvedCorrections =
     excavationApprovedCorrection ||
     demolitionApprovedCorrection ||
     issuedOutcome === 'final_unpaid';
-const treasuryCase = ['building-treasury', 'excavation-treasury'].includes(process.env.PERMIT_RECORDING_PROFILE)
+const demolitionTreasury = process.env.PERMIT_RECORDING_PROFILE === 'demolition-treasury';
+const treasuryCase = ['building-treasury', 'excavation-treasury', 'demolition-treasury'].includes(process.env.PERMIT_RECORDING_PROFILE)
     ? process.env.PERMIT_RECORDING_BUILDING_TREASURY
     : null;
 const fixture = JSON.parse(fs.readFileSync(path.join(evidence, 'Building rehearsal fixture.json')));
@@ -31,6 +32,7 @@ const excavation =
     excavationCorrection ||
     ['excavation-permit', 'excavation-issued-qr', 'excavation-treasury'].includes(process.env.PERMIT_RECORDING_PROFILE);
 const demolition =
+    demolitionTreasury ||
     demolitionIssued ||
     demolitionApprovedCorrection ||
     demolitionCorrection ||
@@ -723,7 +725,7 @@ async function approveBuildingAssessment(admin, verifier, approver, customer, pr
                 : undefined;
 
         await field(engineer, 'amount').fill('0.00');
-        const reviewReference = demolitionCorrection
+        const reviewReference = demolitionCorrection || demolitionTreasury
             ? 'Revised debris management plan accepted'
             : excavationCorrection
               ? 'Revised restoration plan accepted'
