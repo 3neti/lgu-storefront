@@ -5,6 +5,7 @@ use App\Domain\BusinessPermits\BusinessPermitApplication;
 use App\Domain\BusinessPermits\PaymentWorkflow;
 use App\Domain\BusinessPermits\PermitIssuanceWorkflow;
 use App\Domain\BusinessPermits\PermitOrderWorkflow;
+use App\Domain\BusinessPermits\PermitPdfTemplates;
 use App\Domain\BusinessPermits\PermitReleaseWorkflow;
 use App\Domain\BusinessPermits\PermitRenewals;
 use App\Domain\BusinessPermits\PilotActivation;
@@ -37,12 +38,15 @@ if (! $app->environment('testing') || $database !== getenv('LGU_RECORDING_DB')
 Http::preventStrayRequests();
 
 $cases = json_decode(file_get_contents(__DIR__.'/../Fixtures/renewal-browser-cases.json'), true, flags: JSON_THROW_ON_ERROR);
-$editor = getenv('PERMIT_RECORDING_PROFILE') === 'renewal-fee-editor';
+$riverglen = getenv('PERMIT_RECORDING_PROFILE') === 'riverglen-renewal'
+    ? json_decode(file_get_contents(__DIR__.'/../Fixtures/blank-store-commissioning/riverglen/manifest.json'), true, flags: JSON_THROW_ON_ERROR)
+    : null;
+$editor = $riverglen || getenv('PERMIT_RECORDING_PROFILE') === 'renewal-fee-editor';
 $correction = getenv('PERMIT_RECORDING_PROFILE') === 'renewal-correction';
 $supplemental = getenv('PERMIT_RECORDING_PROFILE') === 'renewal-supplemental-receipt';
 $issuedQr = getenv('PERMIT_RECORDING_PROFILE') === 'renewal-issued-qr';
 $treasuryDecrease = getenv('PERMIT_RECORDING_PROFILE') === 'renewal-treasury-decrease';
-$case = $cases[$editor || $correction ? 'paired-renewal' : ($supplemental || $issuedQr || $treasuryDecrease ? 'fresh-fish-renewal' : getenv('PERMIT_RECORDING_PROFILE'))] ?? throw new RuntimeException('Unknown renewal rehearsal case.');
+$case = $cases[$riverglen ? 'riverglen-renewal' : ($editor || $correction ? 'paired-renewal' : ($supplemental || $issuedQr || $treasuryDecrease ? 'fresh-fish-renewal' : getenv('PERMIT_RECORDING_PROFILE')))] ?? throw new RuntimeException('Unknown renewal rehearsal case.');
 
 if ($mode === 'setup') {
     $migrations = [
@@ -59,7 +63,12 @@ if ($mode === 'setup') {
         throw new RuntimeException(Artisan::output());
     }
 
-    $fixture = DB::transaction(function () use ($case) {
+    if ($riverglen && (Product::query()->exists() || BusinessPermitApplication::query()->exists()
+        || DB::table('permit_rule_revisions')->exists() || DB::table('permit_pdf_template_selection')->exists())) {
+        throw new RuntimeException('Riverglen renewal commissioning requires an empty catalogue and no existing permit configuration.');
+    }
+
+    $fixture = DB::transaction(function () use ($case, $riverglen) {
         $customer = Customer::factory()->create([
             'email' => 'renewal-owner@recording.test', 'first_name' => 'Renewal', 'last_name' => 'Rehearsal',
             'password' => Hash::make('RecordingOnly2026!'), 'status' => true, 'is_verified' => true,
@@ -81,7 +90,7 @@ if ($mode === 'setup') {
         $original = BusinessPermitApplication::factory()->create($details + [
             'customer_id' => $customer->id, 'status' => 'reviewed', 'fee_sku' => $sku, 'fee_name' => $case['classification'],
         ]);
-        $municipality = 'renewal-rehearsal';
+        $municipality = $riverglen['municipalityKey'] ?? 'renewal-rehearsal';
         $definitions = app(WorkflowDefinitionRepository::class);
         $definitionId = $definitions->storeDraft($municipality, file_get_contents(app_path('Domain/BusinessPermits/Definitions/staff-permit.v1.yaml')), $preparer->id);
         $definitions->publish($definitionId, $preparer->id);
@@ -367,22 +376,37 @@ foreach ($checks as $name => $passed) {
         throw new RuntimeException("Renewal verification failed: {$name}.");
     }
 }
+if ($riverglen) {
+    $template = json_decode($issuance->template_snapshot, true, flags: JSON_THROW_ON_ERROR);
+    $selected = app(PermitPdfTemplates::class)->active();
+    if (! $selected || $template['admin_version_id'] !== $selected->id
+        || $template['background_hash'] !== hash_file('sha256', base_path($riverglen['permitArtwork']))
+        || $issuance->pdf_hash !== hash_file('sha256', $output.'/Renewed business permit.pdf')
+        || $publicFacts['municipality'] !== $riverglen['municipalityName']) {
+        throw new RuntimeException('The released permit did not use the selected Riverglen artwork and municipality.');
+    }
+}
+
 if ($editor) {
     $replacement = DB::table('business_permit_assessments')->find($result['replacementAssessment']);
     app(AssessmentWorkflow::class)->assertApprovedSnapshot($replacement);
     $replacementPin = DB::table('permit_application_rule_pins')->where('application_id', $replacement->application_id)->sole();
     $replacementLines = array_column(json_decode($replacement->snapshot_data, true, flags: JSON_THROW_ON_ERROR)['lines'], 'amount', 'source_reference');
-    $replacementExpected = array_replace($expected, ['Renewal fee / premises / solid-waste' => '2750.00']);
+    $replacementShared = number_format(($case['replacementSharedMinor'] ?? 275000) / 100, 2, '.', '');
+    $replacementTotal = ($case['replacementTotalMinor'] ?? 2136850) / 100;
+    $replacementExpected = array_replace($expected, ['Renewal fee / premises / solid-waste' => $replacementShared]);
     $replacementRules = json_decode(DB::table('permit_rule_revisions')->find($result['replacementRevision'])->rules, true, flags: JSON_THROW_ON_ERROR);
-    if ($replacementRules['skus']['MAYOR-FRESH-FISH-RETAILER']['other_fees']['solid-waste']['amount_minor'] !== 250000
+    if ($replacementRules['skus']['MAYOR-FRESH-FISH-RETAILER']['other_fees']['solid-waste']['amount_minor'] !== ($case['sharedMinor'] ?? 250000)
         || $result['firstRevision'] === $result['replacementRevision']
         || (int) $replacementPin->revision_id !== $result['replacementRevision']
         || app(PermitRenewals::class)->selectedRevisionId() !== $result['replacementRevision']
-        || $record->submitted_total !== '21118.50' || $replacement->submitted_total !== '21368.50'
+        || (int) round($record->submitted_total * 100) !== $case['totalMinor']
+        || (int) round($replacement->submitted_total * 100) !== ($case['replacementTotalMinor'] ?? 2136850)
         || $replacementLines !== $replacementExpected) {
         throw new RuntimeException('The assessed revisions did not preserve the original amount and apply the new shared fee.');
     }
-    echo "Admin publication verified. Original renewal remains ₱21,118.50; new renewal uses ₱21,368.50.\n";
+    echo 'Admin publication verified. Original renewal remains ₱'.number_format($case['totalMinor'] / 100, 2)
+        .'; new renewal uses ₱'.number_format($replacementTotal, 2).".\n";
 }
 
 echo "Verified signed evidence, all approved charges, distinct staff, pinned revision, receipt, release, public verification, and inactive pilot.\n";

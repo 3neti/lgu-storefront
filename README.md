@@ -140,6 +140,12 @@ PERMIT_RECORDING_PROFILE=renewal-fee-editor tests/e2e-pw/record-permit-scenario.
 
 The Chromium profile previews and publishes the ₱21,118.50 paired revision, takes a signed renewal through release, then publishes a ₱250.00 increase in the shared premises fee. A new signed renewal uses ₱21,368.50 while the released renewal keeps its original amount. The profile runs in a disposable store with the live pilot inactive.
 
+For Riverglen, start with an empty catalogue and commission its [development renewal schedule](tests/Fixtures/blank-store-commissioning/riverglen/renewal-fees.yaml) and permit artwork in Admin. The profile seeds a released prior permit for renewal intake. Chromium pays the five-line ₱9,600.00 assessment with simulated QR Ph, verifies the Bagisto invoice and Treasury receipt, and scans the released Riverglen permit. After a ₱250.00 change to the shared premises fee, a new signed renewal is approved for ₱9,850.00 while the released renewal keeps its pinned ₱9,600.00 assessment.
+
+```sh
+PERMIT_RECORDING_PROFILE=riverglen-renewal tests/e2e-pw/record-permit-scenario.sh
+```
+
 ### Correct a signed renewal before QR Ph is issued
 
 On an approved renewal assessment, staff can enter a reason and choose **Return renewal for correction**. The applicant reviews the change and signs again. The original signature and assessment stay in the record, the earlier unpaid Bagisto order is canceled, and its payment link returns HTTP 410. Staff review, verify, and approve the corrected assessment against the original fee revision before opening a new checkout.

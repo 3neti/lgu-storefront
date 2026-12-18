@@ -29,17 +29,23 @@ async function login(browser, path, email) {
     await page.waitForURL((u) => !u.pathname.endsWith('/login'));
     return page;
 }
-const editor = process.env.PERMIT_RECORDING_PROFILE === 'renewal-fee-editor';
+const riverglen =
+    process.env.PERMIT_RECORDING_PROFILE === 'riverglen-renewal'
+        ? require('../Fixtures/blank-store-commissioning/riverglen/manifest.json')
+        : null;
+const editor = riverglen || process.env.PERMIT_RECORDING_PROFILE === 'renewal-fee-editor';
 const correction = process.env.PERMIT_RECORDING_PROFILE === 'renewal-correction';
 const supplemental = process.env.PERMIT_RECORDING_PROFILE === 'renewal-supplemental-receipt';
 const issuedQr = process.env.PERMIT_RECORDING_PROFILE === 'renewal-issued-qr';
 const treasuryDecrease = process.env.PERMIT_RECORDING_PROFILE === 'renewal-treasury-decrease';
 const scenario = require('../Fixtures/renewal-browser-cases.json')[
-    editor || correction
-        ? 'paired-renewal'
-        : supplemental || issuedQr || treasuryDecrease
-          ? 'fresh-fish-renewal'
-          : process.env.PERMIT_RECORDING_PROFILE
+    riverglen
+        ? 'riverglen-renewal'
+        : editor || correction
+          ? 'paired-renewal'
+          : supplemental || issuedQr || treasuryDecrease
+            ? 'fresh-fish-renewal'
+            : process.env.PERMIT_RECORDING_PROFILE
 ];
 const evidence = scenario.lines;
 const activities = Object.values(scenario.activities || { [scenario.sku]: scenario.classification });
@@ -48,6 +54,34 @@ const amount = (scenario.totalMinor / 100).toFixed(2);
 const formatted = (value) =>
     Number(value).toLocaleString('en-PH', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const totalLabel = '₱' + formatted(amount);
+const sharedMinor = scenario.sharedMinor ?? 250000;
+const replacementShared = ((scenario.replacementSharedMinor ?? 275000) / 100).toFixed(2);
+const replacementTotal = ((scenario.replacementTotalMinor ?? 2136850) / 100).toFixed(2);
+
+async function commissionRiverglenTemplate(page) {
+    await page.goto(base + '/admin/permit-workflow/templates');
+    await page.locator('#app[data-v-app]').waitFor({ state: 'attached' });
+    await page.locator('#permit-template-name').fill(riverglen.templateName);
+    await page.locator('#permit-template-background').setInputFiles(riverglen.permitArtwork);
+    await button(page, 'Save draft').click();
+    await page
+        .getByRole('row')
+        .filter({ hasText: riverglen.templateName })
+        .getByText('Draft', { exact: true })
+        .waitFor();
+    await page.locator('#app[data-v-app]').waitFor({ state: 'attached' });
+    const specimen = await page.getByRole('link', { name: /Open specimen PDF/ }).getAttribute('href');
+    const response = await page.request.get(new URL(specimen, base).href);
+    assert.equal(response.status(), 200);
+    const bytes = await response.body();
+    assert.equal(bytes.subarray(0, 5).toString(), '%PDF-');
+    fs.writeFileSync(path.join(output, 'Riverglen template specimen.pdf'), bytes);
+    await field(page, 'reviewed').check();
+    await button(page, /^Publish$/).click();
+    await button(page, /Use for issuance/).click();
+    await page.getByText('Template selected for new permit issuance.').waitFor();
+    await page.screenshot({ path: path.join(output, '00-riverglen-template.png'), fullPage: true });
+}
 async function downloadPdf(page, name, filename) {
     const link = page.getByRole('link', { name, exact: true });
     await link.waitFor();
@@ -230,7 +264,7 @@ async function receiptAndRelease(browser, owner, approver, edit, application, pa
     await button(approver, 'Record authorization').click();
     const fields = {
         permit_number: permit,
-        municipality: 'Development Rehearsal',
+        municipality: riverglen?.municipalityName ?? 'Development Rehearsal',
         signatory_name: 'TEST ONLY',
         signatory_title: 'Development only',
         heading: 'TEST BUSINESS PERMIT RENEWAL',
@@ -254,6 +288,7 @@ async function receiptAndRelease(browser, owner, approver, edit, application, pa
     for (const value of [permit, fixture.permit, ...activities, receipt, today, validFrom + ' to ' + validUntil]) {
         assert.ok(permitText.includes(value), 'Released permit is missing ' + value);
     }
+    if (riverglen) assert.ok(permitText.includes(riverglen.templateMarker));
     if (supplementalReceipt) assert.ok(permitText.includes(supplementalReceipt));
     const qrImage = path.join(output, 'Permit QR check');
     execFileSync('pdftoppm', ['-r', '220', '-png', '-f', '1', '-l', '1', '-singlefile', permitFile, qrImage]);
@@ -405,21 +440,27 @@ async function publishRules(page, replacement) {
     await page.locator('#app[data-v-app]').waitFor({ state: 'attached' });
     await field(page, 'workflow').selectOption(String(fixture.definition));
     const yaml = await field(page, 'rules').inputValue();
-    assert.ok(yaml.includes('amount_minor: 250000'));
+    const sharedRule = new RegExp('(activity_groups:[\\s\\S]*?amount_minor:) ' + sharedMinor);
+    if (replacement) assert.match(yaml, sharedRule);
     const changed = replacement
-        ? yaml.replace(/(activity_groups:[\s\S]*amount_minor:) 250000/, '$1 275000')
-        : yaml.replace('IPIL-LEGACY-7146A5128168182B', 'IPIL-LEGACY-7146A5128168182B-ADMIN');
+        ? yaml.replace(sharedRule, `$1 ${scenario.replacementSharedMinor ?? 275000}`)
+        : riverglen
+          ? fs.readFileSync(
+                path.join(__dirname, '../Fixtures/blank-store-commissioning/riverglen/renewal-fees.yaml'),
+                'utf8'
+            )
+          : yaml.replace('IPIL-LEGACY-7146A5128168182B', 'IPIL-LEGACY-7146A5128168182B-ADMIN');
     assert.notEqual(changed, yaml);
     await field(page, 'rules').fill(changed);
     await button(page, 'Preview renewal assessment').click();
     await page
-        .getByText(replacement ? 'Preview total ₱21,368.50' : 'Preview total ₱21,118.50', { exact: true })
+        .getByText('Preview total ₱' + formatted(replacement ? replacementTotal : amount), { exact: true })
         .waitFor();
-    await page.getByText(/231\/80000 of receipts above/).waitFor();
+    await page.getByText(riverglen ? /1\/400 of receipts above/ : /231\/80000 of receipts above/).waitFor();
     await page
         .getByRole('row')
         .filter({ hasText: 'Shared premises' })
-        .getByText(replacement ? '₱2750.00' : '₱2500.00')
+        .getByText('₱' + (replacement ? replacementShared : (sharedMinor / 100).toFixed(2)))
         .waitFor();
     await page.screenshot({
         path: path.join(output, replacement ? '09-changed-fee-preview.png' : '00-renewal-fee-preview.png'),
@@ -545,6 +586,7 @@ async function reconcileIssuedQr(browser, owner, approver, edit, application, as
         const owner = await login(browser, '/customer/login', fixture.customer);
         const source = '/business-permits/' + fixture.source + '/edit';
         const editorPage = editor ? await login(browser, '/admin/login', fixture.staff.preparer.email) : null;
+        if (riverglen) await commissionRiverglenTemplate(editorPage);
         const firstRevision = editor ? await publishRules(editorPage, false) : undefined;
         const { application, edit } = await signRenewal(owner, source, fixture.permit, true);
         const { assessment, approver } = await approveRenewal(browser, application, evidence, amount);
@@ -580,17 +622,17 @@ async function reconcileIssuedQr(browser, owner, approver, edit, application, as
             const replacementRevision = await publishRules(editorPage, true);
             assert.notEqual(replacementRevision, firstRevision);
             const next = await signRenewal(owner, new URL(edit).pathname, release.permit, false);
-            const changedEvidence = { ...evidence, 'premises / solid-waste': '2750.00' };
+            const changedEvidence = { ...evidence, 'premises / solid-waste': replacementShared };
             const { assessment: replacementAssessment } = await approveRenewal(
                 browser,
                 next.application,
                 changedEvidence,
-                '21368.50'
+                replacementTotal
             );
             await owner.goto(next.edit);
-            await owner.getByText('Approved total ₱21,368.50', { exact: true }).waitFor();
+            await owner.getByText('Approved total ₱' + formatted(replacementTotal), { exact: true }).waitFor();
             await owner.goto(edit);
-            await owner.getByText('Approved total ₱21,118.50', { exact: true }).waitFor();
+            await owner.getByText('Approved total ' + totalLabel, { exact: true }).waitFor();
             revisionProof = { firstRevision, replacementRevision, replacementAssessment };
         }
         fs.writeFileSync(

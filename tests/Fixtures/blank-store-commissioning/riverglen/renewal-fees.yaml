@@ -1,0 +1,31 @@
+# Development-only Riverglen renewal schedule. Amounts are in centavos.
+skus:
+  MAYOR-FRESH-FISH-RETAILER:
+    schedule:
+      code: RIVERGLEN-FISH-DEVELOPMENT
+      rounding: half_up
+      bands:
+        - { min_minor: 100, max_minor: 100000000, base_minor: 300000 }
+        - min_minor: 100000001
+          max_minor: null
+          base_minor: 300000
+          rate: { numerator: 1, denominator: 200, excess_over_minor: 100000000 }
+    other_fees:
+      mayors-permit: { label: "Mayor’s Permit fee", amount_minor: 80000 }
+      solid-waste: { label: Solid waste fee, amount_minor: 120000 }
+  MAYOR-EGG-DEALER:
+    schedule:
+      code: RIVERGLEN-EGG-DEVELOPMENT
+      rounding: half_up
+      bands:
+        - { min_minor: 100, max_minor: 200000000, base_minor: 250000 }
+        - min_minor: 200000001
+          max_minor: null
+          base_minor: 250000
+          rate: { numerator: 1, denominator: 400, excess_over_minor: 200000000 }
+    other_fees:
+      occupation: { label: Occupation fee, amount_minor: 35000 }
+activity_groups:
+  MAYOR-EGG-DEALER+MAYOR-FRESH-FISH-RETAILER:
+    premises_fees:
+      solid-waste: { label: Solid waste fee, amount_minor: 120000 }

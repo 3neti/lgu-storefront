@@ -65,5 +65,33 @@
             "MAYOR-FRESH-FISH-RETAILER": 1071000,
             "MAYOR-EGG-DEALER": 658350
         }
-    }
+    },
+  "riverglen-renewal": {
+    "sku": "MAYOR-FRESH-FISH-RETAILER",
+    "classification": "Fresh Fish Retailer",
+    "nature": "Fresh fish and egg retail",
+    "activities": {
+      "MAYOR-FRESH-FISH-RETAILER": "Fresh Fish Retailer",
+      "MAYOR-EGG-DEALER": "Egg Dealer"
+    },
+    "grossByActivity": {
+      "MAYOR-FRESH-FISH-RETAILER": 130000000,
+      "MAYOR-EGG-DEALER": 210000000
+    },
+    "totalMinor": 960000,
+    "lines": {
+      "MAYOR-FRESH-FISH-RETAILER / business-tax": "4500.00",
+      "MAYOR-FRESH-FISH-RETAILER / mayors-permit": "800.00",
+      "MAYOR-EGG-DEALER / business-tax": "2750.00",
+      "MAYOR-EGG-DEALER / occupation": "350.00",
+      "premises / solid-waste": "1200.00"
+    },
+    "taxByActivity": {
+      "MAYOR-FRESH-FISH-RETAILER": 450000,
+      "MAYOR-EGG-DEALER": 275000
+    },
+    "sharedMinor": 120000,
+    "replacementSharedMinor": 145000,
+    "replacementTotalMinor": 985000
+  }
 }
