@@ -118,10 +118,10 @@ class PermitReleaseWorkflow
         $application = DB::table('business_permit_applications')->where('id', $applicationId)->lockForUpdate()->first();
         abort_unless($application, 404);
         $isRenewal = $application->renews_issuance_id || ($application->renews_prior_import_id ?? null);
-        $building = $application->fee_sku === BuildingPermits::SKU;
-        if (($isRenewal || $building) && app(RenewalTreasuryAdjustments::class)->holdsRelease($applicationId)) {
-            throw ValidationException::withMessages(['authorization' => $building
-                ? 'Permit release is on hold for a Building Permit Treasury correction.'
+        $project = BuildingPermits::forSku($application->fee_sku);
+        if (($isRenewal || $project) && app(RenewalTreasuryAdjustments::class)->holdsRelease($applicationId)) {
+            throw ValidationException::withMessages(['authorization' => $project
+                ? 'Permit release is on hold for '.($project::SKU === ExcavationPermits::SKU ? 'an ' : 'a ').$project::NAME.' Treasury correction.'
                 : 'Permit release is on hold for a Treasury renewal correction.']);
         }
         if ($application->status !== 'reviewed') {
@@ -164,7 +164,7 @@ class PermitReleaseWorkflow
                 : ['prior_issuance_id' => $prior['issuance_id'], 'prior_permit_number' => $priorPermitNumber];
         }
 
-        if (($isRenewal || $building) && ($supplement = app(RenewalTreasuryAdjustments::class)
+        if (($isRenewal || $project) && ($supplement = app(RenewalTreasuryAdjustments::class)
             ->releaseEvidence($applicationId, $payment, $collection, $receipts))) {
             $snapshot[] = $supplement['fingerprint'];
             if ($supplement['receipt']) {
@@ -175,7 +175,7 @@ class PermitReleaseWorkflow
         return [
             'receipt_id' => (int) $receipt->id, 'hash' => hash('sha256', json_encode($snapshot, JSON_THROW_ON_ERROR)),
             'receipts' => $receipts->all(), 'prior_permit_number' => $priorPermitNumber,
-            'building_treasury_correction' => $building ? ($supplement['summary'] ?? null) : null,
+            'building_treasury_correction' => $project ? ($supplement['summary'] ?? null) : null,
         ];
     }
 }

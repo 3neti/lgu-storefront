@@ -15,16 +15,15 @@ const approvedCorrections =
     process.env.PERMIT_RECORDING_PROFILE === 'building-approved-corrections' ||
     excavationApprovedCorrection ||
     issuedOutcome === 'final_unpaid';
-const treasuryCase =
-    process.env.PERMIT_RECORDING_PROFILE === 'building-treasury'
-        ? process.env.PERMIT_RECORDING_BUILDING_TREASURY
-        : null;
+const treasuryCase = ['building-treasury', 'excavation-treasury'].includes(process.env.PERMIT_RECORDING_PROFILE)
+    ? process.env.PERMIT_RECORDING_BUILDING_TREASURY
+    : null;
 const fixture = JSON.parse(fs.readFileSync(path.join(evidence, 'Building rehearsal fixture.json')));
 const riverglen = process.env.PERMIT_RECORDING_PROFILE === 'riverglen-building';
 const excavation =
     excavationApprovedCorrection ||
     excavationCorrection ||
-    ['excavation-permit', 'excavation-issued-qr'].includes(process.env.PERMIT_RECORDING_PROFILE);
+    ['excavation-permit', 'excavation-issued-qr', 'excavation-treasury'].includes(process.env.PERMIT_RECORDING_PROFILE);
 const service = excavation ? 'Excavation Permit' : 'Building Permit';
 const servicePath = excavation ? '/services/excavation-permit' : '/services/building-permit';
 const primaryDocument = excavation ? ['Excavation plan', 'excavation_plan.pdf'] : ['Site plan', 'site_plan.pdf'];
@@ -67,15 +66,16 @@ async function rejectWrite(page, endpoint, message, status = 422, form, headers)
     assert.match(await result.text(), message);
 }
 
-async function reconcileBuildingTreasury(treasury, officer, customer, edit, application, payment) {
+async function reconcileProjectTreasury(treasury, officer, customer, edit, application, payment) {
     assert.ok(['increase', 'credit', 'refund'].includes(treasuryCase));
     const increase = treasuryCase === 'increase';
-    const correctedFee = increase ? '350.30' : '250.30';
-    const authority = 'TEST-BUILDING-TREASURY-AUTH';
-    const reference = increase ? 'TEST-BUILDING-SUPPLEMENT-OR' : 'TEST-BUILDING-' + treasuryCase.toUpperCase();
+    const correctedFee = ((fixture.amountMinor + (increase ? 5000 : -5000)) / 100).toFixed(2);
+    const prefix = excavation ? 'TEST-EXCAVATION-' : 'TEST-BUILDING-';
+    const authority = prefix + 'TREASURY-AUTH';
+    const reference = prefix + (increase ? 'SUPPLEMENT-OR' : treasuryCase.toUpperCase());
     const treasuryPath = '/admin/permit-treasury/' + payment;
     const releasePath = '/admin/permit-release/' + application;
-    const hold = /Permit release is on hold for a Building Permit Treasury correction/i;
+    const hold = new RegExp('Permit release is on hold for an? ' + service + ' Treasury correction', 'i');
     const assertHold = async () => {
         await officer.goto(base + releasePath);
         await officer.getByText(hold).waitFor();
@@ -97,7 +97,7 @@ async function reconcileBuildingTreasury(treasury, officer, customer, edit, appl
     await treasury.goto(base + treasuryPath);
     await field(treasury, 'corrected_fee').fill(correctedFee);
     await field(treasury, 'authority').fill(authority);
-    await field(treasury, 'reason').fill('Development audit corrected the receipted Building Permit fee.');
+    await field(treasury, 'reason').fill('Development audit corrected the receipted ' + service + ' fee.');
     await button(treasury, 'Record Treasury correction').click();
     await treasury.getByText('Permit release is on hold.', { exact: true }).waitFor();
     await assertHold();
@@ -112,7 +112,7 @@ async function reconcileBuildingTreasury(treasury, officer, customer, edit, appl
             /exact supplemental amount/,
             422,
             undefined,
-            { 'X-Building-Rehearsal-Short-Supplement': '1' }
+            { 'X-Permit-Rehearsal-Short-Supplement': '1' }
         );
         await assertHold();
         await screenshot(treasury, '05a-supplemental-qr.png');
@@ -754,7 +754,7 @@ async function approveBuildingAssessment(admin, verifier, approver, customer, pr
         await engineer.getByText(/Certified.*TEST-ENG-CERT/).waitFor();
 
         const treasury = treasuryCase
-            ? await reconcileBuildingTreasury(unassigned, engineer, customer, edit, id, payment)
+            ? await reconcileProjectTreasury(unassigned, engineer, customer, edit, id, payment)
             : null;
         if (treasury) {
             const original = await capturePdf(

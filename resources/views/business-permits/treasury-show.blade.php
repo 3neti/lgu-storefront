@@ -71,14 +71,14 @@
         @if ($adjustment)
             @php($money = fn ($minor) => '₱'.number_format($minor / 100, 2))
             <section class="permit-admin__card">
-                <h2 class="text-lg font-semibold">{{ $building ? 'Building Permit Treasury correction' : 'Treasury renewal correction' }}</h2>
+                <h2 class="text-lg font-semibold">{{ $project ? $project::NAME.' Treasury correction' : 'Treasury renewal correction' }}</h2>
                 <p role="status">{{ ($supplementalReceipt || $resolution) ? 'Reconciled. Permit release can proceed.' : 'Permit release is on hold.' }}</p>
                 <dl class="mt-3">
                     <dt>Original amount</dt><dd>{{ $money($adjustment->original_minor) }}</dd>
                     <dt>Revised amount</dt><dd>{{ $money($adjustment->revised_minor) }}</dd>
                     <dt>{{ $adjustment->delta_minor > 0 ? 'Additional amount' : 'Overpayment for review' }}</dt>
                     <dd>{{ $money(abs($adjustment->delta_minor)) }}</dd>
-                    @if ($building)
+                    @if ($project)
                         <dt>Authority reference</dt><dd>{{ json_decode($adjustment->evidence, true)['authority'] }}</dd>
                     @endif
                     <dt>Reason</dt><dd>{{ $adjustment->reason }}</dd>
@@ -132,11 +132,11 @@
                     </form>
                 @endif
             </section>
-        @elseif ($building && $canAdjust)
+        @elseif ($project && $canAdjust)
             <section class="permit-admin__card">
-                <h2 class="text-lg font-semibold">Correct a receipted Building Permit</h2>
+                <h2 class="text-lg font-semibold">Correct a receipted {{ $project::NAME }}</h2>
                 <p>The original assessment, invoice, and receipt stay in the record. Enter the corrected total before permit authorization.</p>
-                <form method="POST" action="{{ route('admin.permit-treasury.building-correction', $record->id) }}" class="mt-3 flex max-w-xl flex-col gap-2">
+                <form method="POST" action="{{ route($building ? 'admin.permit-treasury.building-correction' : 'admin.permit-treasury.excavation-correction', $record->id) }}" class="mt-3 flex max-w-xl flex-col gap-2">
                     @csrf
                     <label for="building-corrected-fee">Corrected permit fee in pesos</label>
                     <input id="building-corrected-fee" class="rounded border p-2" name="corrected_fee" inputmode="decimal" value="{{ old('corrected_fee') }}" required>

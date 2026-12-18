@@ -170,7 +170,8 @@ Route::prefix(config('app.admin_url'))->middleware(['admin', NoCacheMiddleware::
     Route::post('/permit-treasury/{payment}/building-payment/reconcile', [TreasuryController::class, 'reconcileBuildingCorrection'])
         ->middleware('throttle:30,1')->name('admin.permit-treasury.building-payment.reconcile');
     Route::post('/permit-treasury/{payment}/renewal-payment/reconcile', [TreasuryController::class, 'reconcileRenewalCorrection'])->middleware('throttle:30,1')->name('admin.permit-treasury.renewal-payment.reconcile');
-    Route::post('/permit-treasury/{payment}/building-correction', [TreasuryController::class, 'correctBuilding'])->name('admin.permit-treasury.building-correction');
+    Route::post('/permit-treasury/{payment}/excavation-correction', [TreasuryController::class, 'correctProject'])->name('admin.permit-treasury.excavation-correction');
+    Route::post('/permit-treasury/{payment}/building-correction', [TreasuryController::class, 'correctProject'])->name('admin.permit-treasury.building-correction');
     Route::post('/permit-treasury/{payment}/renewal-correction', [TreasuryController::class, 'correctRenewal'])->name('admin.permit-treasury.renewal-correction');
     Route::post('/permit-treasury/{payment}/renewal-decrease/resolve', [TreasuryController::class, 'resolveDecrease'])->name('admin.permit-treasury.renewal-decrease.resolve');
     Route::post('/permit-treasury/{payment}/renewal-supplement/qr', [TreasuryController::class, 'generateSupplement'])->name('admin.permit-treasury.renewal-supplement.qr');

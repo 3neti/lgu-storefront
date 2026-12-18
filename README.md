@@ -183,6 +183,14 @@ PERMIT_RECORDING_PROFILE=excavation-issued-qr tests/e2e-pw/record-permit-scenari
 
 The Chromium runner uses a separate disposable store for each simulated outcome. It retries Treasury reconciliation and verifies that only final unpaid permits a replacement checkout, with the original ₱650.00 revision preserved.
 
+After recording the official receipt and before authorization, Treasury can record a corrected Excavation Permit total with an authority reference and reason. An increase needs the exact supplemental simulated QR Ph payment and its own receipt number. A decrease needs a recorded simulated credit or refund for the exact overpayment. The original assessment, invoice, and receipt are preserved. The released permit carries the correction reference and reconciled total.
+
+```sh
+PERMIT_RECORDING_PROFILE=excavation-treasury tests/e2e-pw/record-permit-scenario.sh
+```
+
+The three Chromium cases start from ₱650.00. They verify the ₱50.00 supplemental payment or overpayment decision, wrong-amount release holds, duplicate-free retries, and the released permit’s public verification QR.
+
 ## Renewal calculator
 
 The renewal calculator uses the adopted gross receipts for one activity and returns an itemized tax and fee estimate in centavos. The [Fresh Fish Retailer fixture](tests/Fixtures/renewal-fresh-fish.yaml) reproduces historical assessment CAL-2026-001 at ₱14,535.00, including ₱10,710.00 in business tax and ₱3,825.00 in other fees. The [Egg Dealer fixture](tests/Fixtures/renewal-egg-dealer.yaml) preserves the 23 fixed amounts and the final base-plus-rate formula from the legacy catalogue.

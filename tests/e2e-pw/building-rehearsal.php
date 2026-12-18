@@ -31,7 +31,8 @@ $riverglen = getenv('PERMIT_RECORDING_PROFILE') === 'riverglen-building';
 $excavationCorrection = getenv('PERMIT_RECORDING_PROFILE') === 'excavation-corrections';
 $excavationApprovedCorrection = getenv('PERMIT_RECORDING_PROFILE') === 'excavation-approved-corrections';
 $excavationIssued = getenv('PERMIT_RECORDING_PROFILE') === 'excavation-issued-qr';
-$excavation = $excavationIssued || $excavationApprovedCorrection || $excavationCorrection || getenv('PERMIT_RECORDING_PROFILE') === 'excavation-permit';
+$excavationTreasury = getenv('PERMIT_RECORDING_PROFILE') === 'excavation-treasury';
+$excavation = $excavationTreasury || $excavationIssued || $excavationApprovedCorrection || $excavationCorrection || getenv('PERMIT_RECORDING_PROFILE') === 'excavation-permit';
 $service = $excavation ? app(ExcavationPermits::class) : app(BuildingPermits::class);
 $fixturePath = $directory.'/Building rehearsal fixture.json';
 if (($argv[1] ?? '') === 'setup') {
@@ -315,22 +316,23 @@ if ($treasury = $result['treasury'] ?? null) {
     $evidence = json_decode($adjustment->evidence, true, flags: JSON_THROW_ON_ERROR);
     $supplements = DB::table('business_permit_receipts')->where('renewal_adjustment_id', $adjustment->id);
     $resolutions = DB::table('permit_renewal_treasury_resolutions')->where('adjustment_id', $adjustment->id);
-    if ($adjustment->status !== 'reconciled' || (int) $adjustment->original_minor !== 30030
-        || (int) $adjustment->revised_minor !== ($increase ? 35030 : 25030)
+    if ($adjustment->status !== 'reconciled' || (int) $adjustment->original_minor !== $fixture['amountMinor']
+        || (int) $adjustment->revised_minor !== $fixture['amountMinor'] + ($increase ? 5000 : -5000)
         || (int) $adjustment->delta_minor !== ($increase ? 5000 : -5000)
         || (int) $adjustment->revision_id !== $result['pinnedRevision']
-        || (int) $adjustment->payment_id !== (int) $payment->id || (int) $collection->amount_minor !== 30030
+        || (int) $adjustment->payment_id !== (int) $payment->id || (int) $collection->amount_minor !== $fixture['amountMinor']
         || $adjustment->assessment_hash !== $assessment->approved_hash || $receipt->receipt_number !== $result['receipt']
-        || $evidence['service'] !== 'building' || $evidence['authority'] !== $treasury['authority']
+        || $evidence['service'] !== ($excavation ? 'excavation' : 'building') || $evidence['authority'] !== $treasury['authority']
         || $evidence['receipt_ids'] !== [$receipt->id]
         || DB::table('business_permit_payment_requests')->where('assessment_id', $assessment->id)->count() !== 1) {
         throw new RuntimeException('Building Permit correction did not preserve its original checkout or pinned Treasury evidence.');
     }
     if ($increase) {
         $supplement = $supplements->sole();
-        if ($supplement->receipt_group !== 'building-supplement' || (int) $supplement->amount_minor !== 5000
+        if ($supplement->receipt_group !== ($excavation ? 'excavation-supplement' : 'building-supplement') || (int) $supplement->amount_minor !== 5000
             || (int) $supplement->collection_id !== (int) $collection->id || $supplement->receipt_number !== $treasury['reference']
-            || (int) $adjustment->confirmed_minor !== 5000 || $resolutions->exists()) {
+            || (int) $adjustment->confirmed_minor !== 5000 || $resolutions->exists()
+            || $adjustment->simulation_reference !== ($excavation ? 'SIM-EXCAVATION-SUPPLEMENT-' : 'SIM-BUILDING-SUPPLEMENT-').$adjustment->id) {
             throw new RuntimeException('The supplemental payment and receipt must reconcile exactly once.');
         }
     } else {
@@ -341,7 +343,7 @@ if ($treasury = $result['treasury'] ?? null) {
             throw new RuntimeException('The overpayment must resolve once through the chosen Treasury decision.');
         }
     }
-    echo "Verified the Building Permit Treasury correction, original records, and duplicate-free retries.\n";
+    echo "Verified the project permit Treasury correction, original records, and duplicate-free retries.\n";
 }
 
 echo "Verified the pinned revision, completed Engineering and staff workflow, paid invoice, Treasury receipt, and released PDF. Live pilot inactive.\n";
