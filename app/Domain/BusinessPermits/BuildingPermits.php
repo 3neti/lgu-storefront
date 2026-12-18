@@ -138,7 +138,15 @@ class BuildingPermits
 
     public function acceptingApplications(): bool
     {
-        return $this->selected() !== null && $this->storefrontVisible();
+        return $this->storefrontRevision() !== null;
+    }
+
+    public function storefrontRevision(): ?object
+    {
+        $revision = $this->selected();
+
+        return $revision && $this->storefrontVisible() && Product::where('sku', static::SKU)->where('type', 'virtual')->exists()
+            ? $revision : null;
     }
 
     public function workflows()

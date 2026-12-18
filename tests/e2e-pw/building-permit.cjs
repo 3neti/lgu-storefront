@@ -487,6 +487,7 @@ async function approveBuildingAssessment(admin, verifier, approver, customer, pr
             await visitor.getByRole('link', { name: /^Building Permit/ }).waitFor();
             await visitor.getByRole('link', { name: /^Excavation Permit/ }).waitFor();
             assert.equal(await visitor.getByRole('link', { name: /^Demolition Permit/ }).count(), 0);
+            assert.equal(await visitor.getByRole('link', { name: /^New Business Permit/ }).count(), 0);
             await screenshot(visitor, '01a-demolition-hidden-on-storefront.png');
             await visitor.close();
         }
@@ -639,6 +640,13 @@ async function approveBuildingAssessment(admin, verifier, approver, customer, pr
 
         const otherCustomer = await login(browser, 'customer', 'other-building@recording.test');
         await otherCustomer.goto(base + '/business-permits');
+        if (demolition) {
+            const entries = otherCustomer.getByRole('region', { name: 'Business permit services' });
+            for (const label of ['Building Permit', 'Excavation Permit', fixture.storefrontLabel]) {
+                await entries.getByRole('link', { name: new RegExp('^' + label) }).waitFor();
+            }
+            assert.equal(await entries.getByRole('link', { name: /^New Business Permit/ }).count(), 0);
+        }
         let newApplication;
         if (riverglen) {
             const commissionedDocument = engineer.getByRole('link', {

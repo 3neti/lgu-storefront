@@ -19,8 +19,7 @@ final class BuildingPermitController
     public function show(Request $request): View
     {
         $building = $this->service($request);
-        abort_unless($building->storefrontVisible(), 404);
-        $revision = $building->selected();
+        $revision = $building->storefrontRevision();
         abort_unless($revision, 404);
 
         return view('business-permits.building-intake', ['documents' => $building::requiredDocuments($revision), 'revision' => $revision, 'service' => $building]);
@@ -29,8 +28,7 @@ final class BuildingPermitController
     public function submit(Request $request): RedirectResponse
     {
         $building = $this->service($request);
-        abort_unless($building->storefrontVisible(), 404);
-        $revision = $building->selected();
+        $revision = $building->storefrontRevision();
         abort_unless($revision, 404);
         $requirements = $building::requiredDocuments($revision);
         $fields = array_keys(PermitDeclaration::DETAILS);

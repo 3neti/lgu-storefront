@@ -5,7 +5,7 @@ namespace App\Http\Controllers;
 use App\Domain\BusinessPermits\FixedBusinessFees;
 use App\Domain\BusinessPermits\PermitClassifications;
 use App\Domain\BusinessPermits\PermitQuestionIntake;
-use App\Domain\BusinessPermits\PermitQuestionRevisions;
+use App\Domain\BusinessPermits\PermitStorefront;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Str;
@@ -15,12 +15,9 @@ use Illuminate\View\View;
 
 class NewBusinessPermitController extends Controller
 {
-    public function show(Request $request, PermitClassifications $register, PermitQuestionRevisions $revisions): View|RedirectResponse
+    public function show(Request $request, PermitClassifications $register, PermitStorefront $storefront): View|RedirectResponse
     {
-        $names = $register->names(activeOnly: true);
-        $revision = $revisions->selected();
-        $definitions = $revision ? $revisions->read($revision) : [];
-        $available = array_intersect_key($names, $definitions);
+        ['revision' => $revision, 'definitions' => $definitions, 'names' => $names, 'available' => $available] = $storefront->businessIntake();
 
         try {
             $selection = $this->selection($request, $names);
@@ -38,15 +35,14 @@ class NewBusinessPermitController extends Controller
         return view('business-permits.start', compact('available', 'selection', 'questions', 'revision', 'canCombine', 'combinable'));
     }
 
-    public function store(Request $request, PermitClassifications $register, PermitQuestionRevisions $revisions, PermitQuestionIntake $intake): RedirectResponse
+    public function store(Request $request, PermitClassifications $register, PermitStorefront $storefront, PermitQuestionIntake $intake): RedirectResponse
     {
-        $selection = $this->selection($request, $register->names(activeOnly: true));
+        ['revision' => $revision, 'definitions' => $definitions, 'names' => $names] = $storefront->businessIntake();
+        $selection = $this->selection($request, $names);
         $data = $request->validate(['revision' => 'required|integer', 'answers' => 'sometimes|array|max:500']);
-        $revision = $revisions->selected();
         if (! $selection || ! $revision || (int) $revision->id !== (int) $data['revision']) {
             throw ValidationException::withMessages(['classifications' => 'Choose your activities again to use the current application questions.']);
         }
-        $definitions = $revisions->read($revision);
         $this->ensureAvailable($selection, $definitions);
 
         $request->session()->put(PermitQuestionIntake::SESSION_KEY, [

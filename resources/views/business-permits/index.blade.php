@@ -6,10 +6,11 @@
         @if (session('status'))<p class="civic-application__success" role="status">{{ session('status') }}</p>@endif
         <section class="civic-application__form" aria-label="Business permit services">
             <h2>Business permit services</h2>
-            <p><a class="civic-button" href="{{ route('business-permits.start') }}">New Business Permit →</a></p>
-            @foreach (\App\Domain\BusinessPermits\BuildingPermits::storefrontEntries() as $serviceKey => $label)
-                <p><a class="civic-button" href="{{ route('project-permits.start', $serviceKey) }}">{{ $label }} →</a></p>
-            @endforeach
+            @forelse (app(\App\Domain\BusinessPermits\PermitStorefront::class)->services() as $service)
+                <p><a class="civic-button" href="{{ $service['url'] }}">{{ $service['label'] }} →</a></p>
+            @empty
+                <p>Online permit applications are currently unavailable.</p>
+            @endforelse
             <h3>Renew Business Permit</h3>
             @if (app(\App\Domain\BusinessPermits\PermitRenewals::class)->enabled())
                 <p>Open your released permit and choose Renew this permit to review your business details and declare gross receipts.</p>

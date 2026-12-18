@@ -14,20 +14,22 @@
 
         <section class="civic-hero">
             <div class="civic-container civic-hero__inner">
-                <div class="civic-hero__copy"><span class="civic-kicker"><span></span> MUNICIPAL SERVICES, MADE CLEARER</span><h1>Every business starts<br>with a <em>next step.</em></h1><p>Apply for a new business permit. Select the activities you plan to carry out and review what you need to submit.</p><div class="civic-actions"><a class="civic-button" href="{{ route('business-permits.start') }}">New Business Permit <span>↗</span></a>
-                    @foreach (\App\Domain\BusinessPermits\BuildingPermits::storefrontEntries() as $serviceKey => $label)
-                        <a class="civic-button" href="{{ route('project-permits.start', $serviceKey) }}">{{ $label }} <span>↗</span></a>
-                    @endforeach
+                <div class="civic-hero__copy"><span class="civic-kicker"><span></span> MUNICIPAL SERVICES, MADE CLEARER</span><h1>Apply for a<br><em>municipal permit.</em></h1><p>Choose a service that is accepting online applications.</p><div class="civic-actions">
+                    @forelse (app(\App\Domain\BusinessPermits\PermitStorefront::class)->services() as $service)
+                        <a class="civic-button" href="{{ $service['url'] }}">{{ $service['label'] }} <span>↗</span></a>
+                    @empty
+                        <p>Online permit applications are currently unavailable.</p>
+                    @endforelse
                     <a class="civic-text-link" href="#how-it-works">How it works <span>→</span></a></div><div class="civic-hero__foot"><span>✓</span> Clear information for businesses and communities</div></div>
                 <div class="civic-art" aria-hidden="true"><div class="civic-art__halo"></div><div class="civic-art__paper"><div class="civic-art__top"><span>▦</span><small>MUNICIPAL SERVICES<br><b>Business permitting</b></small></div><div class="civic-art__rule"></div><strong>Mayor’s Permit</strong><p>Business classification & annual fees</p><div class="civic-art__line"></div><div class="civic-art__line short"></div><div class="civic-art__line shorter"></div><div class="civic-art__stamp">✓</div></div><div class="civic-art__float"><span>✦</span><div><strong>Here to help</strong><small>Information at a glance</small></div></div><div class="civic-art__spark">✳</div></div>
             </div>
         </section>
 
         <section class="civic-container civic-intro" id="how-it-works">
-            <div><h2>How to apply</h2><p>Start a new business permit application, then select the activities you plan to carry out.</p></div>
+            <div><h2>How to apply</h2><p>Choose a permit service and review what you need to submit.</p></div>
             <div class="civic-steps">
-                <div><span>01</span><strong>Choose your activities</strong><small>Answer the questions for your business and premises.</small></div>
-                <div><span>02</span><strong>Submit your application</strong><small>Sign in to complete the details, review, and sign.</small></div>
+                <div><span>01</span><strong>Choose a permit</strong><small>Review its questions and required documents.</small></div>
+                <div><span>02</span><strong>Submit your application</strong><small>Sign in, enter your details, and submit your application.</small></div>
                 <div><span>03</span><strong>Review your assessment</strong><small>Check My Applications for the amount due and next steps.</small></div>
             </div>
         </section>
