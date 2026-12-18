@@ -4,6 +4,7 @@ use App\Domain\BusinessPermits\CommissioningRulePublication;
 use App\Domain\BusinessPermits\LocalPermitSimulation;
 use App\Domain\BusinessPermits\PermitRenewals;
 use App\Domain\BusinessPermits\PermitRulePin;
+use App\Domain\BusinessPermits\PilotActivation;
 use App\Domain\BusinessPermits\WorkflowDefinitionRepository;
 use App\Domain\BusinessPermits\XChangePartnerClient;
 use Illuminate\Contracts\Console\Kernel;
@@ -81,6 +82,19 @@ if (in_array($profile, ['building-browser', 'riverglen-building', 'excavation-pe
 
             return isset($pin['fixed_business_lines']) && $pin['sku'] === 'MAYOR-MANUFACTURER-1'
                 ? 'SIM-FOUR-SERVICES-'.$payment->id : null;
+        }
+
+        public function renewalCheckoutEnabled(object $assessment): bool
+        {
+            if (getenv('PERMIT_RECORDING_PROFILE') !== 'demolition-permit' || getenv('PERMIT_RECORDING_FOUR_SERVICES') !== '1'
+                || getenv('PERMIT_RECORDING_FULFILL_ALL') !== '1' || getenv('PERMIT_RECORDING_RENEW_BUSINESS') !== '1'
+                || $assessment->currency !== 'PHP' || $assessment->status !== 'approved'
+                || app(PilotActivation::class)->current() !== null) {
+                return false;
+            }
+            $pin = app(PermitRulePin::class)->find($assessment->application_id);
+
+            return isset($pin['renewal']) && $pin['sku'] === 'MAYOR-MANUFACTURER-1' && $pin['pilot_activation_id'] === null;
         }
 
         public function issue(object $payment, string $secret): string

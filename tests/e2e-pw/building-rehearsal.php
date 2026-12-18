@@ -2,12 +2,14 @@
 
 use App\Domain\BusinessPermits\AssessmentWorkflow;
 use App\Domain\BusinessPermits\BuildingPermits;
+use App\Domain\BusinessPermits\BusinessPermitApplication;
 use App\Domain\BusinessPermits\ConfigurableWorkflowDefinition;
 use App\Domain\BusinessPermits\DemolitionPermits;
 use App\Domain\BusinessPermits\ExcavationPermits;
 use App\Domain\BusinessPermits\PermitOrderWorkflow;
 use App\Domain\BusinessPermits\PermitPdfTemplates;
 use App\Domain\BusinessPermits\PermitQuestionRevisions;
+use App\Domain\BusinessPermits\PermitRenewals;
 use App\Domain\BusinessPermits\PermitRulePin;
 use App\Domain\BusinessPermits\PilotActivation;
 use App\Domain\BusinessPermits\StaffWorkflowExecution;
@@ -45,12 +47,13 @@ $service = $demolition ? app(DemolitionPermits::class) : ($excavation ? app(Exca
 $guardedWorkflow = $demolitionTreasury || $demolitionIssued || $demolitionApprovedCorrection || $demolitionCorrection || getenv('PERMIT_RECORDING_GUARDED_WORKFLOW') === '1';
 $fourServices = getenv('PERMIT_RECORDING_FOUR_SERVICES') === '1' && getenv('PERMIT_RECORDING_PROFILE') === 'demolition-permit';
 $fulfillAll = $fourServices && getenv('PERMIT_RECORDING_FULFILL_ALL') === '1';
+$renewBusiness = $fulfillAll && getenv('PERMIT_RECORDING_RENEW_BUSINESS') === '1';
 $fixturePath = $directory.'/Building rehearsal fixture.json';
 if (($argv[1] ?? '') === 'setup') {
     if (Product::query()->exists() || DB::table('business_permit_applications')->exists() || app(BuildingPermits::class)->selected() || app(ExcavationPermits::class)->selected() || app(DemolitionPermits::class)->selected()) {
         throw new RuntimeException('The Building Permit browser rehearsal must start with an empty catalogue and no applications or selected rules.');
     }
-    $fixture = DB::transaction(function () use ($riverglen, $excavation, $demolition, $guardedWorkflow, $fourServices, $fulfillAll) {
+    $fixture = DB::transaction(function () use ($riverglen, $excavation, $demolition, $guardedWorkflow, $fourServices, $fulfillAll, $renewBusiness) {
         $staff = DB::table('admins')->pluck('id', 'email');
         $municipality = ($riverglen || $excavation || $demolition) ? 'riverglen-development' : 'building-browser';
         $office = DB::table('permit_offices')->insertGetId(['municipality_key' => $municipality, 'code' => 'engineering', 'name' => 'Engineering']);
@@ -110,6 +113,9 @@ if (($argv[1] ?? '') === 'setup') {
             $staffDefinition = $definitions->storeDraft($municipality, file_get_contents(app_path('Domain/BusinessPermits/Definitions/staff-permit.v3.yaml')), $staff['preparer@recording.test']);
             $definitions->publish($staffDefinition, $staff['preparer@recording.test']);
             $fixture['staffDefinition'] = $staffDefinition;
+        }
+        if ($renewBusiness) {
+            Product::factory()->virtual()->create(['sku' => 'DEV-RENEWAL-BUSINESS-TAX']);
         }
         if ($fourServices) {
             Product::factory()->virtual()->create(['sku' => 'MAYOR-MANUFACTURER-1']);
@@ -370,6 +376,25 @@ if ($fulfillAll) {
         $result['business']['application'] => 42500,
         $application => 85000,
     ];
+    if ($renewBusiness) {
+        $renewal = $result['renewal'];
+        $source = BusinessPermitApplication::findOrFail($result['business']['application']);
+        $draft = BusinessPermitApplication::findOrFail($renewal['application']);
+        $renewals = app(PermitRenewals::class);
+        $renewalPin = app(PermitRulePin::class)->find($draft->id);
+        $priorIssuance = $renewals->releasedIssuance($source->id);
+        if ((int) $draft->renews_issuance_id !== (int) $priorIssuance->id
+            || $draft->customer_id !== $source->customer_id || $draft->classification_selection !== $source->classification_selection
+            || $draft->only(['business_name', 'owner_name', 'business_address', 'nature_of_business', 'contact_number'])
+                !== $source->only(['business_name', 'owner_name', 'business_address', 'nature_of_business', 'contact_number'])
+            || (int) $renewalPin['revision_id'] !== $renewal['revision']
+            || (int) $renewals->selectedRevisionId() !== $renewal['replacement']
+            || $renewalPin['renewal']['declared_receipts_minor'] !== 10000000
+            || array_column($renewalPin['renewal_lines'], 'amount') !== ['525.00']) {
+            throw new RuntimeException('The shared-store renewal did not preserve its prior permit, signed receipts or pinned fee.');
+        }
+        $expected[$draft->id] = 52500;
+    }
     $proof = [];
     foreach ($expected as $applicationId => $minor) {
         $approved = DB::table('business_permit_assessments')->where('application_id', $applicationId)->where('status', 'approved')->sole();
@@ -393,7 +418,7 @@ if ($fulfillAll) {
         ];
     }
     file_put_contents($directory.'/Four-service fulfillment audit.json', json_encode($proof, JSON_THROW_ON_ERROR | JSON_PRETTY_PRINT).PHP_EOL);
-    echo "Verified four reconciled assessments, payments, native invoices, receipts and releases.\n";
+    echo 'Verified reconciled assessments, payments, native invoices, receipts and releases for '.count($proof)." applications.\n";
 }
 
 if ($demolition) {

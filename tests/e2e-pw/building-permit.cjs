@@ -40,6 +40,7 @@ const demolition =
 const fourServices = process.env.PERMIT_RECORDING_FOUR_SERVICES === '1' &&
     process.env.PERMIT_RECORDING_PROFILE === 'demolition-permit';
 const fulfillAll = fourServices && process.env.PERMIT_RECORDING_FULFILL_ALL === '1';
+const renewBusiness = fulfillAll && process.env.PERMIT_RECORDING_RENEW_BUSINESS === '1';
 const service = demolition ? 'Demolition Permit' : excavation ? 'Excavation Permit' : 'Building Permit';
 const servicePath = '/services/' + service.toLowerCase().replace(' ', '-');
 const primaryDocument = demolition
@@ -561,12 +562,12 @@ async function approveBuildingAssessment(admin, verifier, approver, customer, pr
 async function expectInbox(page, project, notification) {
     await page.goto(base + '/business-permits/inbox');
     const message = page.getByRole('article').filter({ hasText: project }).filter({ has: page.getByRole('heading', { name: notification, exact: true }) });
-    await message.waitFor();
-    await message.getByText(new RegExp(project + ' · (Unread|Read)')).waitFor();
+    await message.first().waitFor();
+    await message.first().getByText(new RegExp(project + ' · (Unread|Read)')).waitFor();
 }
 
 async function fulfillBaseline({ admin, verifier, engineer, customer, otherCustomer }, scenario) {
-    const { id, project, code, fee, sku, line, engineering } = scenario;
+    const { id, project, code, fee, sku, line, engineering, priorPermit, dates } = scenario;
     const edit = base + '/business-permits/' + id + '/edit';
     const officeUrl = base + '/admin/business-permits/' + id + '/offices';
     const paymentLink = customer.getByRole('link', { name: /Review assessment and payment/ });
@@ -629,7 +630,7 @@ async function fulfillBaseline({ admin, verifier, engineer, customer, otherCusto
     for (const [name, value] of Object.entries({
         permit_number: permit, municipality: 'Riverglen Development', signatory_name: 'Test Municipal Signatory',
         signatory_title: 'Development only', issued_on: fixture.today, valid_from: fixture.today,
-        valid_until: fixture.today, statement: 'Rehearsal only.',
+        valid_until: fixture.today, ...dates, statement: 'Rehearsal only.',
     })) await field(engineer, name).fill(value);
     if (await field(engineer, 'heading').isVisible()) await field(engineer, 'heading').fill('Business Permit');
     await field(engineer, 'issue_confirmed').check();
@@ -641,10 +642,102 @@ async function fulfillBaseline({ admin, verifier, engineer, customer, otherCusto
     await customer.goto(edit);
     const permitPdf = await capturePdf(customer, 'Download permit PDF', code + ' permit.pdf');
     for (const value of [receipt, permit, project]) assert.ok(permitPdf.text.includes(value), 'Missing ' + value);
+    if (priorPermit) {
+        for (const value of [priorPermit, dates.valid_from + ' to ' + dates.valid_until]) {
+            assert.ok(permitPdf.text.includes(value), 'Missing ' + value);
+        }
+    }
     for (const pdf of [receiptPdf, permitPdf]) {
         assert.equal((await otherCustomer.request.get(pdf.url)).status(), 404);
     }
     console.log('Verified release and private downloads for ' + project);
+    return permit;
+}
+
+async function selectRenewalFee(admin, minor) {
+    await admin.goto(base + '/admin/permit-workflow/renewal-fees');
+    await field(admin, 'workflow').selectOption(String(fixture.staffDefinition));
+    await field(admin, 'rules').fill([
+        'skus:',
+        '  MAYOR-MANUFACTURER-1:',
+        '    schedule:',
+        '      code: RIVERGLEN-SHARED-STORE-DEVELOPMENT',
+        '      rounding: half_up',
+        '      bands:',
+        '        - { min_minor: 0, max_minor: null, base_minor: ' + minor + ' }',
+    ].join('\n'));
+    await field(admin, 'samples').fill('MAYOR-MANUFACTURER-1: 100000.00');
+    await button(admin, 'Preview renewal assessment').click();
+    await admin.getByText('Preview total ₱' + (minor / 100).toFixed(2), { exact: true }).waitFor();
+    await screenshot(admin, 'shared-store-renewal-preview-' + minor + '.png');
+    await button(admin, 'Publish reviewed renewal rules').click();
+    const message = await admin.getByText(/Published renewal revision #\d+ for new submissions/).innerText();
+    return Number(message.match(/#(\d+)/)[1]);
+}
+
+async function renewReleasedBusiness(pages, originalId, priorPermit) {
+    const { admin, customer, otherCustomer } = pages;
+    const revision = await selectRenewalFee(admin, 52500);
+    const source = '/business-permits/' + originalId + '/edit';
+    await customer.goto(base + source);
+    await customer.getByText(new RegExp('Permit ' + priorPermit + ' was recorded as released')).waitFor();
+    await button(customer, 'Renew this permit').click();
+    await customer.waitForURL(url => url.pathname !== source && url.pathname.endsWith('/edit'));
+    const application = Number(new URL(customer.url()).pathname.split('/').at(-2));
+    assert.notEqual(application, originalId);
+    for (const [name, value] of Object.entries({
+        business_name: 'Riverglen Test Manufacturer', owner_name: 'Test applicant',
+        business_address: 'Riverglen Civic Annex', nature_of_business: 'Food manufacturing',
+        contact_number: '09000000000',
+    })) assert.equal(await field(customer, name).inputValue(), value, name);
+    await customer.getByText(/Micro industry/).first().waitFor();
+    await field(customer, 'renewal_receipts_year').fill(String(Number(fixture.today.slice(0, 4)) - 1));
+    await field(customer, 'renewal_receipts').fill('100000.00');
+    await screenshot(customer, 'shared-store-renewal-carried-forward.png');
+    await button(customer, /Save draft/).click();
+    await customer.getByText(/Your draft has been saved/).waitFor();
+    await button(customer, /Review and sign/).click();
+    await customer.getByText(priorPermit, { exact: true }).waitFor();
+    await customer.getByText('₱100,000.00', { exact: true }).waitFor();
+    await field(customer, 'undertaking').check();
+    const canvas = customer.locator('#permit-signature');
+    await canvas.scrollIntoViewIfNeeded();
+    const box = await canvas.boundingBox();
+    await customer.mouse.move(box.x + 30, box.y + 35);
+    await customer.mouse.down();
+    await customer.mouse.move(box.x + 75, box.y + 65, { steps: 6 });
+    await customer.mouse.move(box.x + 130, box.y + 30, { steps: 8 });
+    await customer.mouse.up();
+    await screenshot(customer, 'shared-store-renewal-signed.png');
+    await button(customer, /Sign and submit/).click();
+    await customer.getByText(/submitted for review/i).waitFor();
+
+    const replacement = await selectRenewalFee(admin, 57500);
+    assert.notEqual(replacement, revision);
+    const validUntil = new Date(fixture.today + 'T00:00:00Z');
+    validUntil.setUTCFullYear(validUntil.getUTCFullYear() + 1);
+    const validFrom = new Date(fixture.today + 'T00:00:00Z');
+    validFrom.setUTCDate(validFrom.getUTCDate() + 1);
+    await fulfillBaseline(pages, {
+        id: application, project: 'Riverglen Test Manufacturer', code: 'renewal', fee: '525.00',
+        sku: 'DEV-RENEWAL-BUSINESS-TAX', line: /Business tax/i, priorPermit,
+        dates: { valid_from: validFrom.toISOString().slice(0, 10), valid_until: validUntil.toISOString().slice(0, 10) },
+    });
+    await customer.goto(base + '/business-permits');
+    const originalRow = customer.locator('a[href$="' + source + '"]');
+    await originalRow.getByText('Permit released', { exact: true }).waitFor();
+    const renewalRow = customer.locator('a[href$="/business-permits/' + application + '/edit"]');
+    await renewalRow.getByText('Renewal · Permit released', { exact: true }).waitFor();
+    await screenshot(customer, 'shared-store-original-and-renewal.png');
+    await customer.goto(base + '/business-permits/inbox');
+    const messages = customer.getByRole('article').filter({ hasText: 'Riverglen Test Manufacturer' });
+    for (const title of ['Assessment ready', 'Official receipt available', 'Business permit released']) {
+        assert.equal(await messages.getByRole('heading', { name: title, exact: true }).count(), 2);
+    }
+    await screenshot(customer, 'shared-store-renewal-inbox.png');
+    await otherCustomer.goto(base + '/business-permits/inbox');
+    assert.equal(await otherCustomer.getByRole('article').count(), 0);
+    return { application, revision, replacement };
 }
 
 (async () => {
@@ -1188,6 +1281,7 @@ async function fulfillBaseline({ admin, verifier, engineer, customer, otherCusto
         }
         await screenshot(customer, '06-applicant-released-documents.png');
         await screenshot(visitor, '07-public-verification.png');
+        let renewal;
         if (fulfillAll) {
             await expectInbox(customer, inputs['Project name'], 'Assessment ready');
             await expectInbox(customer, inputs['Project name'], 'Official receipt available');
@@ -1197,8 +1291,11 @@ async function fulfillBaseline({ admin, verifier, engineer, customer, otherCusto
                 { id: fixture.buildingApplication, project: 'Building Permit baseline', code: 'building', fee: '425.00', sku: 'SERVICE-BUILDING-PERMIT', line: 'Building Permit fee', engineering: true },
                 { id: fixture.excavationApplication, project: 'Excavation Permit baseline', code: 'excavation', fee: '650.00', sku: 'SERVICE-EXCAVATION-PERMIT', line: 'Excavation Permit fee', engineering: true },
             ];
+            const pages = { admin, verifier: unassigned, engineer, customer, otherCustomer };
+            let priorPermit;
             for (const scenario of cases) {
-                await fulfillBaseline({ admin, verifier: unassigned, engineer, customer, otherCustomer }, scenario);
+                const permit = await fulfillBaseline(pages, scenario);
+                if (scenario.code === 'business') priorPermit = permit;
             }
             await customer.goto(base + '/business-permits');
             for (const project of [inputs['Project name'], ...cases.map(({ project }) => project)]) {
@@ -1215,6 +1312,7 @@ async function fulfillBaseline({ admin, verifier, engineer, customer, otherCusto
             await screenshot(customer, 'four-services-inbox.png');
             await otherCustomer.goto(base + '/business-permits/inbox');
             assert.equal(await otherCustomer.getByRole('article').count(), 0);
+            if (renewBusiness) renewal = await renewReleasedBusiness(pages, business.application, priorPermit);
         }
         fs.writeFileSync(
             path.join(evidence, 'Building rehearsal result.json'),
@@ -1228,6 +1326,7 @@ async function fulfillBaseline({ admin, verifier, engineer, customer, otherCusto
                     amountMinor: fixture.amountMinor,
                     newApplication,
                     business,
+                    renewal,
                     templateId,
                     correction,
                     oldAssessment,
