@@ -16,6 +16,7 @@ use Illuminate\Support\Facades\Crypt;
 use Illuminate\Support\Facades\DB;
 use Illuminate\View\View;
 use RuntimeException;
+use Symfony\Component\HttpKernel\Exception\HttpExceptionInterface;
 
 class PaymentController extends Controller
 {
@@ -29,7 +30,9 @@ class PaymentController extends Controller
     public function reconcile(int $payment, PaymentWorkflow $workflow): RedirectResponse
     {
         try {
-            $workflow->reconcileForStaff($payment, auth()->guard('admin')->id());
+            $workflow->reconcileForStaff($payment, auth()->guard('admin')->id(), allowRecovery: bouncer()->hasPermission('permit-treasury'));
+        } catch (HttpExceptionInterface $exception) {
+            throw $exception;
         } catch (ConnectionException|RequestException|RuntimeException $exception) {
             return back()->withErrors(['payment' => 'Payment status could not be checked. Do not ask the applicant to pay again while confirmation is pending.']);
         }

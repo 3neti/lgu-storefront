@@ -25,10 +25,10 @@
                     @endif
                 @else
                     <p>Collection stays blocked until the provider confirms the exact approved amount.</p>
-                    @if ($record->status === 'review_required' && bouncer()->hasPermission('permit-payments'))
-                        <form method="POST" action="{{ route('admin.permit-payments.reconcile', $record->id) }}">
+                    @if (in_array($record->status, ['awaiting_payment', 'review_required'], true))
+                        <form method="POST" action="{{ route('admin.permit-treasury.recheck', $record->id) }}">
                             @csrf
-                            <button class="primary-button" type="submit">Recheck provider evidence</button>
+                            <button class="primary-button" type="submit">{{ $record->status === 'review_required' ? 'Recheck provider evidence' : 'Check provider payment status' }}</button>
                         </form>
                     @endif
                     @if ($record->provider_checked_at)
@@ -48,12 +48,10 @@
             <section class="permit-admin__card">
                 <h2 class="text-lg font-semibold">Paid invoice missing or invalid</h2>
                 <p>Resolve the Bagisto invoice before recording collection.</p>
-                @if (bouncer()->hasPermission('permit-payments'))
-                    <form method="POST" action="{{ route('admin.permit-payments.reconcile', $record->id) }}">
-                        @csrf
-                        <button class="primary-button" type="submit">Recover Bagisto invoice</button>
-                    </form>
-                @endif
+                <form method="POST" action="{{ route('admin.permit-treasury.recheck', $record->id) }}">
+                    @csrf
+                    <button class="primary-button" type="submit">Recover Bagisto invoice</button>
+                </form>
             </section>
         @endif
         <section class="permit-admin__card"><h2 class="text-lg font-semibold">Treasury collection</h2>

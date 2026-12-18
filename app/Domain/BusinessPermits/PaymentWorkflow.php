@@ -92,9 +92,9 @@ class PaymentWorkflow
         $this->reconcile($paymentId, 'customer', $customerId);
     }
 
-    public function reconcileForStaff(int $paymentId, int $staffId): void
+    public function reconcileForStaff(int $paymentId, int $staffId, bool $allowRecovery = true): void
     {
-        $this->reconcile($paymentId, $staffId === PermitSystemActor::ID ? 'system' : 'admin', $staffId);
+        $this->reconcile($paymentId, $staffId === PermitSystemActor::ID ? 'system' : 'admin', $staffId, allowRecovery: $allowRecovery);
     }
 
     public function reconcileRenewalCorrection(int $paymentId, int $staffId): void
@@ -124,11 +124,12 @@ class PaymentWorkflow
         $this->reconcile($paymentId, 'admin', $staffId, $service);
     }
 
-    private function reconcile(int $paymentId, string $actorType, int $actorId, ?string $correctionService = null): void
+    private function reconcile(int $paymentId, string $actorType, int $actorId, ?string $correctionService = null, bool $allowRecovery = true): void
     {
-        Cache::lock('permit-payment:'.$paymentId, 120)->block(5, function () use ($paymentId, $actorType, $actorId, $correctionService) {
+        Cache::lock('permit-payment:'.$paymentId, 120)->block(5, function () use ($paymentId, $actorType, $actorId, $correctionService, $allowRecovery) {
             $forCorrection = $correctionService !== null;
             $payment = $this->paymentForActor($paymentId, $actorType, $actorId);
+            abort_if(! $allowRecovery && in_array($payment->status, ['review_required', 'provider_confirmed'], true), 401);
             $this->validateCurrent($payment);
             $assessment = DB::table('business_permit_assessments')->find($payment->assessment_id);
             $pin = app(PermitRulePin::class)->find($assessment->application_id);

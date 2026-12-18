@@ -251,6 +251,8 @@ Add `PERMIT_RECORDING_TREASURY_HANDOFF=1` to the shared-store renewal rehearsal 
 
 In **Permit Treasury → Treasury exceptions**, operators can recheck a payment using fresh provider evidence, recover a Bagisto invoice after exact confirmation, and complete missing official receipt groups. Add `PERMIT_RECORDING_TREASURY_EXCEPTIONS=1` to the handoff rehearsal to simulate all three holds. The rehearsal uses a one-centavo Demolition shortfall, an invoice write failure, and a renewal with general and processing receipts.
 
+Add `PERMIT_RECORDING_TREASURY_ROLES=1` to the exception rehearsal to run the ₱925.00 Demolition handoff with custom Bagisto roles based on the commissioning templates. The runner checks separate Engineering, assessment, Treasury, and release actors, plus server-side denials for out-of-role requests.
+
 ### Guarded office workflow
 
 In **Workflow definitions**, load **Office coordination · corrections and holds** to preview the version 2 YAML. The flowchart shows the evidence required for each guarded transition. Document returns, replacement uploads, and payment holds can record an outcome while keeping the application at its current stage. A safely superseded approval returns to Engineering. Treasury corrections hold release until receipting or an exact Treasury decision reconciles the correction.

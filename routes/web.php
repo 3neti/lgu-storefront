@@ -174,6 +174,7 @@ Route::prefix(config('app.admin_url'))->middleware(['admin', NoCacheMiddleware::
     Route::get('/permit-treasury/reconciliation', [TreasuryController::class, 'reconciliation'])->name('admin.permit-treasury.reconciliation');
     Route::get('/permit-treasury/exceptions', [TreasuryController::class, 'exceptions'])->name('admin.permit-treasury.exceptions');
     Route::get('/permit-treasury/{payment}', [TreasuryController::class, 'show'])->name('admin.permit-treasury.show');
+    Route::post('/permit-treasury/{payment}/recheck', [PaymentController::class, 'reconcile'])->middleware('throttle:30,1')->name('admin.permit-treasury.recheck');
     Route::post('/permit-treasury/{payment}/collection', [TreasuryController::class, 'collect'])->name('admin.permit-treasury.collect');
     Route::post('/permit-treasury/{payment}/services/{permitService}/reconcile', [TreasuryController::class, 'reconcileProjectCorrection'])
         ->where('permitService', '[a-z][a-z0-9-]+')->middleware('throttle:30,1')->name('admin.permit-treasury.service.reconcile');

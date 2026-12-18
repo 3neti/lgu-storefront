@@ -18,6 +18,7 @@ use Barryvdh\DomPDF\Facade\Pdf;
 use Illuminate\Contracts\Console\Kernel;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
+use Symfony\Component\Yaml\Yaml;
 use Webkul\Customer\Models\Customer;
 use Webkul\Product\Models\Product;
 
@@ -49,12 +50,13 @@ $fourServices = getenv('PERMIT_RECORDING_FOUR_SERVICES') === '1' && getenv('PERM
 $fulfillAll = $fourServices && getenv('PERMIT_RECORDING_FULFILL_ALL') === '1';
 $renewBusiness = $fulfillAll && getenv('PERMIT_RECORDING_RENEW_BUSINESS') === '1';
 $treasuryExceptions = $renewBusiness && getenv('PERMIT_RECORDING_TREASURY_HANDOFF') === '1' && getenv('PERMIT_RECORDING_TREASURY_EXCEPTIONS') === '1';
+$restrictedTreasury = $treasuryExceptions && getenv('PERMIT_RECORDING_TREASURY_ROLES') === '1';
 $fixturePath = $directory.'/Building rehearsal fixture.json';
 if (($argv[1] ?? '') === 'setup') {
     if (Product::query()->exists() || DB::table('business_permit_applications')->exists() || app(BuildingPermits::class)->selected() || app(ExcavationPermits::class)->selected() || app(DemolitionPermits::class)->selected()) {
         throw new RuntimeException('The Building Permit browser rehearsal must start with an empty catalogue and no applications or selected rules.');
     }
-    $fixture = DB::transaction(function () use ($riverglen, $excavation, $demolition, $guardedWorkflow, $fourServices, $fulfillAll, $renewBusiness, $treasuryExceptions) {
+    $fixture = DB::transaction(function () use ($riverglen, $excavation, $demolition, $guardedWorkflow, $fourServices, $fulfillAll, $renewBusiness, $treasuryExceptions, $restrictedTreasury) {
         $staff = DB::table('admins')->pluck('id', 'email');
         $municipality = ($riverglen || $excavation || $demolition) ? 'riverglen-development' : 'building-browser';
         $office = DB::table('permit_offices')->insertGetId(['municipality_key' => $municipality, 'code' => 'engineering', 'name' => 'Engineering']);
@@ -114,6 +116,39 @@ if (($argv[1] ?? '') === 'setup') {
             $staffDefinition = $definitions->storeDraft($municipality, file_get_contents(app_path('Domain/BusinessPermits/Definitions/staff-permit.v3.yaml')), $staff['preparer@recording.test']);
             $definitions->publish($staffDefinition, $staff['preparer@recording.test']);
             $fixture['staffDefinition'] = $staffDefinition;
+        }
+        if ($restrictedTreasury) {
+            $templates = Yaml::parseFile(app_path('Domain/BusinessPermits/Definitions/commissioning-starters.v1.yaml'))['roles'];
+            $staffRoles = [
+                'assessment' => ['assessment', 'routing'],
+                'assessment-verifier' => ['verification'],
+                'assessment-approver' => ['approval', 'assessment'],
+                'engineering' => ['office'],
+                'treasury' => ['treasury'],
+                'release' => ['issuance'],
+            ];
+            foreach ($staffRoles as $key => $roleTemplates) {
+                $permissions = [];
+                foreach ($roleTemplates as $roleTemplate) {
+                    $permissions = array_merge($permissions, $templates[$roleTemplate]['permissions']);
+                }
+                if (in_array($key, ['assessment-verifier', 'assessment-approver'], true)) {
+                    $permissions[] = 'permit-assessments';
+                }
+                $label = 'Handoff '.ucwords(str_replace('-', ' ', $key));
+                $role = DB::table('roles')->insertGetId([
+                    'name' => $label, 'permission_type' => 'custom',
+                    'permissions' => json_encode(array_values(array_unique($permissions)), JSON_THROW_ON_ERROR),
+                ]);
+                $account = DB::table('admins')->insertGetId([
+                    'name' => $label, 'email' => $key.'-handoff@recording.test',
+                    'password' => Hash::make('RecordingOnly2026!'), 'role_id' => $role, 'status' => true,
+                ]);
+                $fixture['handoffStaff'][$key] = $account;
+                if ($key === 'engineering') {
+                    DB::table('permit_office_memberships')->insert(['office_id' => $office, 'admin_id' => $account]);
+                }
+            }
         }
         if ($treasuryExceptions) {
             Product::factory()->virtual()->create(['sku' => 'DEV-RENEWAL-PROCESSING']);
@@ -460,7 +495,8 @@ if ($fulfillAll) {
                 $events = DB::table('business_permit_payment_events')->where('payment_id', $paid->id);
                 $mismatch = (clone $events)->where('action', 'review_required')->sole();
                 $recovery = (clone $events)->where('action', 'invoice_recovered')->sole();
-                $preparerId = DB::table('admins')->where('email', 'preparer@recording.test')->value('id');
+                $preparerId = $restrictedTreasury ? $fixture['handoffStaff']['assessment']
+                    : DB::table('admins')->where('email', 'preparer@recording.test')->value('id');
                 if ((int) $mismatch->actor_id !== (int) $preparerId || (int) $recovery->actor_id !== (int) $actor->id
                     || $recovery->actor_type !== 'admin' || $mismatch->id >= $confirmation->id || $confirmation->id >= $recovery->id) {
                     throw new RuntimeException('The exception resolution did not preserve the original hold and recovery actors.');
@@ -476,6 +512,35 @@ if ($fulfillAll) {
                     'released_at' => $issued->released_at,
                 ];
                 echo "Verified the mismatch and invoice recovery audit, then exact reconciliation through release.\n";
+            }
+            if ($restrictedTreasury) {
+                $staff = $fixture['handoffStaff'];
+                $issuance = DB::table('business_permit_issuances')->where('authorization_id', $issued->id)->sole();
+                $officeWork = DB::table('permit_office_work as work')
+                    ->join('permit_office_routings as routing', 'routing.id', '=', 'work.routing_id')
+                    ->where('routing.application_id', $applicationId)->sole(['work.ordered_by', 'work.certified_by']);
+                if ((int) $approved->prepared_by !== $staff['assessment']
+                    || (int) $approved->verified_by !== $staff['assessment-verifier']
+                    || (int) $approved->approved_by !== $staff['assessment-approver']
+                    || (int) $officeWork->ordered_by !== $staff['engineering']
+                    || (int) $officeWork->certified_by !== $staff['engineering']
+                    || (int) $actor->id !== $staff['treasury']
+                    || (int) $issued->authorized_by !== $staff['release'] || (int) $issuance->issued_by !== $staff['release']
+                    || (int) $issued->released_by !== $staff['release']) {
+                    throw new RuntimeException('The role-scoped handoff did not retain separate assessment, Engineering, Treasury and release actors.');
+                }
+                $roles = DB::table('admins')->join('roles', 'roles.id', '=', 'admins.role_id')
+                    ->whereIn('admins.id', array_values($staff))->get(['admins.id', 'admins.name', 'roles.permission_type', 'roles.permissions']);
+                if ($roles->count() !== count($staff) || $roles->contains(fn ($role) => $role->permission_type !== 'custom')) {
+                    throw new RuntimeException('A handoff operation relied on an unrestricted account.');
+                }
+                file_put_contents($directory.'/Treasury role handoff audit.json', json_encode([
+                    'application' => $applicationId, 'roles' => $roles, 'assessment_preparer' => $approved->prepared_by,
+                    'assessment_verifier' => $approved->verified_by, 'assessment_approver' => $approved->approved_by,
+                    'engineering_certifier' => $officeWork->certified_by, 'payment_recovery_operator' => $confirmation->actor_id,
+                    'receipt_operator' => $receipted->recorded_by, 'release_operator' => $issued->released_by,
+                ], JSON_THROW_ON_ERROR | JSON_PRETTY_PRINT).PHP_EOL);
+                echo "Verified custom-role actors for Engineering, all three assessment decisions, Treasury, and permit release.\n";
             }
             file_put_contents($directory.'/Treasury handoff audit.json', json_encode([
                 'application' => $applicationId, 'payment' => (int) $paid->id, 'provider_confirmation' => $confirmation->id,
