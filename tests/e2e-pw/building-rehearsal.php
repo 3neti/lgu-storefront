@@ -36,9 +36,10 @@ $excavationIssued = getenv('PERMIT_RECORDING_PROFILE') === 'excavation-issued-qr
 $excavationTreasury = getenv('PERMIT_RECORDING_PROFILE') === 'excavation-treasury';
 $excavation = $excavationTreasury || $excavationIssued || $excavationApprovedCorrection || $excavationCorrection || getenv('PERMIT_RECORDING_PROFILE') === 'excavation-permit';
 $demolitionCorrection = getenv('PERMIT_RECORDING_PROFILE') === 'demolition-corrections';
-$demolition = $demolitionCorrection || getenv('PERMIT_RECORDING_PROFILE') === 'demolition-permit';
+$demolitionApprovedCorrection = getenv('PERMIT_RECORDING_PROFILE') === 'demolition-approved-corrections';
+$demolition = $demolitionApprovedCorrection || $demolitionCorrection || getenv('PERMIT_RECORDING_PROFILE') === 'demolition-permit';
 $service = $demolition ? app(DemolitionPermits::class) : ($excavation ? app(ExcavationPermits::class) : app(BuildingPermits::class));
-$guardedWorkflow = $demolitionCorrection || getenv('PERMIT_RECORDING_GUARDED_WORKFLOW') === '1';
+$guardedWorkflow = $demolitionApprovedCorrection || $demolitionCorrection || getenv('PERMIT_RECORDING_GUARDED_WORKFLOW') === '1';
 $fixturePath = $directory.'/Building rehearsal fixture.json';
 if (($argv[1] ?? '') === 'setup') {
     if (Product::query()->exists() || DB::table('business_permit_applications')->exists() || app(BuildingPermits::class)->selected() || app(ExcavationPermits::class)->selected() || app(DemolitionPermits::class)->selected()) {
@@ -137,7 +138,7 @@ if (($argv[1] ?? '') === 'setup') {
     if ($excavationCorrection || $excavationApprovedCorrection || $excavationIssued || ($guardedWorkflow && $excavationTreasury)) {
         file_put_contents($directory.'/site_restoration_plan_revised.pdf', Pdf::loadHTML('<h1>Development specimen: restoration plan with pavement reinstatement details</h1>')->output());
     }
-    if ($demolitionCorrection) {
+    if ($demolitionCorrection || $demolitionApprovedCorrection) {
         file_put_contents($directory.'/debris_management_plan_revised.pdf',
             Pdf::loadHTML('<h1>Development specimen: debris management plan with sorting and hauling details</h1>')->output());
     }
@@ -266,7 +267,7 @@ if (! $excavation && (in_array(getenv('PERMIT_RECORDING_PROFILE'), ['building-co
     }
     echo "Verified the requested site plan replacement, authorized actor, retained original, and revised assessment document fingerprint.\n";
 }
-if (getenv('PERMIT_RECORDING_PROFILE') === 'building-approved-corrections' || $excavationApprovedCorrection || $issuedOutcome === 'final_unpaid') {
+if (getenv('PERMIT_RECORDING_PROFILE') === 'building-approved-corrections' || $excavationApprovedCorrection || $demolitionApprovedCorrection || $issuedOutcome === 'final_unpaid') {
     $correction = DB::table('permit_building_document_corrections')->where('application_id', $application)->sole();
     $old = DB::table('business_permit_assessments')->find($result['oldAssessment']);
     $oldPayment = DB::table('business_permit_payment_requests')->find($result['oldPayment']);
@@ -287,7 +288,11 @@ if (getenv('PERMIT_RECORDING_PROFILE') === 'building-approved-corrections' || $e
         || $oldOrder->status !== 'canceled' || $oldOrder->invoices()->exists()
         || (int) $correction->superseded_assessment_id !== (int) $old->id
         || (int) $correction->reviewed_by !== $fixture['engineering']
-        || $correction->review_reference !== ($excavation ? 'TEST-ENG-REREVIEW: Revised restoration plan accepted' : 'TEST-ENG-REREVIEW: Revised site plan accepted')
+        || $correction->review_reference !== match (true) {
+            $demolition => 'TEST-ENG-REREVIEW: Revised debris management plan accepted',
+            $excavation => 'TEST-ENG-REREVIEW: Revised restoration plan accepted',
+            default => 'TEST-ENG-REREVIEW: Revised site plan accepted',
+        }
         || DB::table('permit_workflow_tasks')->where('application_id', $application)
             ->where('outcome', 'superseded_for_document_correction')->value('evidence_id') != $correction->id) {
         throw new RuntimeException('The approved correction did not preserve the original assessment, close the old checkout, and record Engineering re-review.');
@@ -391,10 +396,11 @@ if (getenv('PERMIT_RECORDING_PROFILE') === 'excavation-permit') {
     echo "Verified the second operator published the Excavation template and configuration, the original pins remained intact, and the new Excavation Permit uses ₱725.00.\n";
 }
 
-if ($demolitionCorrection || $excavationCorrection || $excavationApprovedCorrection || ($excavationIssued && $issuedOutcome === 'final_unpaid')) {
-    $afterApproval = $excavationApprovedCorrection || $excavationIssued;
-    $kind = $demolitionCorrection ? 'debris_management_plan' : 'site_restoration_plan';
+if ($demolitionCorrection || $demolitionApprovedCorrection || $excavationCorrection || $excavationApprovedCorrection || ($excavationIssued && $issuedOutcome === 'final_unpaid')) {
+    $afterApproval = $demolitionApprovedCorrection || $excavationApprovedCorrection || $excavationIssued;
+    $kind = $demolition ? 'debris_management_plan' : 'site_restoration_plan';
     $reviewReference = match (true) {
+        $demolitionApprovedCorrection => 'TEST-ENG-REREVIEW: Revised debris management plan accepted',
         $demolitionCorrection => 'TEST-ENG-REVIEW: Revised debris management plan accepted',
         $afterApproval => 'TEST-ENG-REREVIEW: Revised restoration plan accepted',
         default => 'TEST-ENG-REVIEW: Revised restoration plan accepted',

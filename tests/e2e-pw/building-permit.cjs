@@ -8,6 +8,7 @@ const evidence = process.env.PERMIT_RECORDING_DIR;
 const excavationCorrection = process.env.PERMIT_RECORDING_PROFILE === 'excavation-corrections';
 const excavationApprovedCorrection = process.env.PERMIT_RECORDING_PROFILE === 'excavation-approved-corrections';
 const demolitionCorrection = process.env.PERMIT_RECORDING_PROFILE === 'demolition-corrections';
+const demolitionApprovedCorrection = process.env.PERMIT_RECORDING_PROFILE === 'demolition-approved-corrections';
 const corrections =
     process.env.PERMIT_RECORDING_PROFILE === 'building-corrections' || excavationCorrection || demolitionCorrection;
 const issuedOutcome = ['building-issued-qr', 'excavation-issued-qr'].includes(process.env.PERMIT_RECORDING_PROFILE)
@@ -16,6 +17,7 @@ const issuedOutcome = ['building-issued-qr', 'excavation-issued-qr'].includes(pr
 const approvedCorrections =
     process.env.PERMIT_RECORDING_PROFILE === 'building-approved-corrections' ||
     excavationApprovedCorrection ||
+    demolitionApprovedCorrection ||
     issuedOutcome === 'final_unpaid';
 const treasuryCase = ['building-treasury', 'excavation-treasury'].includes(process.env.PERMIT_RECORDING_PROFILE)
     ? process.env.PERMIT_RECORDING_BUILDING_TREASURY
@@ -27,7 +29,10 @@ const excavation =
     excavationApprovedCorrection ||
     excavationCorrection ||
     ['excavation-permit', 'excavation-issued-qr', 'excavation-treasury'].includes(process.env.PERMIT_RECORDING_PROFILE);
-const demolition = demolitionCorrection || process.env.PERMIT_RECORDING_PROFILE === 'demolition-permit';
+const demolition =
+    demolitionApprovedCorrection ||
+    demolitionCorrection ||
+    process.env.PERMIT_RECORDING_PROFILE === 'demolition-permit';
 const service = demolition ? 'Demolition Permit' : excavation ? 'Excavation Permit' : 'Building Permit';
 const servicePath = '/services/' + service.toLowerCase().replace(' ', '-');
 const primaryDocument = demolition
@@ -797,12 +802,20 @@ async function approveBuildingAssessment(admin, verifier, approver, customer, pr
             await rejectWrite(engineer, approved.paymentEndpoint, /approved assessment|approved/i);
             await field(engineer, 'amount').fill('0.00');
             await field(engineer, 'reference').fill(
-                excavation
-                    ? 'TEST-ENG-REREVIEW: Revised restoration plan accepted'
-                    : 'TEST-ENG-REREVIEW: Revised site plan accepted'
+                demolition
+                    ? 'TEST-ENG-REREVIEW: Revised debris management plan accepted'
+                    : excavation
+                      ? 'TEST-ENG-REREVIEW: Revised restoration plan accepted'
+                      : 'TEST-ENG-REREVIEW: Revised site plan accepted'
             );
             await button(engineer, 'Record Engineering re-review').click();
-            await engineer.getByText(/Engineering re-review recorded.*TEST-ENG-REREVIEW/).waitFor();
+            await engineer
+                .getByText(
+                    demolitionApprovedCorrection
+                        ? /Engineering re-review recorded.*Revised debris management plan accepted.*Recorder Approver/
+                        : /Engineering re-review recorded.*TEST-ENG-REREVIEW/
+                )
+                .waitFor();
             await screenshot(engineer, '03b-building-engineering-rereview.png');
             approved = await approveBuildingAssessment(
                 admin,
@@ -840,7 +853,11 @@ async function approveBuildingAssessment(admin, verifier, approver, customer, pr
                     422,
                     {
                         action: 'correct-approved-document',
-                        kind: excavation ? 'site_restoration_plan' : 'site_plan',
+                        kind: demolition
+                            ? 'debris_management_plan'
+                            : excavation
+                              ? 'site_restoration_plan'
+                              : 'site_plan',
                         reason: 'Late return attempt for the rehearsal.',
                     }
                 );

@@ -209,6 +209,14 @@ PERMIT_RECORDING_PROFILE=demolition-corrections tests/e2e-pw/record-permit-scena
 
 This profile uses guarded office workflow v2. Chromium verifies that an unassigned officer cannot return the document, assessment waits for Engineering review, and QR Ph remains unavailable until approval. Publishing a ₱925.00 replacement revision leaves the original ₱850.00 assessment and checkout pinned.
 
+After assessment approval and before QR Ph issuance, Engineering can return the Demolition Permit’s debris management plan through the same guarded correction workflow. The return preserves the superseded assessment and cancels its unpaid checkout. The replacement plan must pass Engineering re-review and a new assessment approval under the original fee revision.
+
+```sh
+PERMIT_RECORDING_PROFILE=demolition-approved-corrections tests/e2e-pw/record-permit-scenario.sh
+```
+
+The profile checks that the original checkout returns HTTP 410 and its Bagisto order has zero invoices. It verifies that the replacement assessment and single paid invoice stay at ₱850.00 after a ₱925.00 revision is published.
+
 ### Guarded office workflow
 
 In **Workflow definitions**, load **Office coordination · corrections and holds** to preview the version 2 YAML. The flowchart shows the evidence required for each guarded transition. Document returns, replacement uploads, and payment holds can record an outcome while keeping the application at its current stage. A safely superseded approval returns to Engineering. Treasury corrections hold release until receipting or an exact Treasury decision reconciles the correction.
