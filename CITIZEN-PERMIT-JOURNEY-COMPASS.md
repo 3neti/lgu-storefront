@@ -1,36 +1,43 @@
 # Citizen permit journey compass
 
-**Status as of 15 December 2026:** Workbook publication and product-to-draft intake are available for the two example SKUs. The paper-style review and signature pad are available for question-based drafts. See the [implementation plan](CITIZEN-PERMIT-JOURNEY-PLAN.md) for the details and acceptance cases.
+**Current milestone** — The Admin role commissioning rehearsal is complete and pushed. A clean Chromium store imported seven starter roles, assigned six staff accounts and Engineering membership, and completed the ₱925.00 Demolition Treasury handoff with simulated QR Ph. The rehearsal verified denied actions and checked who prepared, verified, approved, recovered, receipted, and released the permit. [Role commissioning rehearsal](https://github.com/3neti/lgu-storefront/commit/c23b9ee)
 
-## Start here
+## Citizen journey
 
-**Shop:** choose a Bagisto SKU, configure the service, then sign in or register.
-**Apply:** open the draft in My Applications, review the paper-style form, sign and submit.
-**Follow up:** use the Inbox to open the bill and QR Ph, download the official receipts, and receive the released permit.
+```text
+Choose a commissioned service → Complete the application
+  → Review the approved assessment → Pay via QR Ph
+  → Download the official receipt → Download the released permit
+```
 
-| Decision | Where to look |
+New Business Permit applicants choose their lines of business, answer the applicable questions, and sign the paper-style application. Project permit applicants supply the commissioned documents for Engineering review. To renew a Business Permit, the applicant starts from the released permit in My Applications. The permit inbox shows assessment, receipt, and release updates.
+
+## Verified milestones
+
+| Area | What passed |
 |---|---|
-| Which questions does this SKU ask? | Published commissioning question revision and category/SKU assignments |
-| Which answers or decisions are needed to advance? | Pinned workflow YAML and recorded task evidence |
-| What does the applicant owe? | Pinned fee revision and approved assessment |
-| Where is the next action or document? | My Applications and the customer Inbox |
+| Service-first storefront | New Business, Building, Excavation, and Demolition appeared in the same clean store. Visibility changes reached the homepage and My Applications. Existing applications kept their pins after a new fee revision was selected. |
+| Assessment and fulfillment | Signed inputs, published rules, and approved amounts stayed traceable through simulated QR Ph, native Bagisto invoices, official receipts, and permit release. A second account could not download the applicant’s documents. [Four-service rehearsal](https://github.com/3neti/lgu-storefront/commit/11b8a34) |
+| Renewal | The applicant renewed the Business Permit issued in the same store. The renewal carried forward the business details, stayed at ₱525.00 after a ₱575.00 revision was published, and reached release. The three project permits kept their pins. [Shared-store renewal](https://github.com/3neti/lgu-storefront/commit/efd4fe3) |
+| Treasury reconciliation and recovery | Admin traced assessments, invoices, payments, receipts, and release. Chromium covered amount mismatches, missing invoices, and incomplete receipt groups through resolution and release. [Exception queue rehearsal](https://github.com/3neti/lgu-storefront/commit/eaaa15a) |
+| Staff roles and Admin commissioning | The starter roles were imported and assigned in Bagisto Admin. Engineering, three assessment accounts, Treasury, and release carried out the handoff under custom roles. Out-of-role requests were denied, retries created no duplicates, and five earlier releases kept their records. [Admin commissioning rehearsal](https://github.com/3neti/lgu-storefront/commit/c23b9ee) |
 
-## Current position and next slice
+## Pending items
 
-| Slice | Status | Proof |
-|---|---|---|
-| Foundations | Available | Bagisto catalogue and accounts, saved permit drafts, pinned workflows and fixed fees, QR Ph reconciliation, grouped Treasury receipts, permit PDF and public verification |
-| Commissioned questions and product configuration | **Available for the two example SKUs** | Admin selects a published revision. Product-page answers carry through sign-in into one owned draft in My Applications. |
-| Paper-style form and signature pad | Available for question-based drafts | Review prefilled answers, block incomplete submission, and freeze the signed declaration |
-| Assessment handoff and customer Inbox | Available | Committed assessment, complete receipt packet, and released permit appear once, with independent read status for each update |
-| Development rehearsal and municipal pilot | Planned | Simulated end-to-end acceptance, then sign-off and explicitly selected rollout |
+| Item | Status |
+|---|---|
+| Reviewer evidence | The local reviewer kit includes the Admin role commissioning walkthrough, Chromium captures, and audit alongside the earlier walkthroughs. |
+| Next development slice | Choose the next product or operational change after reviewing the commissioning evidence. The rehearsed role commissioning and Treasury handoff are complete. |
+| Deployment commissioning | Each deploying LGU supplies its fee schedules, accounting and receipt rules, settlement settings, staff assignments, and issuance configuration. Development rehearsals continue with simulated QR Ph and the live pilot inactive. [Pilot runbook](INSTANT-CHECKOUT-PILOT.md) · [Sign-off packet](INSTANT-CHECKOUT-PILOT-SIGN-OFF.md) |
 
-**First check:** Two LOBs at one premises must share one floor-area answer when configured for premises scope. Confirm also that zero employees survives import, sign-in, draft and review as an answered field.
+## Where to look
 
-**Guardrails:** An approved amount stays frozen. A QR Ph payment stays one payment even when Treasury issues multiple ORs. Only provider-confirmed payment can advance collection. The applicant signature belongs to the submitted application. The permit’s QR opens public verification after release. Existing applications keep their pinned evidence.
+| Question | Source |
+|---|---|
+| Which services and questions are available? | Guided Commissioning, the Lines of Business register, and the selected question revision |
+| Which step or decision comes next? | The pinned workflow YAML, office assignments, and recorded task evidence |
+| What does the applicant owe? | The pinned fee revision and approved assessment |
+| What is holding payment, receipt, or release? | Admin → Permit Treasury → Cross-service reconciliation and Treasury exceptions |
+| Where does the applicant get updates and documents? | My Applications and the permit inbox |
 
-## Reference points
-
-- [Implementation plan](CITIZEN-PERMIT-JOURNEY-PLAN.md) describes delivery and verification in order.
-- [Architecture](ARCHITECTURE.md) describes the current Bagisto, permit and settlement boundaries.
-- [Pilot runbook](INSTANT-CHECKOUT-PILOT.md) and [sign-off packet](INSTANT-CHECKOUT-PILOT-SIGN-OFF.md) govern operational rollout.
+See the [citizen journey plan](CITIZEN-PERMIT-JOURNEY-PLAN.md), [architecture](ARCHITECTURE.md), and [repeatable Chromium rehearsals](README.md) for implementation details.
