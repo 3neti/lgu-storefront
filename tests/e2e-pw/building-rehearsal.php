@@ -1,0 +1,96 @@
+<?php
+
+use App\Domain\BusinessPermits\AssessmentWorkflow;
+use App\Domain\BusinessPermits\BuildingPermits;
+use App\Domain\BusinessPermits\PermitOrderWorkflow;
+use App\Domain\BusinessPermits\PermitRulePin;
+use App\Domain\BusinessPermits\PilotActivation;
+use App\Domain\BusinessPermits\WorkflowDefinitionRepository;
+use Barryvdh\DomPDF\Facade\Pdf;
+use Illuminate\Contracts\Console\Kernel;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Hash;
+use Webkul\Customer\Models\Customer;
+use Webkul\Product\Models\Product;
+
+require __DIR__.'/../../vendor/autoload.php';
+$app = require __DIR__.'/../../bootstrap/app.php';
+$app->make(Kernel::class)->bootstrap();
+$directory = getenv('PERMIT_RECORDING_DIR');
+$database = DB::connection()->getDatabaseName();
+if (! $app->environment('testing') || $database !== getenv('LGU_RECORDING_DB')
+    || ! preg_match('/\Algu_recording_[a-f0-9]{12}\z/', $database) || ! $directory || ! is_dir($directory)
+    || app(PilotActivation::class)->current()) {
+    throw new RuntimeException('The Building Permit rehearsal requires a disposable store with the live pilot inactive.');
+}
+
+$fixturePath = $directory.'/Building rehearsal fixture.json';
+if (($argv[1] ?? '') === 'setup') {
+    if (Product::query()->exists() || DB::table('business_permit_applications')->exists() || app(BuildingPermits::class)->selected()) {
+        throw new RuntimeException('The Building Permit browser rehearsal must start with an empty catalogue and no applications or selected rules.');
+    }
+    $fixture = DB::transaction(function () {
+        $staff = DB::table('admins')->pluck('id', 'email');
+        $office = DB::table('permit_offices')->insertGetId(['municipality_key' => 'building-browser', 'code' => 'engineering', 'name' => 'Engineering']);
+        DB::table('permit_office_memberships')->insert(['office_id' => $office, 'admin_id' => $staff['approver@recording.test']]);
+        $definitions = app(WorkflowDefinitionRepository::class);
+        $id = $definitions->storeDraft('building-browser', file_get_contents(app_path('Domain/BusinessPermits/Definitions/office-permit.v1.yaml')), $staff['preparer@recording.test']);
+        $definitions->publish($id, $staff['preparer@recording.test']);
+        Product::factory()->virtual()->create(['sku' => BuildingPermits::SKU]);
+        foreach (['building@recording.test', 'other-building@recording.test'] as $email) {
+            Customer::factory()->create(['email' => $email, 'password' => Hash::make('RecordingOnly2026!'), 'status' => true, 'is_verified' => true]);
+        }
+
+        return ['definition' => $id, 'engineering' => $staff['approver@recording.test'], 'today' => now()->toDateString()];
+    });
+    foreach (BuildingPermits::DOCUMENTS as $kind => $label) {
+        file_put_contents($directory.'/'.$kind.'.pdf', Pdf::loadHTML('<h1>Development specimen: '.$label.'</h1>')->output());
+    }
+    file_put_contents($fixturePath, json_encode($fixture, JSON_THROW_ON_ERROR));
+
+    return;
+}
+if (($argv[1] ?? '') !== 'verify') {
+    throw new RuntimeException('Choose setup or verify.');
+}
+
+$fixture = json_decode(file_get_contents($fixturePath), true, flags: JSON_THROW_ON_ERROR);
+$result = json_decode(file_get_contents($directory.'/Building rehearsal result.json'), true, flags: JSON_THROW_ON_ERROR);
+$application = $result['application'];
+$pin = app(PermitRulePin::class)->find($application);
+$run = DB::table('permit_workflow_runs')->where('application_id', $application)->sole();
+$assessment = DB::table('business_permit_assessments')->where('application_id', $application)->sole();
+app(AssessmentWorkflow::class)->assertApprovedSnapshot($assessment);
+$snapshot = json_decode($assessment->snapshot_data, true, flags: JSON_THROW_ON_ERROR);
+$payment = DB::table('business_permit_payment_requests')->where('assessment_id', $assessment->id)->sole();
+$collection = DB::table('business_permit_collections')->where('payment_id', $payment->id)->sole();
+$receipt = DB::table('business_permit_receipts')->where('collection_id', $collection->id)->sole();
+$authorization = DB::table('business_permit_authorizations')->where('application_id', $application)->sole();
+$issuance = DB::table('business_permit_issuances')->where('authorization_id', $authorization->id)->sole();
+$work = DB::table('permit_office_work as work')->join('permit_office_routings as routing', 'routing.id', '=', 'work.routing_id')
+    ->where('routing.application_id', $application)->select('work.*')->sole();
+$order = app(PermitOrderWorkflow::class)->existing($assessment->id, $assessment->approved_hash);
+$invoice = $order->invoices()->sole();
+$line = $snapshot['lines'][0];
+$orderItem = $order->items->sole();
+$invoiceItem = $invoice->items->sole();
+if ((int) $pin['revision_id'] !== $result['pinnedRevision']
+    || (int) app(BuildingPermits::class)->selected()->id !== $result['replacementRevision']
+    || $result['pinnedRevision'] === $result['replacementRevision']
+    || (int) $run->definition_id !== $fixture['definition'] || ! $run->completed_at
+    || (int) $work->ordered_by !== $fixture['engineering'] || (int) $work->certified_by !== $fixture['engineering']
+    || $snapshot['building']['revision_id'] != $pin['revision_id']
+    || count($snapshot['lines']) !== 1 || $line['description'] !== 'Building Permit fee'
+    || $line['amount'] !== '300.30' || $assessment->submitted_total !== '300.30'
+    || $payment->status !== 'provider_confirmed' || $payment->attempt_reference !== 'SIM-BUILDING-'.$payment->id
+    || ! hash_equals($assessment->approved_hash, $payment->assessment_hash)
+    || (int) $payment->amount_minor !== 30030 || (int) $payment->provider_collected_minor !== 30030
+    || $orderItem->sku !== BuildingPermits::SKU || (string) $orderItem->additional['permit_assessment_line_id'] !== $line['id']
+    || (int) $invoiceItem->order_item_id !== (int) $orderItem->id || $invoice->state !== 'paid'
+    || (int) round($order->grand_total * 100) !== 30030 || (int) round($invoice->grand_total * 100) !== 30030
+    || (int) round($invoiceItem->total * 100) !== 30030
+    || (int) $receipt->amount_minor !== 30030 || ! $authorization->released_at
+    || hash_file('sha256', $directory.'/Building Permit.pdf') !== $issuance->pdf_hash) {
+    throw new RuntimeException('The browser checkout, approved fees, office work, or released documents did not match the pinned Building Permit.');
+}
+echo "Verified the pinned revision, completed Engineering and staff workflow, paid invoice, Treasury receipt, and released PDF. Live pilot inactive.\n";

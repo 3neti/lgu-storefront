@@ -101,6 +101,14 @@ PERMIT_RECORDING_PROFILE=building-permit tests/e2e-pw/record-permit-scenario.sh
 
 The scenario checks a missing document, a changed fee revision, rejected wrong-office work, assessment readiness, the ₱300.30 simulated payment and Bagisto invoice, official receipt, certification, release, and public verification. The live pilot stays inactive.
 
+For the same flow through real Admin and applicant screens in Chromium, run:
+
+```sh
+PERMIT_RECORDING_PROFILE=building-browser tests/e2e-pw/record-permit-scenario.sh
+```
+
+The browser profile publishes the Building Permit configuration, tests required PDF uploads and authorized Engineering access, and rejects early assessment and payment actions. It publishes a replacement fee before review, then checks the pinned ₱300.30 payment against the paid Bagisto invoice. It downloads both PDFs, verifies the public QR from the issued permit, and checks another applicant cannot download either document. It keeps screenshots, PDFs, and the result in the local recording directory.
+
 ## Renewal calculator
 
 The renewal calculator uses the adopted gross receipts for one activity and returns an itemized tax and fee estimate in centavos. The [Fresh Fish Retailer fixture](tests/Fixtures/renewal-fresh-fish.yaml) reproduces historical assessment CAL-2026-001 at ₱14,535.00, including ₱10,710.00 in business tax and ₱3,825.00 in other fees. The [Egg Dealer fixture](tests/Fixtures/renewal-egg-dealer.yaml) preserves the 23 fixed amounts and the final base-plus-rate formula from the legacy catalogue.

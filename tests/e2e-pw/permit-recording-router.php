@@ -61,6 +61,16 @@ $app->singleton(XChangePartnerClient::class, fn () => new class extends XChangeP
 });
 Http::preventStrayRequests();
 $profile = getenv('PERMIT_RECORDING_PROFILE');
+if ($profile === 'building-browser') {
+    $app->singleton(XChangePartnerClient::class, fn () => new class extends LocalPermitSimulation
+    {
+        public function enabled(): bool
+        {
+            return true;
+        }
+    });
+}
+
 if (in_array($profile, ['fresh-fish-renewal', 'egg-dealer-renewal-band', 'egg-dealer-renewal-formula', 'paired-renewal', 'riverglen-renewal', 'riverglen-prior-renewal', 'riverglen-broader-renewal', 'renewal-fee-editor', 'renewal-correction', 'renewal-supplemental-receipt', 'renewal-issued-qr', 'renewal-treasury-decrease'], true)) {
     $revision = app(PermitRenewals::class)->selectedRevisionId();
     $assessment = DB::table('business_permit_assessments as assessment')
