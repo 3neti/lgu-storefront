@@ -183,6 +183,14 @@ if ($riverglen) {
     $newPin = app(PermitRulePin::class)->find($result['newApplication']);
     $template = json_decode($issuance->template_snapshot, true, flags: JSON_THROW_ON_ERROR);
     $originalRules = DB::table('permit_rule_revisions')->find($pin['revision_id']);
+    $operators = DB::table('admins')->pluck('id', 'email');
+    $publishedTemplate = DB::table('permit_pdf_templates')->find($result['templateId']);
+    if ((int) $publishedTemplate->created_by !== (int) $operators['preparer@recording.test']
+        || (int) $publishedTemplate->published_by !== (int) $operators['verifier@recording.test']
+        || (int) $originalRules->published_by !== (int) $operators['verifier@recording.test']) {
+        throw new RuntimeException('The draft creator and the operator who reviewed and published it must be different.');
+    }
+    echo "Verified the first-operator draft and second-operator template and fee publication.\n";
     if ($originalRules->municipality_key !== 'riverglen-development'
         || array_keys($pin['building']['document_hashes']) !== ['site_plan', 'construction_scope']
         || $pin['building']['document_hashes']['construction_scope'] !== hash_file('sha256', $directory.'/construction_scope.pdf')
@@ -197,6 +205,16 @@ if ($riverglen) {
         || $template['background_hash'] !== hash_file('sha256', $fixture['artwork'])) {
         throw new RuntimeException('Riverglen failed to preserve the old document and template selections or use the replacement rules for new applications.');
     }
+    $adminName = fn ($id) => DB::table('admins')->where('id', $id)->value('name');
+    file_put_contents($directory.'/Riverglen operator audit.json', json_encode([
+        'draft_created_by' => $adminName($publishedTemplate->created_by),
+        'template_published_by' => $adminName($publishedTemplate->published_by),
+        'first_configuration_published_by' => $adminName($originalRules->published_by),
+        'template_id' => $publishedTemplate->id,
+        'first_revision' => $pin['revision_id'], 'first_fee_minor' => $fixture['amountMinor'],
+        'replacement_revision' => $newPin['revision_id'], 'replacement_fee_minor' => $newPin['fees']['engineering']['minor'],
+        'live_pilot_active' => false,
+    ], JSON_THROW_ON_ERROR | JSON_PRETTY_PRINT).PHP_EOL);
     echo "Verified Riverglen’s original ₱425.00 pin and the new application’s ₱575.00 pin, document requirements, and template.\n";
 }
 

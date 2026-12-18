@@ -115,7 +115,7 @@ Guided Commissioning lets an operator set the Building Permit fee, required PDFs
 PERMIT_RECORDING_PROFILE=riverglen-building tests/e2e-pw/record-permit-scenario.sh
 ```
 
-The Riverglen Chromium profile reviews and publishes the Riverglen artwork in a disposable clean store. It requires a site plan and construction scope, submits at ₱425.00, then publishes ₱575.00 with the default checklist and layout. The first application retains its fee, documents, and Riverglen template through simulated QR Ph, invoicing, Treasury receipting, permit release, and public verification. A second submission uses the replacement revision.
+In the disposable Riverglen Chromium store, one operator saves the artwork as a draft. A second operator finds the disabled draft in Guided Commissioning, reviews and publishes the template, then selects it for the first configuration. The runner verifies both operators in the database audit. It requires a site plan and construction scope, submits at ₱425.00, then publishes ₱575.00 with the default checklist and layout. The first application retains its fee, documents, and Riverglen template through simulated QR Ph, invoicing, Treasury receipting, permit release, and public verification. A second submission uses the replacement revision.
 
 During Building Permit Engineering review, choose **Request document replacement**, select the PDF, and enter a reason. The applicant uploads the replacement from the application page. The task returns to the Engineering inbox, with links to the original and each replacement. Assessment stays blocked until Engineering records its outcome. The replacement leaves the submitted fee revision in place, and the approved assessment records the reviewed document hashes.
 

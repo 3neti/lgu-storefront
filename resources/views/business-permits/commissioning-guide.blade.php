@@ -130,10 +130,14 @@
                         @endforeach
                     </fieldset>
                     <label for="building-template">Published Building Permit template</label>
+                    @foreach ($buildingSettings['templates']->whereNull('published_at') as $draftTemplate)
+                        <p>{{ $draftTemplate->name }} · Draft, awaiting review and publication</p>
+                    @endforeach
+                    <p>To use a draft template, <a href="{{ route('admin.permit-commissioning.templates.index') }}">open Permit PDF templates</a>, review its merged specimen, and publish it. Then return here to select it.</p>
                     <select name="template" id="building-template">
                         <option value="">Built-in Building Permit layout</option>
                         @foreach ($buildingSettings['templates'] as $template)
-                            <option value="{{ $template->id }}" @selected((int) old('template', $buildingRules['template']['id'] ?? 0) === (int) $template->id)>{{ $template->name }} · #{{ $template->id }}</option>
+                            <option value="{{ $template->id }}" @disabled(! $template->published_at) @selected($template->published_at && (int) old('template', $buildingRules['template']['id'] ?? 0) === (int) $template->id)>{{ $template->name }} · #{{ $template->id }}{{ $template->published_at ? '' : ' (draft)' }}</option>
                         @endforeach
                     </select>
                     <label><input name="confirmed" value="1" type="checkbox" required> Publish this configuration for new development applications.</label>

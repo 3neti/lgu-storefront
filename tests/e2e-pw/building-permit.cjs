@@ -205,14 +205,40 @@ async function publishBuilding(page, minor, amount, template = null) {
     return Number((await selection.innerText()).match(/revision #(\d+)/)[1]);
 }
 
-async function publishRiverglenTemplate(page) {
+async function saveRiverglenTemplateDraft(page) {
     await page.goto(base + '/admin/permit-workflow/templates');
     await page.locator('#app[data-v-app]').waitFor({ state: 'attached' });
     await page.locator('#permit-template-name').fill(fixture.templateName);
     await page.locator('#permit-template-background').setInputFiles(fixture.artwork);
     await button(page, 'Save draft').click();
     await page.getByRole('row').filter({ hasText: fixture.templateName }).getByText('Draft', { exact: true }).waitFor();
-    const specimen = await page.getByRole('link', { name: /Open specimen PDF/ }).getAttribute('href');
+    await screenshot(page, '00a-operator-one-saved-draft.png');
+}
+
+async function handoffRiverglenTemplate(page) {
+    await page.goto(base + '/admin/permit-workflow/guide');
+    await page.getByText('Live pilot inactive', { exact: true }).waitFor();
+    const guide = page.getByRole('region', { name: 'Building Permit commissioning' });
+    const draft = guide
+        .getByLabel('Published Building Permit template')
+        .locator('option')
+        .filter({ hasText: fixture.templateName });
+    assert.match(await draft.innerText(), /draft/);
+    assert.ok(await draft.isDisabled());
+    assert.equal(await guide.getByText(/Selected revision #/).count(), 0);
+    const templateId = Number(await draft.getAttribute('value'));
+    const endpoint = new URL(await guide.locator('form').getAttribute('action'), base).pathname;
+    await rejectWrite(page, endpoint, /Publish the Building Permit template before selecting it/, 422, {
+        definition: fixture.definition,
+        fee_minor: fixture.amountMinor,
+        confirmed: '1',
+        template: templateId,
+    });
+    await guide.getByText(fixture.templateName + ' · Draft, awaiting review and publication', { exact: true }).waitFor();
+    await guide.screenshot({ path: path.join(evidence, '00b-operator-two-draft-blocker.png') });
+    await guide.getByRole('link', { name: 'open Permit PDF templates' }).click();
+    const draftRow = page.getByRole('row').filter({ hasText: fixture.templateName });
+    const specimen = await draftRow.getByRole('link', { name: /Open specimen PDF/ }).getAttribute('href');
     const preview = await page.request.get(new URL(specimen, base).href);
     assert.equal(preview.status(), 200);
     const bytes = await preview.body();
@@ -228,7 +254,9 @@ async function publishRiverglenTemplate(page) {
         .getByLabel('Published Building Permit template')
         .locator('option')
         .filter({ hasText: fixture.templateName });
-    return Number(await option.getAttribute('value'));
+    assert.ok(await option.isEnabled());
+    assert.equal(Number(await option.getAttribute('value')), templateId);
+    return templateId;
 }
 
 async function login(browser, which, email) {
@@ -345,10 +373,21 @@ async function approveBuildingAssessment(admin, verifier, approver, customer, pr
 (async () => {
     const browser = await chromium.launch();
     try {
-        const admin = await login(browser, 'admin', 'preparer@recording.test');
-        const templateId = riverglen ? await publishRiverglenTemplate(admin) : null;
-        const pinnedRevision = await publishBuilding(admin, fixture.amountMinor, amount, templateId);
-        await screenshot(admin, '01-building-commissioned.png');
+        let admin = await login(browser, 'admin', 'preparer@recording.test');
+        let templateId = null;
+        let commissioning = admin;
+        if (riverglen) {
+            await saveRiverglenTemplateDraft(admin);
+            await admin.context().close();
+            commissioning = await login(browser, 'admin', 'verifier@recording.test');
+            templateId = await handoffRiverglenTemplate(commissioning);
+        }
+        const pinnedRevision = await publishBuilding(commissioning, fixture.amountMinor, amount, templateId);
+        await screenshot(commissioning, '01-building-commissioned.png');
+        if (riverglen) {
+            await commissioning.context().close();
+            admin = await login(browser, 'admin', 'preparer@recording.test');
+        }
         const customer = await browser.newPage();
         customer.setDefaultTimeout(15000);
         await customer.route('**/*', (route) =>

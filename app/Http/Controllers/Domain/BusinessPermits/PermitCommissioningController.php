@@ -52,7 +52,7 @@ class PermitCommissioningController
 
         $buildingSettings = $building->developmentEnabled() ? [
             'revision' => $building->selected(),
-            'templates' => DB::table('permit_pdf_templates')->whereNotNull('published_at')->latest('id')->get(['id', 'name']),
+            'templates' => DB::table('permit_pdf_templates')->latest('id')->get(['id', 'name', 'published_at']),
             'workflows' => $building->workflows()->orderBy('municipality_key')->orderByDesc('version')->get(['id', 'municipality_key', 'version']),
         ] : null;
 
