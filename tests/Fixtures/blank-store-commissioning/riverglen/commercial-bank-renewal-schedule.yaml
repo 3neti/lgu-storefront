@@ -1,0 +1,8 @@
+  MAYOR-BANK-2:
+    schedule:
+      code: RIVERGLEN-COMMERCIAL-BANK-DEVELOPMENT
+      rounding: half_up
+      bands:
+        - { min_minor: 100, max_minor: null, base_minor: 650000 }
+    other_fees:
+      mayors-permit: { label: "Mayor’s Permit fee", amount_minor: 110000 }

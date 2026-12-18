@@ -75,10 +75,36 @@ class PermitCommissioningController
         ]);
         $activities = $input['renewal_activities'] ?? [];
         sort($activities);
-        $missing = array_diff($activities, $schedules);
-        $missingGroup = count($activities) > 1 && ! $missing && ! in_array(implode('+', $activities), $groups, true);
+        $coverage = $this->renewalCoverage($activities, $rules);
+        $register = $revision ? $this->renewalRegisterCoverage($rules) : [];
 
-        return compact('revision', 'definition', 'configurationError', 'options', 'activities', 'missing', 'missingGroup', 'schedules', 'groups');
+        return compact('revision', 'definition', 'configurationError', 'options', 'activities', 'schedules', 'groups', 'register') + $coverage;
+    }
+
+    private function renewalCoverage(array $activities, array $rules): array
+    {
+        $missing = array_diff_key(array_flip($activities), $rules['skus'] ?? []);
+        $missingGroup = count($activities) > 1 && ! $missing
+            && ! isset($rules['activity_groups'][implode('+', $activities)]);
+
+        return ['missing' => array_keys($missing), 'missingGroup' => $missingGroup];
+    }
+
+    private function renewalRegisterCoverage(array $rules): array
+    {
+        $groups = [];
+        foreach (DB::table('permit_prior_imports')->select('id', 'activities', 'customer_id')->lazyById() as $permit) {
+            $labels = array_column(json_decode($permit->activities, true, flags: JSON_THROW_ON_ERROR), 'name', 'code');
+            ksort($labels);
+            $key = implode('+', array_keys($labels));
+            $groups[$key] ??= ['labels' => $labels, 'permits' => 0, 'pending' => 0]
+                + $this->renewalCoverage(array_keys($labels), $rules);
+            $groups[$key]['permits']++;
+            $groups[$key]['pending'] += (int) ($permit->customer_id === null);
+        }
+        ksort($groups);
+
+        return $groups;
     }
 
     private function selectedCommissioningInputs(): array

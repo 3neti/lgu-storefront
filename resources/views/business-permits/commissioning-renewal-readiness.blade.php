@@ -23,6 +23,43 @@
         <p>{{ $renewal['configurationError'] }}</p>
     @else
         <p>{{ count($renewal['schedules']) }} individual schedules · {{ count($renewal['groups']) }} configured activity groups</p>
+        <section class="permit-admin__stack" aria-labelledby="renewal-register-heading">
+            <h3 id="renewal-register-heading" class="font-semibold">Imported register fee coverage</h3>
+            @if ($renewal['register'])
+                @php
+                    $registerTotal = array_sum(array_column($renewal['register'], 'permits'));
+                    $affected = array_sum(array_map(fn ($row) => $row['missing'] || $row['missingGroup'] ? $row['permits'] : 0, $renewal['register']));
+                @endphp
+                <p>{{ $registerTotal }} permits · {{ $registerTotal - $affected }} covered · {{ $affected }} with fee coverage gaps</p>
+                <p class="permit-admin__muted">Includes permits awaiting a customer match. Coverage uses the selected fee revision for new submissions.</p>
+                <div class="permit-admin__table">
+                    <table>
+                        <thead><tr><th scope="col">Recorded activities</th><th scope="col">Permits</th><th scope="col">Pending matches</th><th scope="col">Fee coverage</th></tr></thead>
+                        <tbody>
+                            @foreach ($renewal['register'] as $key => $row)
+                                <tr>
+                                    <th scope="row">{{ implode(' + ', $row['labels']) }}</th>
+                                    <td>{{ $row['permits'] }}</td>
+                                    <td>{{ $row['pending'] }}</td>
+                                    <td>
+                                        @if ($row['missing'])
+                                            Missing renewal schedule for {{ implode(', ', array_intersect_key($row['labels'], array_flip($row['missing']))) }}.
+                                        @elseif ($row['missingGroup'])
+                                            Missing renewal activity group <code>{{ $key }}</code>.
+                                        @else
+                                            Covered
+                                        @endif
+                                    </td>
+                                </tr>
+                            @endforeach
+                        </tbody>
+                    </table>
+                </div>
+            @else
+                <p>Import prior permits to check fee coverage across the register.</p>
+            @endif
+        </section>
+
         <form method="GET" action="{{ route('admin.permit-commissioning.guide') }}#renewal-readiness" class="permit-admin__stack">
             <details class="permit-admin__disclosure" @if ($renewal['activities']) open @endif>
                 <summary>Choose activities to check</summary>

@@ -443,7 +443,7 @@ if ($editor) {
     if ($replacementRules['skus']['MAYOR-FRESH-FISH-RETAILER']['other_fees']['solid-waste']['amount_minor'] !== ($case['sharedMinor'] ?? 250000)
         || $result['firstRevision'] === $result['replacementRevision']
         || (int) $replacementPin->revision_id !== $result['replacementRevision']
-        || app(PermitRenewals::class)->selectedRevisionId() !== $result['replacementRevision']
+        || app(PermitRenewals::class)->selectedRevisionId() !== ($result['coverageRevision'] ?? $result['replacementRevision'])
         || (int) round($record->submitted_total * 100) !== $case['totalMinor']
         || (int) round($replacement->submitted_total * 100) !== ($case['replacementTotalMinor'] ?? 2136850)
         || $replacementLines !== $replacementExpected) {
@@ -479,6 +479,17 @@ if ($broader) {
     }
     $missingSchedule = DB::table('permit_prior_imports')->where('permit_number', $broader['missingSchedule']['permit'])->sole();
     $missingGroup = DB::table('permit_prior_imports')->where('permit_number', $broader['missingGroup']['permit'])->sole();
+    $coverageRevision = DB::table('permit_rule_revisions')->whereNotNull('published_at')->find($result['coverageRevision']);
+    $fixed = json_decode($coverageRevision->rules, true, flags: JSON_THROW_ON_ERROR);
+    $previous = json_decode($singleRules->rules, true, flags: JSON_THROW_ON_ERROR);
+    $gapSkus = $broader['missingGroup']['skus'];
+    sort($gapSkus);
+    $gapGroup = implode('+', $gapSkus);
+    if ($coverageRevision->id <= $singleRules->id
+        || ! isset($fixed['skus'][$broader['missingSchedule']['sku']], $fixed['activity_groups'][$gapGroup])
+        || isset($previous['skus'][$broader['missingSchedule']['sku']]) || isset($previous['activity_groups'][$gapGroup])) {
+        throw new RuntimeException('The final publication did not resolve both gaps in a new revision.');
+    }
     if ($singlePrior->permit_number !== $fixture['alreadyMatchedPermit']
         || $singleApplication->fee_sku !== $single['sku']
         || (int) $singlePin->revision_id !== $result['replacementRevision'] || $singlePin->fingerprint !== $singleRules->fingerprint

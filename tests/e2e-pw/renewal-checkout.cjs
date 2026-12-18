@@ -728,6 +728,77 @@ async function checkBroaderRegisterCoverage(page, revision) {
     });
 }
 
+async function checkRegisterCoverage(page, revision, fixed = false) {
+    await page.goto(base + '/admin/permit-workflow/guide');
+    await page.getByText('Live pilot inactive', { exact: true }).waitFor();
+    const readiness = page.getByRole('region', { name: 'Renewal readiness' });
+    await readiness.getByText('Revision #' + revision, { exact: true }).waitFor();
+    const report = readiness.getByRole('region', { name: 'Imported register fee coverage' });
+    await report
+        .getByText(
+            fixed
+                ? '4 permits · 4 covered · 0 with fee coverage gaps'
+                : '4 permits · 2 covered · 2 with fee coverage gaps',
+            { exact: true }
+        )
+        .waitFor();
+    const expected = [
+        [
+            broader.missingSchedule.name,
+            '1',
+            fixed ? 'Covered' : 'Missing renewal schedule for ' + broader.missingSchedule.name + '.',
+        ],
+        [
+            broader.single.name + ' + Egg Dealer',
+            '0',
+            fixed
+                ? 'Covered'
+                : 'Missing renewal activity group ' + [...broader.missingGroup.skus].sort().join('+') + '.',
+        ],
+        [broader.single.name, '0', 'Covered'],
+        ['Egg Dealer + Fresh Fish Retailer', '0', 'Covered'],
+    ];
+    await report.locator('tbody tr').last().waitFor();
+    assert.equal(await report.locator('tbody tr').count(), expected.length);
+    for (const [activity, pending, outcome] of expected) {
+        const row = report
+            .getByRole('row')
+            .filter({ has: page.getByRole('rowheader', { name: activity, exact: true }) });
+        assert.deepEqual(
+            (await row.getByRole('cell').allTextContents()).map((text) => text.trim()),
+            ['1', pending, outcome]
+        );
+    }
+    await report.screenshot({
+        path: path.join(output, fixed ? '12-register-coverage-fixed.png' : '00-register-coverage-gaps.png'),
+    });
+}
+
+async function publishRegisterCoverageFix(page) {
+    await page.goto(base + '/admin/permit-workflow/renewal-fees');
+    await page.locator('#app[data-v-app]').waitFor({ state: 'attached' });
+    await field(page, 'workflow').selectOption(String(fixture.definition));
+    const yaml = await field(page, 'rules').inputValue();
+    const schedule = fs.readFileSync(
+        path.join(__dirname, '../Fixtures/blank-store-commissioning/riverglen/commercial-bank-renewal-schedule.yaml'),
+        'utf8'
+    );
+    const group = [...broader.missingGroup.skus].sort().join('+');
+    assert.match(yaml, /\nactivity_groups:\n/);
+    await field(page, 'rules').fill(
+        yaml.replace(
+            '\nactivity_groups:\n',
+            '\n' + schedule + 'activity_groups:\n  ' + group + ': {premises_fees: {}}\n'
+        )
+    );
+    await field(page, 'samples').fill('MAYOR-BANK-1: 1250000.00\nMAYOR-EGG-DEALER: 2100000.00');
+    await button(page, 'Preview renewal assessment').click();
+    await page.getByText('Preview total ₱8,850.00', { exact: true }).waitFor();
+    await button(page, 'Publish reviewed renewal rules').click();
+    const message = page.getByText(/Published renewal revision #\d+ for new submissions/);
+    return Number((await message.innerText()).match(/#(\d+)/)[1]);
+}
+
 async function checkoutSingleRegisterPermit(browser) {
     const customer = await login(browser, '/customer/login', fixture.otherCustomer);
     await customer.goto(base + '/business-permits');
@@ -889,6 +960,7 @@ async function reconcileIssuedQr(browser, owner, approver, edit, application, as
         }
         if (broader) await checkBroaderRegisterCoverage(editorPage, firstRevision);
         const priorImport = imported ? await importRiverglenPriorPermit(browser, editorPage, owner) : undefined;
+        if (broader) await checkRegisterCoverage(editorPage, firstRevision);
         const { application, edit } = imported
             ? await signRenewalDraft(owner, fixture.permit, true)
             : await signRenewal(owner, source, fixture.permit, true);
@@ -937,7 +1009,16 @@ async function reconcileIssuedQr(browser, owner, approver, edit, application, as
             await owner.getByText('Approved total ₱' + formatted(replacementTotal), { exact: true }).waitFor();
             await owner.goto(edit);
             await owner.getByText('Approved total ' + totalLabel, { exact: true }).waitFor();
-            revisionProof = { firstRevision, replacementRevision, replacementAssessment, single };
+            let coverageRevision;
+            if (broader) {
+                coverageRevision = await publishRegisterCoverageFix(editorPage);
+                assert.notEqual(coverageRevision, replacementRevision);
+                await checkRegisterCoverage(editorPage, coverageRevision, true);
+                await owner.reload();
+                await owner.getByText('Approved total ' + totalLabel, { exact: true }).waitFor();
+                console.log('Verified register coverage changed from two gaps to zero after publication.');
+            }
+            revisionProof = { firstRevision, replacementRevision, replacementAssessment, single, coverageRevision };
         }
         fs.writeFileSync(
             path.join(output, 'renewal-result.json'),
