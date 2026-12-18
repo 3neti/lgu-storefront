@@ -156,7 +156,7 @@ In **Commissioning guide → Renewal readiness → Import prior permits**, uploa
 PERMIT_RECORDING_PROFILE=riverglen-prior-renewal tests/e2e-pw/record-permit-scenario.sh
 ```
 
-The profile starts in a disposable clean store. It queues an unmatched CSV row and verifies the permit is hidden until staff approve the customer match. It checks customer isolation, duplicate import rejection, repeated match approval, and draft reuse, then exercises the selected Riverglen revision through simulated QR Ph, receipt, and release. The live pilot stays inactive.
+The profile starts in a disposable clean store. One operator imports a CSV with a matched and an unmatched permit. A second operator resumes the pending queue, verifies the customer, and approves the match. **Recent match approvals** shows who imported the permit and who approved the match. The rehearsal checks customer isolation, duplicate import rejection, repeated approval, and draft reuse, then verifies the selected Riverglen revision through simulated QR Ph, receipt, and release. The live pilot stays inactive.
 
 ### Correct a signed renewal before QR Ph is issued
 

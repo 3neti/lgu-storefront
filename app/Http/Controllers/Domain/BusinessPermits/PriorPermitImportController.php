@@ -192,6 +192,12 @@ final class PriorPermitImportController
             'columns' => self::COLUMNS,
             'pendingPermits' => DB::table('permit_prior_imports')->whereNull('customer_id')->oldest('id')
                 ->paginate(20)->withPath(route('admin.permit-commissioning.prior-permits.show')),
+            'recentMatches' => DB::table('permit_prior_imports as permits')
+                ->leftJoin('admins as importer', 'importer.id', '=', 'permits.imported_by')
+                ->leftJoin('admins as reviewer', 'reviewer.id', '=', 'permits.matched_by')
+                ->whereNotNull('permits.matched_at')->latest('permits.matched_at')->orderByDesc('permits.id')->limit(20)
+                ->get(['permits.permit_number', 'permits.imported_by', 'permits.matched_by', 'permits.matched_at',
+                    'importer.name as importer_name', 'reviewer.name as reviewer_name']),
         ]);
     }
 

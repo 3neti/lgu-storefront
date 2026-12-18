@@ -336,17 +336,21 @@ async function importRiverglenPriorPermit(browser, admin, owner) {
         'activities',
     ];
     const upload = async (email) => {
-        const values = [
-            fixture.permit,
-            email,
-            'Riverglen register TEST-001',
+        const rows = [
+            [fixture.permit, email, 'Riverglen register TEST-001'],
+            [fixture.alreadyMatchedPermit, fixture.otherCustomer, 'Riverglen register TEST-002'],
+        ].map((row) => [
+            ...row,
             fixture.today,
             fixture.priorValidUntil,
             ...Object.values(fixture.details),
             Object.keys(scenario.activities).join('|'),
-        ];
+        ]);
         const csv =
-            columns.join(',') + '\n' + values.map((value) => '"' + value.replaceAll('"', '""') + '"').join(',') + '\n';
+            [
+                columns.join(','),
+                ...rows.map((row) => row.map((value) => '"' + value.replaceAll('"', '""') + '"').join(',')),
+            ].join('\n') + '\n';
         await admin.getByLabel('Prior permits CSV').setInputFiles({
             name: 'riverglen-prior-permits.csv',
             mimeType: 'text/csv',
@@ -362,10 +366,24 @@ async function importRiverglenPriorPermit(browser, admin, owner) {
         .filter({ hasText: fixture.permit })
         .getByText('Pending match', { exact: true })
         .waitFor();
+    await admin
+        .getByRole('row')
+        .filter({ hasText: fixture.alreadyMatchedPermit })
+        .getByText(new RegExp(fixture.otherCustomer))
+        .waitFor();
+    await admin.screenshot({ path: path.join(output, '00-mixed-prior-import.png'), fullPage: true });
     await field(admin, 'confirmed').check();
     await button(admin, 'Import prior permits').click();
-    await admin.getByText('Prior permits imported: 1. Pending matches: 1.', { exact: true }).waitFor();
-    const queue = admin.getByRole('region', { name: 'Pending matches' });
+    await admin.getByText('Prior permits imported: 2. Pending matches: 1.', { exact: true }).waitFor();
+    await upload(unmatchedEmail);
+    await admin
+        .getByRole('alert')
+        .getByText(/permit number already on file/)
+        .waitFor();
+    const reviewer = await login(browser, '/admin/login', fixture.staff.verifier.email);
+    await reviewer.goto(base + '/admin/permit-workflow/guide');
+    await reviewer.getByRole('link', { name: 'Import prior permits' }).click();
+    const queue = reviewer.getByRole('region', { name: 'Pending matches' });
     const row = queue.getByRole('row').filter({ hasText: fixture.permit });
     assert.equal(await row.count(), 1);
     const reviewUrl = await row.locator('form').getAttribute('action');
@@ -378,21 +396,17 @@ async function importRiverglenPriorPermit(browser, admin, owner) {
         const csrf = await customer.locator('input[name="_token"]').first().inputValue();
         assert.equal((await customer.request.post(action, { form: { _token: csrf } })).status(), 404);
     }
-    await upload(unmatchedEmail);
-    await admin
-        .getByRole('alert')
-        .getByText(/permit number already on file/)
-        .waitFor();
-    assert.equal(await row.count(), 1);
+    await other.getByText(new RegExp(fixture.alreadyMatchedPermit)).waitFor();
+    assert.equal(await owner.getByText(new RegExp(fixture.alreadyMatchedPermit)).count(), 0);
     await row.getByLabel('Verified account email').fill(fixture.customer);
     await button(row, 'Review customer').click();
-    await admin.getByRole('heading', { name: 'Review customer match' }).waitFor();
-    await admin.getByText(new RegExp(fixture.customer)).waitFor();
+    await reviewer.getByRole('heading', { name: 'Review customer match' }).waitFor();
+    await reviewer.getByText(new RegExp(fixture.customer)).waitFor();
     await owner.reload();
     assert.equal(await owner.getByText(new RegExp(fixture.permit)).count(), 0);
-    await admin.screenshot({ path: path.join(output, '00-pending-prior-permit-match.png'), fullPage: true });
+    await reviewer.screenshot({ path: path.join(output, '00-pending-prior-permit-match.png'), fullPage: true });
 
-    const approve = admin.locator('form[action$="/match/approve"]');
+    const approve = reviewer.locator('form[action$="/match/approve"]');
     const approveUrl = await approve.getAttribute('action');
     const approval = {
         _token: await field(approve, '_token').inputValue(),
@@ -401,11 +415,19 @@ async function importRiverglenPriorPermit(browser, admin, owner) {
     };
     await field(approve, 'confirmed').check();
     await button(approve, 'Approve customer match').click();
-    await admin.getByText('Customer match approved.', { exact: true }).waitFor();
+    await reviewer.getByText('Customer match approved.', { exact: true }).waitFor();
     await queue.getByText('No permits are waiting for a customer match.').waitFor();
-    const replay = await admin.request.post(approveUrl, { form: approval });
+    const replay = await reviewer.request.post(approveUrl, { form: approval });
     assert.equal(replay.status(), 200);
     assert.match(await replay.text(), /This customer match was already approved/);
+
+    const approvals = reviewer.getByRole('region', { name: 'Recent match approvals' });
+    const approvedRow = approvals.getByRole('row').filter({ hasText: fixture.permit });
+    await approvedRow.getByRole('cell', { name: 'Recorder Preparer', exact: true }).waitFor();
+    await approvedRow.getByRole('cell', { name: 'Recorder Verifier', exact: true }).waitFor();
+    const alreadyMatchedRow = approvals.getByRole('row').filter({ hasText: fixture.alreadyMatchedPermit });
+    assert.equal(await alreadyMatchedRow.getByRole('cell', { name: 'Recorder Preparer', exact: true }).count(), 2);
+    await reviewer.screenshot({ path: path.join(output, '00-prior-permit-handoff-approved.png'), fullPage: true });
 
     await owner.goto(base + '/business-permits');
     const matched = owner.getByRole('region', { name: 'Imported prior permits' });
@@ -422,7 +444,7 @@ async function importRiverglenPriorPermit(browser, admin, owner) {
     assert.equal((await owner.request.post(action, { form: { _token: ownerCsrf } })).url(), draft);
     assert.equal((await other.request.get(draft)).status(), 404);
     console.log(
-        'Verified the matched account can renew once and an unrelated customer cannot claim the permit or open its draft.'
+        'Verified mixed import, staff handoff, separate import and approval attribution, and owner-only renewal.'
     );
     return prior;
 }

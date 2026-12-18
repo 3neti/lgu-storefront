@@ -99,5 +99,25 @@
                 <p>No permits are waiting for a customer match.</p>
             @endif
         </section>
+        @if ($recentMatches->isNotEmpty())
+            <section class="permit-admin__card permit-admin__stack" aria-labelledby="recent-matches-title">
+                <h2 id="recent-matches-title">Recent match approvals</h2>
+                <div class="permit-admin__table">
+                    <table>
+                        <thead><tr><th scope="col">Permit</th><th scope="col">Imported by</th><th scope="col">Match approved by</th><th scope="col">Approved at</th></tr></thead>
+                        <tbody>
+                            @foreach ($recentMatches as $match)
+                                <tr>
+                                    <th scope="row">{{ $match->permit_number }}</th>
+                                    <td>{{ $match->importer_name ?? 'Admin #'.$match->imported_by }}</td>
+                                    <td>{{ $match->reviewer_name ?? 'Admin #'.$match->matched_by }}</td>
+                                    <td>{{ $match->matched_at }}</td>
+                                </tr>
+                            @endforeach
+                        </tbody>
+                    </table>
+                </div>
+            </section>
+        @endif
     </div>
 </x-admin::layouts>

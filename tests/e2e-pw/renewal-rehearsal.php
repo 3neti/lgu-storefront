@@ -110,7 +110,7 @@ if ($mode === 'setup') {
                 array_keys($case['activities']),
                 array_values($case['activities']),
             ));
-            $provenance = ['otherCustomer' => $other->email, 'customerId' => $customer->id, 'priorValidUntil' => $priorValidUntil];
+            $provenance = ['otherCustomer' => $other->email, 'customerId' => $customer->id, 'priorValidUntil' => $priorValidUntil, 'alreadyMatchedPermit' => 'RG-HANDOFF-MATCHED'];
         } else {
             $original = BusinessPermitApplication::factory()->create($details + [
                 'customer_id' => $customer->id, 'status' => 'reviewed', 'fee_sku' => $sku, 'fee_name' => $case['classification'],
@@ -354,9 +354,11 @@ $checks = [
     'prior permit evidence remains intact' => $imported
         ? (int) DB::table('permit_prior_imports')->where('id', $result['priorImport'])->value('customer_id') === $fixture['customerId']
             && (int) DB::table('permit_prior_imports')->where('id', $result['priorImport'])->value('imported_by') === $fixture['staff']['preparer']['id']
-            && (int) DB::table('permit_prior_imports')->where('id', $result['priorImport'])->value('matched_by') === $fixture['staff']['preparer']['id']
+            && (int) DB::table('permit_prior_imports')->where('id', $result['priorImport'])->value('matched_by') === $fixture['staff']['verifier']['id']
             && DB::table('permit_prior_imports')->where('id', $result['priorImport'])->value('matched_at') !== null
             && DB::table('permit_prior_imports')->where('permit_number', $fixture['permit'])->count() === 1
+            && (int) DB::table('permit_prior_imports')->where('permit_number', $fixture['alreadyMatchedPermit'])->value('matched_by') === $fixture['staff']['preparer']['id']
+            && DB::table('permit_prior_imports')->count() === 2
             && $declaration['renewal']['prior_import_id'] === $result['priorImport']
             && DB::table('business_permit_applications')->where('renews_prior_import_id', $result['priorImport'])->count() === 1
             && ! DB::table('business_permit_issuances')->where('permit_number', $fixture['permit'])->exists()
