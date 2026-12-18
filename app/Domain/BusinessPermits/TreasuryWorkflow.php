@@ -33,6 +33,7 @@ class TreasuryWorkflow
                 return $existing->id;
             }
 
+            app(PermitOrderWorkflow::class)->requirePaidInvoice($payment);
             $allocations = ReceiptGroups::allocate($payment);
             $id = DB::table('business_permit_collections')->insertGetId([
                 'receipt_allocations' => json_encode($allocations, JSON_THROW_ON_ERROR),

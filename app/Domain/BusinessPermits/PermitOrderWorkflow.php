@@ -141,15 +141,15 @@ final class PermitOrderWorkflow
         }
     }
 
-    public function invoiceIfLinked(object $payment): void
+    public function invoiceIfLinked(object $payment): bool
     {
         $assessment = DB::table('business_permit_assessments')->find($payment->assessment_id);
         $fees = $this->assessmentFees(app(PermitRulePin::class)->find($assessment->application_id));
         if ($fees === null) {
-            return;
+            return false;
         }
 
-        DB::transaction(function () use ($payment, $assessment) {
+        return DB::transaction(function () use ($payment, $assessment) {
             $linked = $this->existing($assessment->id, $assessment->approved_hash);
             if (! $linked) {
                 throw ValidationException::withMessages(['payment' => 'The approved assessment has no linked order.']);
@@ -161,7 +161,8 @@ final class PermitOrderWorkflow
                 || (int) $stored->provider_target_minor !== (int) $stored->amount_minor) {
                 throw ValidationException::withMessages(['payment' => 'The linked order requires exact provider confirmation.']);
             }
-            if (! $order->invoices()->exists()) {
+            $created = ! $order->invoices()->exists();
+            if ($created) {
                 app(InvoiceRepository::class)->create([
                     'order_id' => $order->id, 'invoice' => [
                         'items' => $order->items->mapWithKeys(fn ($item) => [$item->id => 1])->all(),
@@ -172,7 +173,28 @@ final class PermitOrderWorkflow
             if ($invoice->state !== 'paid' || $this->minor($invoice->grand_total) !== $this->minor($assessment->submitted_total)) {
                 throw ValidationException::withMessages(['payment' => 'The invoice does not match the approved assessment.']);
             }
+
+            return $created;
         });
+    }
+
+    public function hasRequiredInvoice(object $payment): bool
+    {
+        $assessment = DB::table('business_permit_assessments')->find($payment->assessment_id);
+        if ($this->assessmentFees(app(PermitRulePin::class)->find($assessment->application_id)) === null) {
+            return true;
+        }
+
+        $invoice = $this->existing($assessment->id, $assessment->approved_hash)?->invoices()->where('state', 'paid')->first();
+
+        return $invoice && $this->minor($invoice->grand_total) === (int) $payment->amount_minor;
+    }
+
+    public function requirePaidInvoice(object $payment): void
+    {
+        if (! $this->hasRequiredInvoice($payment)) {
+            throw ValidationException::withMessages(['collection' => 'Recover the paid Bagisto invoice before recording collection.']);
+        }
     }
 
     private function checkOrder(Order $order, object $assessment): void

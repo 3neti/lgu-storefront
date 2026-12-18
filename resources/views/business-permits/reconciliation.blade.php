@@ -1,12 +1,16 @@
 <x-admin::layouts>
-    <x-slot:title>Cross-service reconciliation</x-slot:title>
+    <x-slot:title>{{ $exceptionsOnly ? 'Treasury exceptions' : 'Cross-service reconciliation' }}</x-slot:title>
     <div class="permit-admin">
         @include('business-permits.admin-nav')
 
         <div>
             <a class="permit-admin__back" href="{{ route('admin.permit-treasury.index') }}">← Permit treasury</a>
-            <h1 class="mt-3 permit-admin__title">Cross-service reconciliation</h1>
-            <p class="mt-2 permit-admin__muted">Trace each submitted application from its pinned fee revision through payment, receipting, and permit release.</p>
+            <h1 class="mt-3 permit-admin__title">{{ $exceptionsOnly ? 'Treasury exceptions' : 'Cross-service reconciliation' }}</h1>
+            <p class="mt-2 permit-admin__muted">{{ $exceptionsOnly ? 'Review payment evidence, recover missing invoices, and complete official receipt groups.' : 'Trace each submitted application from its pinned fee revision through payment, receipting, and permit release.' }}</p>
+            <nav class="mt-3 flex gap-4" aria-label="Treasury reports">
+                <a class="permit-admin__back" href="{{ route('admin.permit-treasury.reconciliation') }}" @if (! $exceptionsOnly) aria-current="page" @endif>Cross-service reconciliation</a>
+                <a class="permit-admin__back" href="{{ route('admin.permit-treasury.exceptions') }}" @if ($exceptionsOnly) aria-current="page" @endif>Treasury exceptions</a>
+            </nav>
         </div>
 
         <section class="permit-admin__table">
@@ -45,12 +49,15 @@
                                     $application->approved_hash === null => 'Release pending assessment approval',
                                     default => 'Release pending payment',
                                 };
-                                $treasuryDetail = $application->payment_status === 'provider_confirmed'
+                                $treasuryDetail = in_array($application->payment_status, ['provider_confirmed', 'review_required'], true)
                                     || ($application->attempt_reference && in_array($application->payment_status, ['awaiting_payment', 'review_required', 'closed_unpaid'], true)
                                         && $application->service !== 'New Business Permit');
                             @endphp
                             <tr class="border-b align-top">
                                 <th scope="row" class="p-3 font-medium">
+                                    @foreach ($application->exceptions as $exception)
+                                        <div class="mb-1"><span class="permit-admin__pill permit-admin__pill--warning">{{ $exception }}</span></div>
+                                    @endforeach
                                     <div>{{ $application->business_name ?: 'Application #'.$application->id }}</div>
                                     <div class="permit-admin__muted">{{ $application->service }} · Application #{{ $application->id }}</div>
                                 </th>
@@ -81,6 +88,9 @@
                                     @endif
                                     @if ($application->provider_confirmed_at && $application->provider_collected_minor !== null)
                                         <div>{{ $money($application->provider_collected_minor) }} confirmed</div>
+                                    @endif
+                                    @if ($application->payment_status === 'review_required' && $application->provider_collected_minor !== null)
+                                        <div>{{ $money($application->provider_collected_minor) }} reported by provider</div>
                                     @endif
                                     @if ($treasuryDetail)
                                         <a class="permit-admin__back" href="{{ route('admin.permit-treasury.show', $application->payment_id) }}">Treasury record</a>
@@ -127,7 +137,7 @@
                                 </td>
                             </tr>
                         @empty
-                            <tr><td colspan="6" class="p-3 permit-admin__muted">No submitted permit applications.</td></tr>
+                            <tr><td colspan="6" class="p-3 permit-admin__muted">{{ $exceptionsOnly ? 'No open Treasury exceptions.' : 'No submitted permit applications.' }}</td></tr>
                         @endforelse
                     </tbody>
                 </table>

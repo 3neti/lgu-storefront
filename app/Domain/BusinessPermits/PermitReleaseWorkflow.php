@@ -139,6 +139,7 @@ class PermitReleaseWorkflow
             || (int) $collection->amount_minor !== (int) $payment->amount_minor || $collection->currency !== $payment->currency || ! hash_equals($collection->assessment_hash, $payment->assessment_hash) || $collection->provider_reference !== $payment->external_reference) {
             throw ValidationException::withMessages(['authorization' => 'A matching recorded official receipt and fully confirmed collection are required.']);
         }
+        app(PermitOrderWorkflow::class)->requirePaidInvoice($payment);
         $receipts = ReceiptGroups::complete($collection, $payment)->values();
         $receipt = $receipts->first();
         $snapshot = [$application->id, $application->customer_id, $application->business_name, $application->owner_name, $application->business_address, $application->nature_of_business, $application->fee_sku, $application->fee_name,

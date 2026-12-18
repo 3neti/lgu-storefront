@@ -42,6 +42,7 @@ const fourServices = process.env.PERMIT_RECORDING_FOUR_SERVICES === '1' &&
 const fulfillAll = fourServices && process.env.PERMIT_RECORDING_FULFILL_ALL === '1';
 const renewBusiness = fulfillAll && process.env.PERMIT_RECORDING_RENEW_BUSINESS === '1';
 const treasuryHandoff = renewBusiness && process.env.PERMIT_RECORDING_TREASURY_HANDOFF === '1';
+const treasuryExceptions = treasuryHandoff && process.env.PERMIT_RECORDING_TREASURY_EXCEPTIONS === '1';
 const service = demolition ? 'Demolition Permit' : excavation ? 'Excavation Permit' : 'Building Permit';
 const servicePath = '/services/' + service.toLowerCase().replace(' ', '-');
 const primaryDocument = demolition
@@ -541,6 +542,12 @@ async function approveBuildingAssessment(admin, verifier, approver, customer, pr
         .filter({ hasText: fee.line })
         .getByText('₱' + fee.amount, { exact: true })
         .waitFor();
+    if (fee.splitReceipts) {
+        const group = admin.getByRole('row').filter({ hasText: 'Renewal processing fee' });
+        await field(group, 'receipt_group').fill('processing');
+        await button(group, 'Save group').click();
+        await admin.getByText('Receipt group saved on the draft charge.', { exact: true }).waitFor();
+    }
     assert.equal(await button(admin, 'Prepare payment request').count(), 0);
     await rejectWrite(admin, paymentEndpoint, /approved assessment|approved/i);
     await button(admin, /Submit and lock/).click();
@@ -554,7 +561,7 @@ async function approveBuildingAssessment(admin, verifier, approver, customer, pr
 
     await approver.goto(assessmentUrl);
     await button(approver, 'Approve assessment').click();
-    await approver.getByText('Submitted total: ₱' + fee.amount, { exact: true }).waitFor();
+    await approver.getByText('Submitted total: ₱' + (fee.total || fee.amount), { exact: true }).waitFor();
     await button(approver, 'Prepare payment request').click();
     await approver.getByText('Payment request prepared for the approved assessment.', { exact: true }).waitFor();
     return { assessment, assessmentUrl, paymentEndpoint };
@@ -583,7 +590,7 @@ async function fulfillBaseline({ admin, verifier, engineer, customer, otherCusto
         await engineer.getByText(/Office outcome.*TEST-FOUR-SERVICES/).waitFor();
     }
     await customer.goto(edit);
-    await approveBuildingAssessment(admin, verifier, engineer, customer, project, paymentLink, { line, amount: fee });
+    await approveBuildingAssessment(admin, verifier, engineer, customer, project, paymentLink, { line, amount: scenario.splitReceipts ? '500.00' : fee, total: fee, splitReceipts: scenario.splitReceipts });
     await expectInbox(customer, project, 'Assessment ready');
     await customer.goto(edit);
     await paymentLink.click();
@@ -617,15 +624,42 @@ async function settleBaseline({ verifier, engineer, customer, otherCustomer }, s
     const receipt = 'TEST-' + prefix + '-OR-' + id;
     await verifier.goto(base + '/admin/permit-treasury/' + payment);
     await button(verifier, 'Record collection').click();
-    await field(verifier, 'receipt_number').fill(receipt);
-    await field(verifier, 'receipt_date').fill(fixture.today);
-    await button(verifier, 'Record receipt details').click();
-    await verifier.getByText('Receipt ' + receipt + ' · ' + fixture.today).waitFor();
+    const receiptUrl = verifier.url();
+    async function recordReceipt(group, number, operator = verifier) {
+        await operator.goto(receiptUrl);
+        const form = group === 'general' && !scenario.splitReceipts ? operator : operator.locator('form').filter({
+            has: operator.locator('[name="receipt_group"][value="' + group + '"]'),
+        });
+        await field(form, 'receipt_number').fill(number);
+        await field(form, 'receipt_date').fill(fixture.today);
+        await button(form, 'Record receipt details').click();
+        await operator.getByText('Receipt ' + number + ' · ' + fixture.today).waitFor();
+    }
+    await recordReceipt('general', receipt, scenario.splitReceipts ? scenario.preparer : verifier);
+    if (scenario.splitReceipts) {
+        const exception = await openException(verifier, id, 'Incomplete receipt groups');
+        assert.ok(exception.text.includes(receipt + ' · ₱500.00'));
+        await screenshot(verifier, 'treasury-exception-incomplete-receipts.png');
+        await customer.goto(edit);
+        assert.equal(await customer.getByRole('link', { name: 'Download official receipt', exact: true }).count(), 0);
+        await engineer.goto(base + '/admin/permit-treasury');
+        await rejectWrite(engineer, '/admin/permit-release/' + id + '/authorize', /official receipts for all approved groups/i, 422, {
+            authorization_reference: 'TEST-RECEIPT-HOLD', requirements_confirmed: '1',
+        });
+        await recordReceipt('processing', receipt + '-PROCESSING');
+        await verifier.getByText(/Recorded by Recorder Verifier/).first().waitFor();
+        await assertExceptionCleared(verifier, id);
+    }
     if (scenario.receiptRecorded) await scenario.receiptRecorded({ payment, receipt });
     await expectInbox(customer, project, 'Official receipt available');
     await customer.goto(edit);
     const receiptPdf = await capturePdf(customer, 'Download official receipt', code + ' receipt.pdf');
-    assert.ok(receiptPdf.text.includes(receipt) && receiptPdf.text.includes('PHP ' + fee));
+    assert.ok(receiptPdf.text.includes(receipt));
+    if (scenario.splitReceipts) {
+        for (const value of [receipt + '-PROCESSING', 'PHP 500.00', 'PHP 25.00']) assert.ok(receiptPdf.text.includes(value));
+    } else {
+        assert.ok(receiptPdf.text.includes('PHP ' + fee));
+    }
     assert.equal(await customer.getByRole('link', { name: 'Download permit PDF' }).count(), 0);
     if (engineering) {
         await engineer.goto(officeUrl);
@@ -703,7 +737,8 @@ async function verifyReconciliation(page, customer, expected, capture = 'cross-s
         const invoiceLink = invoice.getByRole('link', { name: /^Invoice #/ });
         await invoiceLink.waitFor();
         await invoice.getByText('₱' + entry.amount + ' · Paid', { exact: true }).waitFor();
-        await row.getByText(entry.receipt + ' · ₱' + entry.amount, { exact: true }).waitFor();
+        const receipts = entry.receipts || [[entry.receipt, entry.amount]];
+        for (const [receipt, amount] of receipts) await row.getByText(receipt + ' · ₱' + amount, { exact: true }).waitFor();
         await row.getByText('Permit released', { exact: true }).waitFor();
         await row.getByText(entry.permit, { exact: true }).waitFor();
         const urls = await row.locator('a[href]').evaluateAll(links => links.map(link => link.href));
@@ -740,6 +775,58 @@ function completedRows(rows, completed) {
     }));
 }
 
+async function openException(page, id, label) {
+    await page.goto(base + '/admin/permit-treasury/exceptions');
+    await page.getByRole('heading', { name: 'Treasury exceptions', exact: true }).waitFor();
+    const rows = await reconciliationRows(page);
+    const row = rows[id];
+    assert.ok(row?.text.includes(label), 'Missing ' + label + ' for #' + id + ': ' + JSON.stringify(rows));
+    return row;
+}
+
+async function assertExceptionCleared(page, id) {
+    await page.goto(base + '/admin/permit-treasury/exceptions');
+    await page.getByRole('heading', { name: 'Treasury exceptions', exact: true }).waitFor();
+    assert.equal((await reconciliationRows(page))[id], undefined);
+}
+
+async function rehearsePaymentExceptions(pages, application, payment) {
+    const { admin, verifier, customer } = pages;
+    const paymentCheck = '/admin/permit-payments/' + payment + '/reconcile';
+    const collection = '/admin/permit-treasury/' + payment + '/collection';
+    await admin.goto(base + '/admin/permit-treasury');
+    assert.ok((await submitWrite(admin, paymentCheck, {}, { 'X-Permit-Rehearsal-Short-Payment': '1' })).ok());
+    const mismatch = await openException(verifier, application, 'Payment evidence mismatch');
+    assert.ok(mismatch.text.includes('₱924.99 reported by provider'));
+    assert.ok(mismatch.text.includes('Invoice pending'));
+    await rejectWrite(verifier, collection, /fully provider-confirmed payment/i);
+    await customer.reload();
+    assert.equal(await customer.getByRole('img', { name: 'QR Ph payment instructions' }).count(), 0);
+    await screenshot(verifier, 'treasury-exception-payment-mismatch.png');
+
+    await verifier.goto(base + '/admin/permit-treasury/' + payment);
+    const recheck = button(verifier, 'Recheck provider evidence');
+    await verifier.route('**' + paymentCheck, route => route.continue({
+        headers: { ...route.request().headers(), 'X-Permit-Rehearsal-Invoice-Unavailable': '1' },
+    }));
+    await recheck.click();
+    await verifier.unroute('**' + paymentCheck);
+    const missing = await openException(verifier, application, 'Paid invoice missing or invalid');
+    assert.ok(missing.text.includes('₱925.00 confirmed'));
+    assert.ok(missing.text.includes('No linked invoice'));
+    await rejectWrite(verifier, collection, /recover the paid Bagisto invoice/i);
+    await screenshot(verifier, 'treasury-exception-missing-invoice.png');
+
+    await verifier.goto(base + '/admin/permit-treasury/' + payment);
+    await button(verifier, 'Recover Bagisto invoice').click();
+    await verifier.getByText(/Bagisto invoice recovered · Recorder Verifier/).waitFor();
+    await verifier.getByText(/Provider payment confirmed · Recorder Verifier/).waitFor();
+    await verifier.getByText(/Payment held for review · Recorder Preparer/).waitFor();
+    assert.ok((await submitWrite(verifier, paymentCheck)).ok());
+    await screenshot(verifier, 'treasury-exception-payment-audit.png');
+    await assertExceptionCleared(verifier, application);
+}
+
 async function finishTreasuryHandoff(pages, scenario, payment, completed) {
     const receiver = pages.verifier;
     const report = receiver.url();
@@ -747,14 +834,18 @@ async function finishTreasuryHandoff(pages, scenario, payment, completed) {
     const before = completedRows(rows, completed);
     const pending = rows[scenario.id];
     assert.match(pending?.text || '', /QR Ph awaiting payment/);
-    const assessmentUrl = pending.links.find(url => /\/permit-assessments\/\d+$/.test(url));
-    assert.ok(assessmentUrl);
-    await receiver.goto(new URL(assessmentUrl, base).href);
-    const check = button(receiver, 'Check provider payment status');
-    const checkUrl = '/admin/permit-payments/' + payment + '/reconcile';
-    await check.click();
-    await receiver.getByText('Provider confirmation is recorded.', { exact: false }).waitFor();
-    assert.ok((await submitWrite(receiver, checkUrl)).ok());
+    if (treasuryExceptions) {
+        await rehearsePaymentExceptions(pages, scenario.id, payment);
+    } else {
+        const assessmentUrl = pending.links.find(url => /\/permit-assessments\/\d+$/.test(url));
+        assert.ok(assessmentUrl);
+        await receiver.goto(new URL(assessmentUrl, base).href);
+        const check = button(receiver, 'Check provider payment status');
+        const checkUrl = '/admin/permit-payments/' + payment + '/reconcile';
+        await check.click();
+        await receiver.getByText('Provider confirmation is recorded.', { exact: false }).waitFor();
+        assert.ok((await submitWrite(receiver, checkUrl)).ok());
+    }
     await receiver.goto(report);
     const confirmed = (await reconciliationRows(receiver))[scenario.id];
     for (const value of ['₱925.00 confirmed', '₱925.00 · Paid', 'Official receipt pending', 'Release pending receipt']) {
@@ -798,7 +889,11 @@ async function selectRenewalFee(admin, minor) {
         '      code: RIVERGLEN-SHARED-STORE-DEVELOPMENT',
         '      rounding: half_up',
         '      bands:',
-        '        - { min_minor: 0, max_minor: null, base_minor: ' + minor + ' }',
+        '        - { min_minor: 0, max_minor: null, base_minor: ' + (treasuryExceptions ? minor - 2500 : minor) + ' }',
+        ...(treasuryExceptions ? [
+            '    other_fees:',
+            '      processing: { label: Renewal processing fee, amount_minor: 2500 }',
+        ] : []),
     ].join('\n'));
     await field(admin, 'samples').fill('MAYOR-MANUFACTURER-1: 100000.00');
     await button(admin, 'Preview renewal assessment').click();
@@ -854,7 +949,7 @@ async function renewReleasedBusiness(pages, originalId, priorPermit) {
     validFrom.setUTCDate(validFrom.getUTCDate() + 1);
     await fulfillBaseline(pages, {
         id: application, project: 'Riverglen Test Manufacturer', code: 'renewal', fee: '525.00',
-        sku: 'DEV-RENEWAL-BUSINESS-TAX', line: /Business tax/i, priorPermit,
+        sku: 'DEV-RENEWAL-BUSINESS-TAX', line: /Business tax/i, priorPermit, splitReceipts: treasuryExceptions, preparer: admin,
         dates: { valid_from: validFrom.toISOString().slice(0, 10), valid_until: validUntil.toISOString().slice(0, 10) },
     });
     await customer.goto(base + '/business-permits');
@@ -1463,6 +1558,9 @@ async function renewReleasedBusiness(pages, originalId, priorPermit) {
                     { id: renewal.application, service: 'Business Permit Renewal', revision: renewal.revision, amount: '525.00', code: 'RENEWAL' },
                 ].map(entry => ({
                     ...entry, permit: 'TEST-' + entry.code + '-' + entry.id, receipt: 'TEST-' + entry.code + '-OR-' + entry.id,
+                    ...(treasuryExceptions && entry.code === 'RENEWAL' ? {
+                        receipts: [['TEST-RENEWAL-OR-' + entry.id, '500.00'], ['TEST-RENEWAL-OR-' + entry.id + '-PROCESSING', '25.00']],
+                    } : {}),
                 }));
                 await verifyReconciliation(unassigned, otherCustomer, [
                     ...completed,

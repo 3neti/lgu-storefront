@@ -48,12 +48,13 @@ $guardedWorkflow = $demolitionTreasury || $demolitionIssued || $demolitionApprov
 $fourServices = getenv('PERMIT_RECORDING_FOUR_SERVICES') === '1' && getenv('PERMIT_RECORDING_PROFILE') === 'demolition-permit';
 $fulfillAll = $fourServices && getenv('PERMIT_RECORDING_FULFILL_ALL') === '1';
 $renewBusiness = $fulfillAll && getenv('PERMIT_RECORDING_RENEW_BUSINESS') === '1';
+$treasuryExceptions = $renewBusiness && getenv('PERMIT_RECORDING_TREASURY_HANDOFF') === '1' && getenv('PERMIT_RECORDING_TREASURY_EXCEPTIONS') === '1';
 $fixturePath = $directory.'/Building rehearsal fixture.json';
 if (($argv[1] ?? '') === 'setup') {
     if (Product::query()->exists() || DB::table('business_permit_applications')->exists() || app(BuildingPermits::class)->selected() || app(ExcavationPermits::class)->selected() || app(DemolitionPermits::class)->selected()) {
         throw new RuntimeException('The Building Permit browser rehearsal must start with an empty catalogue and no applications or selected rules.');
     }
-    $fixture = DB::transaction(function () use ($riverglen, $excavation, $demolition, $guardedWorkflow, $fourServices, $fulfillAll, $renewBusiness) {
+    $fixture = DB::transaction(function () use ($riverglen, $excavation, $demolition, $guardedWorkflow, $fourServices, $fulfillAll, $renewBusiness, $treasuryExceptions) {
         $staff = DB::table('admins')->pluck('id', 'email');
         $municipality = ($riverglen || $excavation || $demolition) ? 'riverglen-development' : 'building-browser';
         $office = DB::table('permit_offices')->insertGetId(['municipality_key' => $municipality, 'code' => 'engineering', 'name' => 'Engineering']);
@@ -113,6 +114,9 @@ if (($argv[1] ?? '') === 'setup') {
             $staffDefinition = $definitions->storeDraft($municipality, file_get_contents(app_path('Domain/BusinessPermits/Definitions/staff-permit.v3.yaml')), $staff['preparer@recording.test']);
             $definitions->publish($staffDefinition, $staff['preparer@recording.test']);
             $fixture['staffDefinition'] = $staffDefinition;
+        }
+        if ($treasuryExceptions) {
+            Product::factory()->virtual()->create(['sku' => 'DEV-RENEWAL-PROCESSING']);
         }
         if ($renewBusiness) {
             Product::factory()->virtual()->create(['sku' => 'DEV-RENEWAL-BUSINESS-TAX']);
@@ -390,7 +394,7 @@ if ($fulfillAll) {
             || (int) $renewalPin['revision_id'] !== $renewal['revision']
             || (int) $renewals->selectedRevisionId() !== $renewal['replacement']
             || $renewalPin['renewal']['declared_receipts_minor'] !== 10000000
-            || array_column($renewalPin['renewal_lines'], 'amount') !== ['525.00']) {
+            || array_column($renewalPin['renewal_lines'], 'amount') !== ($treasuryExceptions ? ['500.00', '25.00'] : ['525.00'])) {
             throw new RuntimeException('The shared-store renewal did not preserve its prior permit, signed receipts or pinned fee.');
         }
         $expected[$draft->id] = 52500;
@@ -403,18 +407,40 @@ if ($fulfillAll) {
         $expected[$handoff['application']] = 92500;
     }
     $proof = [];
+    $exceptionProof = [];
     foreach ($expected as $applicationId => $minor) {
         $approved = DB::table('business_permit_assessments')->where('application_id', $applicationId)->where('status', 'approved')->sole();
         app(AssessmentWorkflow::class)->assertApprovedSnapshot($approved);
         $paid = DB::table('business_permit_payment_requests')->where('assessment_id', $approved->id)->sole();
         $collected = DB::table('business_permit_collections')->where('payment_id', $paid->id)->sole();
-        $receipted = DB::table('business_permit_receipts')->where('collection_id', $collected->id)->sole();
+        $receiptQuery = DB::table('business_permit_receipts')->where('collection_id', $collected->id);
+        $split = $treasuryExceptions && $applicationId === $result['renewal']['application'];
+        $receipted = (clone $receiptQuery)->where('receipt_group', 'general')->sole();
+        $receiptCount = $receiptQuery->count();
+        if ($split) {
+            $lastReceipt = (clone $receiptQuery)->where('receipt_group', 'processing')->sole();
+            $verifierId = DB::table('admins')->where('email', 'verifier@recording.test')->value('id');
+            $preparerId = DB::table('admins')->where('email', 'preparer@recording.test')->value('id');
+            if ((int) $receipted->recorded_by !== (int) $preparerId || (int) $lastReceipt->recorded_by !== (int) $verifierId
+                || (int) $receipted->amount_minor !== 50000 || (int) $lastReceipt->amount_minor !== 2500
+                || ! $collected->receipt_completed_at) {
+                throw new RuntimeException('The final receipt group was not resolved by the second operator for the exact amount.');
+            }
+            $exceptionProof['receipt_groups'] = [
+                'application' => $applicationId,
+                'first_receipt' => $receipted->receipt_number,
+                'last_receipt' => $lastReceipt->receipt_number,
+                'resolved_by' => $lastReceipt->recorded_by_name,
+                'released_at' => $issued->released_at,
+            ];
+            echo "Verified distinct operators completed the two approved receipt groups.\n";
+        }
         $issued = DB::table('business_permit_authorizations')->where('application_id', $applicationId)->sole();
         $nativeOrder = app(PermitOrderWorkflow::class)->existing($approved->id, $approved->approved_hash);
         $nativeInvoice = $nativeOrder->invoices()->sole();
         if ((int) round($approved->submitted_total * 100) !== $minor || (int) $paid->amount_minor !== $minor
             || (int) $paid->provider_collected_minor !== $minor || (int) $collected->amount_minor !== $minor
-            || (int) $receipted->amount_minor !== $minor || ! $issued->released_at
+            || (int) $receiptQuery->sum('amount_minor') !== $minor || $receiptCount !== ($split ? 2 : 1) || ! $issued->released_at
             || (int) round($nativeOrder->grand_total * 100) !== $minor
             || (int) round($nativeInvoice->grand_total * 100) !== $minor || $nativeInvoice->state !== 'paid') {
             throw new RuntimeException('The four-service fulfillment amounts or release did not reconcile.');
@@ -430,6 +456,27 @@ if ($fulfillAll) {
                 || $receipted->receipt_number !== $handoff['receipt'] || $issued->permit_number !== $handoff['permit']) {
                 throw new RuntimeException('The second operator did not reconcile and receipt the same issued QR exactly once.');
             }
+            if ($treasuryExceptions) {
+                $events = DB::table('business_permit_payment_events')->where('payment_id', $paid->id);
+                $mismatch = (clone $events)->where('action', 'review_required')->sole();
+                $recovery = (clone $events)->where('action', 'invoice_recovered')->sole();
+                $preparerId = DB::table('admins')->where('email', 'preparer@recording.test')->value('id');
+                if ((int) $mismatch->actor_id !== (int) $preparerId || (int) $recovery->actor_id !== (int) $actor->id
+                    || $recovery->actor_type !== 'admin' || $mismatch->id >= $confirmation->id || $confirmation->id >= $recovery->id) {
+                    throw new RuntimeException('The exception resolution did not preserve the original hold and recovery actors.');
+                }
+                $exceptionProof['payment_mismatch'] = [
+                    'application' => $applicationId, 'payment' => (int) $paid->id,
+                    'hold_event' => $mismatch->id, 'confirmation_event' => $confirmation->id,
+                    'resolved_by' => $actor->name, 'confirmed_minor' => (int) $paid->provider_collected_minor,
+                ];
+                $exceptionProof['missing_invoice'] = [
+                    'application' => $applicationId, 'recovery_event' => $recovery->id,
+                    'invoice' => (int) $nativeInvoice->id, 'resolved_by' => $actor->name,
+                    'released_at' => $issued->released_at,
+                ];
+                echo "Verified the mismatch and invoice recovery audit, then exact reconciliation through release.\n";
+            }
             file_put_contents($directory.'/Treasury handoff audit.json', json_encode([
                 'application' => $applicationId, 'payment' => (int) $paid->id, 'provider_confirmation' => $confirmation->id,
                 'treasury_operator' => $actor->name, 'amount_minor' => $minor, 'invoice' => (int) $nativeInvoice->id,
@@ -442,6 +489,12 @@ if ($fulfillAll) {
             'application' => $applicationId, 'amount_minor' => $minor, 'invoice' => (int) $nativeInvoice->id,
             'receipt' => $receipted->receipt_number, 'permit' => $issued->permit_number,
         ];
+    }
+    if ($treasuryExceptions) {
+        if (count($exceptionProof) !== 3) {
+            throw new RuntimeException('The exception audit is missing one of its three resolutions.');
+        }
+        file_put_contents($directory.'/Treasury exception audit.json', json_encode($exceptionProof, JSON_THROW_ON_ERROR | JSON_PRETTY_PRINT).PHP_EOL);
     }
     file_put_contents($directory.'/Four-service fulfillment audit.json', json_encode($proof, JSON_THROW_ON_ERROR | JSON_PRETTY_PRINT).PHP_EOL);
     echo 'Verified reconciled assessments, payments, native invoices, receipts and releases for '.count($proof)." applications.\n";

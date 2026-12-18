@@ -8,8 +8,17 @@ use Webkul\Sales\Models\OrderItem;
 
 final class PermitReconciliationReport
 {
-    public function paginate(): LengthAwarePaginator
+    public function paginate(bool $exceptionsOnly = false): LengthAwarePaginator
     {
+        $paidInvoice = DB::table('order_items')
+            ->join('invoices', 'invoices.order_id', '=', 'order_items.order_id')
+            ->whereColumn('order_items.additional->permit_assessment_id', 'assessments.id')
+            ->whereColumn('order_items.additional->permit_assessment_hash', 'assessments.approved_hash')
+            ->whereColumn('invoices.grand_total', 'assessments.submitted_total')->where('invoices.state', 'paid');
+        $expectedInvoice = fn ($query) => $query->whereJsonContainsKey('pins.effective_rules->building')
+            ->orWhereJsonContainsKey('pins.effective_rules->renewal_lines')
+            ->orWhereJsonContainsKey('pins.effective_rules->fixed_business_lines');
+
         $rows = DB::table('business_permit_applications as applications')
             ->leftJoin('permit_application_rule_pins as pins', 'pins.application_id', '=', 'applications.id')
             ->leftJoin('business_permit_assessments as assessments', fn ($join) => $join
@@ -20,6 +29,11 @@ final class PermitReconciliationReport
             ->leftJoin('business_permit_authorizations as authorizations', 'authorizations.application_id', '=', 'applications.id')
             ->leftJoin('business_permit_issuances as issuances', 'issuances.authorization_id', '=', 'authorizations.id')
             ->where('applications.status', '!=', ApplicationStatus::Draft->value)
+            ->when($exceptionsOnly, fn ($query) => $query->where(fn ($exceptions) => $exceptions
+                ->where('payments.status', 'review_required')
+                ->orWhere(fn ($missing) => $missing->where('payments.status', 'provider_confirmed')
+                    ->where($expectedInvoice)->whereNotExists($paidInvoice))
+                ->orWhere(fn ($coverage) => $coverage->whereNotNull('collections.id')->whereNull('collections.receipt_completed_at'))))
             ->select([
                 'applications.id', 'applications.business_name', 'applications.fee_sku', 'applications.status',
                 'applications.renews_issuance_id', 'applications.renews_prior_import_id',
@@ -27,12 +41,14 @@ final class PermitReconciliationReport
                 'assessments.id as assessment_id', 'assessments.status as assessment_status',
                 'assessments.submitted_total', 'assessments.approved_hash',
                 'payments.id as payment_id', 'payments.status as payment_status', 'payments.amount_minor',
-                'payments.attempt_reference', 'payments.provider_collected_minor',
+                'payments.attempt_reference', 'payments.provider_collected_minor', 'payments.provider_target_minor',
                 'payments.provider_confirmed_at', 'collections.id as collection_id', 'collections.receipt_completed_at',
                 'adjustments.status as adjustment_status', 'adjustments.revised_minor',
                 'authorizations.id as authorization_id', 'authorizations.released_at',
                 'issuances.permit_number', 'issuances.id as issuance_id',
-            ])->orderByDesc('applications.id')->paginate(20);
+            ])->selectRaw('exists ('.$paidInvoice->toSql().') as paid_invoice', $paidInvoice->getBindings())
+            ->selectRaw("case when JSON_CONTAINS_PATH(pins.effective_rules, 'one', '$.building', '$.renewal_lines', '$.fixed_business_lines') then 1 else 0 end as expects_invoice")
+            ->orderByDesc('applications.id')->paginate(20);
 
         $assessmentIds = $rows->getCollection()->whereNotNull('approved_hash')->pluck('assessment_id');
         $items = OrderItem::with('order.invoices')->whereIn('additional->permit_assessment_id', $assessmentIds)
@@ -52,6 +68,11 @@ final class PermitReconciliationReport
                 ->filter(fn (OrderItem $item) => ($item->additional['permit_assessment_hash'] ?? null) === $row->approved_hash)
                 ->pluck('order')->filter()->unique('id');
             $row->receipts = $receipts->get($row->collection_id, collect());
+            $row->exceptions = array_filter([
+                $row->payment_status === 'review_required' ? 'Payment evidence mismatch' : null,
+                $row->payment_status === 'provider_confirmed' && $row->expects_invoice && ! $row->paid_invoice ? 'Paid invoice missing or invalid' : null,
+                $row->collection_id && ! $row->receipt_completed_at ? 'Incomplete receipt groups' : null,
+            ]);
 
             return $row;
         });

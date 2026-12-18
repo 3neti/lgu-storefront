@@ -13,6 +13,7 @@ use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
 use SimpleSoftwareIO\QrCode\Generator;
+use Webkul\Sales\Repositories\InvoiceRepository;
 
 if (php_sapi_name() !== 'cli-server' || getenv('APP_ENV') !== 'testing' || ! preg_match('/\Algu_recording_[a-f0-9]{12}\z/', getenv('DB_DATABASE') ?: '')) {
     http_response_code(403);
@@ -63,6 +64,17 @@ $app->singleton(XChangePartnerClient::class, fn () => new class extends XChangeP
 });
 Http::preventStrayRequests();
 $profile = getenv('PERMIT_RECORDING_PROFILE');
+if ($profile === 'demolition-permit' && getenv('PERMIT_RECORDING_TREASURY_EXCEPTIONS') === '1'
+    && ($_SERVER['HTTP_X_PERMIT_REHEARSAL_INVOICE_UNAVAILABLE'] ?? null) === '1') {
+    $app->bind(InvoiceRepository::class, fn () => new class(app()) extends InvoiceRepository
+    {
+        public function create(array $data, $invoiceState = null, $orderState = null)
+        {
+            throw new RuntimeException('Simulated invoice write failure.');
+        }
+    });
+}
+
 if (in_array($profile, ['building-browser', 'riverglen-building', 'excavation-permit', 'demolition-permit', 'demolition-corrections', 'demolition-approved-corrections', 'demolition-issued-qr', 'demolition-treasury', 'excavation-corrections', 'excavation-approved-corrections', 'excavation-issued-qr', 'excavation-treasury', 'building-corrections', 'building-approved-corrections', 'building-issued-qr', 'building-treasury'], true)) {
     $app->singleton(XChangePartnerClient::class, fn () => new class extends LocalPermitSimulation
     {
@@ -130,6 +142,14 @@ if (in_array($profile, ['building-browser', 'riverglen-building', 'excavation-pe
                     'is_fully_collected' => true, 'is_terminal' => true];
             }
             $result = parent::inquiry($payment, $code);
+            if (getenv('PERMIT_RECORDING_PROFILE') === 'demolition-permit'
+                && getenv('PERMIT_RECORDING_TREASURY_EXCEPTIONS') === '1'
+                && ($_SERVER['HTTP_X_PERMIT_REHEARSAL_SHORT_PAYMENT'] ?? null) === '1') {
+                $result['collected_total_minor']--;
+
+                return $result;
+            }
+
             if (! in_array(getenv('PERMIT_RECORDING_PROFILE'), ['building-issued-qr', 'excavation-issued-qr', 'demolition-issued-qr'], true)
                 || (int) DB::table('business_permit_assessments')->where('id', $payment->assessment_id)->value('revision') !== 1) {
                 return $result;

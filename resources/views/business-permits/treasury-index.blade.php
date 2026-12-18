@@ -3,7 +3,7 @@
     <div class="permit-admin">
         @include('business-permits.admin-nav')
 
-        <div class="flex flex-wrap items-start justify-between gap-3"><div><h1 class="permit-admin__title">Permit treasury</h1><p class="mt-2 permit-admin__muted">Payments, official receipts, and renewal corrections.</p></div><a class="secondary-button" href="{{ route('admin.permit-treasury.reconciliation') }}">Cross-service reconciliation</a></div>
+        <div class="flex flex-wrap items-start justify-between gap-3"><div><h1 class="permit-admin__title">Permit treasury</h1><p class="mt-2 permit-admin__muted">Payments, official receipts, and renewal corrections.</p></div><div class="flex flex-wrap gap-2"><a class="secondary-button" href="{{ route('admin.permit-treasury.reconciliation') }}">Cross-service reconciliation</a><a class="secondary-button" href="{{ route('admin.permit-treasury.exceptions') }}">Treasury exceptions</a></div></div>
         <section class="permit-admin__table">
             <table class="w-full text-left text-sm"><thead><tr class="border-b"><th class="p-2">Business</th><th class="p-2">Classification</th><th class="p-2">Amount</th><th class="p-2">Treasury status</th><th scope="col">Action</th></tr></thead><tbody>
                 @forelse ($payments as $payment)

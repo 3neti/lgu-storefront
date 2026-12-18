@@ -11,7 +11,7 @@
         @if ($errors->any())<div role="alert" class="permit-admin__notice permit-admin__notice--error">@foreach ($errors->all() as $error)<p>{{ $error }}</p>@endforeach</div>@endif
         @if ($record->status !== 'provider_confirmed')
             <section class="permit-admin__card">
-                <h2 class="text-lg font-semibold">{{ $project ? 'Original '.$project::NAME.' QR Ph' : 'Original renewal QR Ph' }}</h2>
+                <h2 class="text-lg font-semibold">{{ $project ? 'Original '.$project::NAME.' QR Ph' : 'QR Ph payment' }}</h2>
                 <p>Amount ₱{{ number_format($record->amount_minor / 100, 2) }} · {{ $record->attempt_reference }}</p>
                 @if ($record->status === 'closed_unpaid')
                     @if ($project)
@@ -24,11 +24,17 @@
                         <a href="{{ route('admin.permit-assessments.show', $record->assessment_id) }}">Open renewal assessment</a>
                     @endif
                 @else
-                    <p>Replacement checkout stays blocked until Treasury reconciles this request.</p>
+                    <p>Collection stays blocked until the provider confirms the exact approved amount.</p>
+                    @if ($record->status === 'review_required' && bouncer()->hasPermission('permit-payments'))
+                        <form method="POST" action="{{ route('admin.permit-payments.reconcile', $record->id) }}">
+                            @csrf
+                            <button class="primary-button" type="submit">Recheck provider evidence</button>
+                        </form>
+                    @endif
                     @if ($record->provider_checked_at)
                         <p>Last checked {{ $record->provider_checked_at }} UTC · Provider amount ₱{{ number_format($record->provider_collected_minor / 100, 2) }}</p>
                     @endif
-                    @if (app()->environment('local', 'testing') && ! app(\App\Domain\BusinessPermits\PilotActivation::class)->current())
+                    @if (($project || $isRenewal) && app()->environment('local', 'testing') && ! app(\App\Domain\BusinessPermits\PilotActivation::class)->current())
                         <form method="POST" action="{{ ($project ? route('admin.permit-treasury.service.reconcile', [$record->id, $project::SLUG]) : route('admin.permit-treasury.renewal-payment.reconcile', $record->id)) }}">
                             @csrf
                             <button class="primary-button" type="submit">Reconcile original QR for correction</button>
@@ -38,9 +44,21 @@
             </section>
         @else
         <section class="permit-admin__card"><h2 class="text-lg font-semibold">Provider-confirmed payment</h2><p class="mt-3">Amount: ₱{{ intdiv($record->amount_minor, 100) }}.{{ str_pad((string) ($record->amount_minor % 100), 2, '0', STR_PAD_LEFT) }}</p><p class="mt-2 text-sm">Reference: {{ $record->external_reference }}</p><p class="mt-2 text-sm">Provider confirmed: {{ $record->provider_confirmed_at }} UTC</p></section>
+        @if ($missingInvoice ?? false)
+            <section class="permit-admin__card">
+                <h2 class="text-lg font-semibold">Paid invoice missing or invalid</h2>
+                <p>Resolve the Bagisto invoice before recording collection.</p>
+                @if (bouncer()->hasPermission('permit-payments'))
+                    <form method="POST" action="{{ route('admin.permit-payments.reconcile', $record->id) }}">
+                        @csrf
+                        <button class="primary-button" type="submit">Recover Bagisto invoice</button>
+                    </form>
+                @endif
+            </section>
+        @endif
         <section class="permit-admin__card"><h2 class="text-lg font-semibold">Treasury collection</h2>
             @if ($collection)<p class="mt-3">Recorded by {{ $collection->recorded_by_name }} · {{ $collection->recorded_at }} UTC</p>
-            @else<p class="mt-3 text-sm">Record the provider-confirmed amount in the treasury workflow.</p><form class="mt-4" method="POST" action="{{ route('admin.permit-treasury.collect', $record->id) }}">@csrf<button class="primary-button" type="submit">Record collection</button></form>@endif
+            @elseif (! $missingInvoice)<p class="mt-3 text-sm">Record the provider-confirmed amount in the treasury workflow.</p><form class="mt-4" method="POST" action="{{ route('admin.permit-treasury.collect', $record->id) }}">@csrf<button class="primary-button" type="submit">Record collection</button></form>@endif
         </section>
         <section class="permit-admin__card"><h2 class="text-lg font-semibold">Official receipt</h2>
             @if ($collection)
@@ -166,6 +184,20 @@
                 </form>
             </section>
         @endif
+        @endif
+        @if ($paymentHistory->isNotEmpty())
+            <section class="permit-admin__card">
+                <h2 class="text-lg font-semibold">Payment activity</h2>
+                <ul class="mt-2 space-y-2">
+                    @foreach ($paymentHistory as $event)
+                        <li>{{ match ($event->action) {
+                            'review_required' => 'Payment held for review',
+                            'invoice_recovered' => 'Bagisto invoice recovered',
+                            default => 'Provider payment confirmed',
+                        } }} · {{ $event->name ?? ucfirst($event->actor_type).' #'.$event->actor_id }} · {{ $event->created_at }} UTC</li>
+                    @endforeach
+                </ul>
+            </section>
         @endif
     </div>
 </x-admin::layouts>

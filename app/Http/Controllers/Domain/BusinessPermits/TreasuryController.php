@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Domain\BusinessPermits;
 use App\Domain\BusinessPermits\BuildingPermits;
 use App\Domain\BusinessPermits\BusinessPermitApplication;
 use App\Domain\BusinessPermits\PaymentWorkflow;
+use App\Domain\BusinessPermits\PermitOrderWorkflow;
 use App\Domain\BusinessPermits\PermitReconciliationReport;
 use App\Domain\BusinessPermits\PilotActivation;
 use App\Domain\BusinessPermits\ReceiptGroups;
@@ -42,7 +43,12 @@ class TreasuryController extends Controller
 
     public function reconciliation(PermitReconciliationReport $report): View
     {
-        return view('business-permits.reconciliation', ['applications' => $report->paginate()]);
+        return view('business-permits.reconciliation', ['applications' => $report->paginate(), 'exceptionsOnly' => false]);
+    }
+
+    public function exceptions(PermitReconciliationReport $report): View
+    {
+        return view('business-permits.reconciliation', ['applications' => $report->paginate(exceptionsOnly: true), 'exceptionsOnly' => true]);
     }
 
     public function show(int $payment, RenewalTreasuryAdjustments $adjustments): View
@@ -50,7 +56,7 @@ class TreasuryController extends Controller
         $record = DB::table('business_permit_payment_requests as payments')
             ->join('business_permit_assessments as assessments', 'assessments.id', '=', 'payments.assessment_id')
             ->join('business_permit_applications as applications', 'applications.id', '=', 'assessments.application_id')
-            ->where('payments.id', $payment)->where(fn ($query) => $query->where('payments.status', 'provider_confirmed')
+            ->where('payments.id', $payment)->where(fn ($query) => $query->whereIn('payments.status', ['provider_confirmed', 'review_required'])
             ->orWhere(fn ($issued) => $issued->where(fn ($source) => $source->whereNotNull('applications.renews_issuance_id')->orWhereNotNull('applications.renews_prior_import_id')->orWhereIn('applications.fee_sku', array_map(fn ($service) => $service::SKU, BuildingPermits::services())))
                 ->whereNotNull('payments.attempt_reference')
                 ->whereIn('payments.status', ['awaiting_payment', 'review_required', 'closed_unpaid'])))
@@ -80,7 +86,13 @@ class TreasuryController extends Controller
             ? DB::table('permit_renewal_treasury_resolutions')->where('adjustment_id', $adjustment->id)->first()
             : null;
 
-        return view('business-permits.treasury-show', compact('record', 'collection', 'receipts', 'allocations', 'canAdjust', 'adjustment', 'activities', 'supplementalQr', 'supplementalReceipt', 'resolution'));
+        $missingInvoice = $record->status === 'provider_confirmed' && ! app(PermitOrderWorkflow::class)->hasRequiredInvoice($record);
+        $paymentHistory = DB::table('business_permit_payment_events as events')
+            ->leftJoin('admins', fn ($join) => $join->on('admins.id', '=', 'events.actor_id')->where('events.actor_type', 'admin'))
+            ->where('events.payment_id', $payment)->whereIn('events.action', ['review_required', 'provider_confirmed', 'invoice_recovered'])
+            ->orderBy('events.id')->get(['events.action', 'events.actor_type', 'events.actor_id', 'events.created_at', 'admins.name']);
+
+        return view('business-permits.treasury-show', compact('record', 'collection', 'receipts', 'allocations', 'canAdjust', 'adjustment', 'activities', 'supplementalQr', 'supplementalReceipt', 'resolution', 'paymentHistory', 'missingInvoice', 'isRenewal'));
     }
 
     public function collect(int $payment, TreasuryWorkflow $workflow): RedirectResponse

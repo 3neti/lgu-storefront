@@ -139,15 +139,19 @@ class PaymentWorkflow
                 abort_unless($eligible && $payment->attempt_reference && $payment->pay_code, 404);
             }
             if ($payment->status === 'provider_confirmed') {
-                app(PermitOrderWorkflow::class)->invoiceIfLinked($payment);
+                DB::transaction(function () use ($payment, $paymentId, $actorType, $actorId) {
+                    if (app(PermitOrderWorkflow::class)->invoiceIfLinked($payment)) {
+                        $this->record($paymentId, 'invoice_recovered', $actorType, $actorId);
+                    }
+                });
 
                 return;
             }
             if ($forCorrection && $payment->status === 'closed_unpaid') {
                 return;
             }
-            if ((! $forCorrection && $payment->status !== 'awaiting_payment')
-                || ($forCorrection && ! in_array($payment->status, ['awaiting_payment', 'review_required'], true)) || ! $payment->pay_code) {
+            $retryReview = $payment->status === 'review_required' && ($forCorrection || $actorType === 'admin');
+            if (($payment->status !== 'awaiting_payment' && ! $retryReview) || ! $payment->pay_code) {
                 throw ValidationException::withMessages(['payment' => 'Payment status is not available.']);
             }
             $this->requireDevelopmentSimulation($assessment, $pin);
