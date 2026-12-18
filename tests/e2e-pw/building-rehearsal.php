@@ -2,6 +2,7 @@
 
 use App\Domain\BusinessPermits\AssessmentWorkflow;
 use App\Domain\BusinessPermits\BuildingPermits;
+use App\Domain\BusinessPermits\ConfigurableWorkflowDefinition;
 use App\Domain\BusinessPermits\ExcavationPermits;
 use App\Domain\BusinessPermits\PermitOrderWorkflow;
 use App\Domain\BusinessPermits\PermitPdfTemplates;
@@ -34,25 +35,26 @@ $excavationIssued = getenv('PERMIT_RECORDING_PROFILE') === 'excavation-issued-qr
 $excavationTreasury = getenv('PERMIT_RECORDING_PROFILE') === 'excavation-treasury';
 $excavation = $excavationTreasury || $excavationIssued || $excavationApprovedCorrection || $excavationCorrection || getenv('PERMIT_RECORDING_PROFILE') === 'excavation-permit';
 $service = $excavation ? app(ExcavationPermits::class) : app(BuildingPermits::class);
+$guardedWorkflow = getenv('PERMIT_RECORDING_GUARDED_WORKFLOW') === '1';
 $fixturePath = $directory.'/Building rehearsal fixture.json';
 if (($argv[1] ?? '') === 'setup') {
     if (Product::query()->exists() || DB::table('business_permit_applications')->exists() || app(BuildingPermits::class)->selected() || app(ExcavationPermits::class)->selected()) {
         throw new RuntimeException('The Building Permit browser rehearsal must start with an empty catalogue and no applications or selected rules.');
     }
-    $fixture = DB::transaction(function () use ($riverglen, $excavation) {
+    $fixture = DB::transaction(function () use ($riverglen, $excavation, $guardedWorkflow) {
         $staff = DB::table('admins')->pluck('id', 'email');
         $municipality = ($riverglen || $excavation) ? 'riverglen-development' : 'building-browser';
         $office = DB::table('permit_offices')->insertGetId(['municipality_key' => $municipality, 'code' => 'engineering', 'name' => 'Engineering']);
         DB::table('permit_office_memberships')->insert(['office_id' => $office, 'admin_id' => $staff['approver@recording.test']]);
         $definitions = app(WorkflowDefinitionRepository::class);
-        $id = $definitions->storeDraft($municipality, file_get_contents(app_path('Domain/BusinessPermits/Definitions/office-permit.v1.yaml')), $staff['preparer@recording.test']);
+        $id = $definitions->storeDraft($municipality, file_get_contents(app_path('Domain/BusinessPermits/Definitions/office-permit.v'.($guardedWorkflow ? 2 : 1).'.yaml')), $staff['preparer@recording.test']);
         $definitions->publish($id, $staff['preparer@recording.test']);
         Product::factory()->virtual()->create(['sku' => BuildingPermits::SKU]);
         foreach (['building@recording.test', 'other-building@recording.test'] as $email) {
             Customer::factory()->create(['email' => $email, 'password' => Hash::make('RecordingOnly2026!'), 'status' => true, 'is_verified' => true]);
         }
 
-        $fixture = ['definition' => $id, 'engineering' => $staff['approver@recording.test'], 'today' => now()->toDateString()];
+        $fixture = ['definition' => $id, 'guardedWorkflow' => $guardedWorkflow, 'engineering' => $staff['approver@recording.test'], 'today' => now()->toDateString()];
         if ($excavation) {
             Product::factory()->virtual()->create(['sku' => ExcavationPermits::SKU]);
             $actor = $staff['preparer@recording.test'];
@@ -96,10 +98,11 @@ if (($argv[1] ?? '') === 'setup') {
     foreach ($service::DOCUMENTS as $kind => $label) {
         file_put_contents($directory.'/'.$kind.'.pdf', Pdf::loadHTML('<h1>Development specimen: '.$label.'</h1>')->output());
     }
-    if (in_array(getenv('PERMIT_RECORDING_PROFILE'), ['building-corrections', 'building-approved-corrections', 'building-issued-qr'], true)) {
+    if (in_array(getenv('PERMIT_RECORDING_PROFILE'), ['building-corrections', 'building-approved-corrections', 'building-issued-qr'], true)
+        || ($guardedWorkflow && getenv('PERMIT_RECORDING_PROFILE') === 'building-treasury')) {
         file_put_contents($directory.'/site_plan_revised.pdf', Pdf::loadHTML('<h1>Development specimen: revised site plan with lot dimensions</h1>')->output());
     }
-    if ($excavationCorrection || $excavationApprovedCorrection || $excavationIssued) {
+    if ($excavationCorrection || $excavationApprovedCorrection || $excavationIssued || ($guardedWorkflow && $excavationTreasury)) {
         file_put_contents($directory.'/site_restoration_plan_revised.pdf', Pdf::loadHTML('<h1>Development specimen: restoration plan with pavement reinstatement details</h1>')->output());
     }
     file_put_contents($fixturePath, json_encode($fixture, JSON_THROW_ON_ERROR));
@@ -122,6 +125,44 @@ $assessment = DB::table('business_permit_assessments')->where('application_id', 
 app(AssessmentWorkflow::class)->assertApprovedSnapshot($assessment);
 $snapshot = json_decode($assessment->snapshot_data, true, flags: JSON_THROW_ON_ERROR);
 $payment = DB::table('business_permit_payment_requests')->where('assessment_id', $assessment->id)->sole();
+if ($guardedWorkflow) {
+    $definition = DB::table('permit_workflow_definitions')->find($fixture['definition']);
+    $guardedOutcomes = [
+        'document_requested', 'document_replaced', 'payment_reconciliation_started', 'payment_closed_unpaid',
+        'superseded_for_document_correction', 'treasury_correction_opened', 'treasury_correction_reconciled',
+    ];
+    $tasks = DB::table('permit_workflow_tasks')->where('application_id', $application)
+        ->whereIn('outcome', $guardedOutcomes)->orderBy('sequence')->get(['step', 'outcome', 'evidence_id']);
+    $expect = match (true) {
+        $issuedOutcome === 'final_unpaid' => ['payment_reconciliation_started', 'payment_closed_unpaid', 'superseded_for_document_correction', 'document_replaced'],
+        $issuedOutcome !== null => ['payment_reconciliation_started'],
+        isset($result['treasury']) => ['document_requested', 'document_replaced', 'treasury_correction_opened', 'treasury_correction_reconciled'],
+        isset($result['oldAssessment']) => ['superseded_for_document_correction', 'document_replaced'],
+        isset($result['correction']) => ['document_requested', 'document_replaced'],
+        default => [],
+    };
+    $yaml = app(ConfigurableWorkflowDefinition::class)->validatePinned($definition->definition, $definition->definition_hash);
+    if ((int) $definition->version !== 2 || (int) $run->definition_id !== (int) $definition->id
+        || $run->definition_hash !== $definition->definition_hash || (int) $pin['definition_id'] !== (int) $definition->id
+        || $tasks->pluck('outcome')->all() !== $expect) {
+        throw new RuntimeException('The application did not execute the expected guarded transitions under its pinned workflow.');
+    }
+    foreach ($tasks as $task) {
+        $evidence = match ($task->outcome) {
+            'payment_reconciliation_started', 'payment_closed_unpaid' => $result['issuedPayment'],
+            'treasury_correction_opened', 'treasury_correction_reconciled' => DB::table('permit_renewal_treasury_adjustments')->where('application_id', $application)->sole()->id,
+            default => $result['correction'],
+        };
+        if (! isset($yaml['steps'][$task->step]['guarded_transitions'][$task->outcome]) || (int) $task->evidence_id !== (int) $evidence) {
+            throw new RuntimeException('A guarded workflow task did not match its YAML source or evidence.');
+        }
+    }
+    file_put_contents($directory.'/Guarded workflow audit.json', json_encode([
+        'definition' => $definition->id, 'version' => $definition->version, 'hash' => $run->definition_hash, 'guarded_tasks' => $tasks,
+    ], JSON_THROW_ON_ERROR | JSON_PRETTY_PRINT).PHP_EOL);
+    echo "Verified the version 2 YAML pin and exact guarded transition evidence.\n";
+}
+
 if ($issuedOutcome === 'pending') {
     $order = app(PermitOrderWorkflow::class)->existing($assessment->id, $assessment->approved_hash);
     if ((int) $payment->id !== $result['issuedPayment'] || (int) $pin['revision_id'] !== $result['pinnedRevision']

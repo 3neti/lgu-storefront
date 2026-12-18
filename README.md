@@ -191,6 +191,12 @@ PERMIT_RECORDING_PROFILE=excavation-treasury tests/e2e-pw/record-permit-scenario
 
 The three Chromium cases start from ₱650.00. They verify the ₱50.00 supplemental payment or overpayment decision, wrong-amount release holds, duplicate-free retries, and the released permit’s public verification QR.
 
+### Guarded office workflow
+
+In **Workflow definitions**, load **Office coordination · corrections and holds** to preview the version 2 YAML. The flowchart shows the evidence required for each guarded transition. Document returns, replacement uploads, and payment holds can record an outcome while keeping the application at its current stage. A safely superseded approval returns to Engineering. Treasury corrections hold release until receipting or an exact Treasury decision reconciles the correction.
+
+Version 1 remains available for existing pins. To run a Building or Excavation Chromium profile against the guarded version, set `PERMIT_RECORDING_GUARDED_WORKFLOW=1`. The runner checks the live and published flowcharts and exports the pinned definition hash and guarded task evidence.
+
 ## Renewal calculator
 
 The renewal calculator uses the adopted gross receipts for one activity and returns an itemized tax and fee estimate in centavos. The [Fresh Fish Retailer fixture](tests/Fixtures/renewal-fresh-fish.yaml) reproduces historical assessment CAL-2026-001 at ₱14,535.00, including ₱10,710.00 in business tax and ₱3,825.00 in other fees. The [Egg Dealer fixture](tests/Fixtures/renewal-egg-dealer.yaml) preserves the 23 fixed amounts and the final base-plus-rate formula from the legacy catalogue.

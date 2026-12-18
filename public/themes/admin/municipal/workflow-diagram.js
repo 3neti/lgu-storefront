@@ -16,10 +16,17 @@
         const edges = entries.flatMap((id, index) => Object.entries(workflow.steps[id].transitions)
             .map(([outcome, target]) => ({ index, outcome, target: positions.get(target) })));
         const nodeX = 20;
-        const nodeWidth = 325;
+        const guarded = entries.map(id => Object.entries(workflow.steps[id].guarded_transitions || {}));
+        const nodeWidth = guarded.some(transitions => transitions.length) ? 395 : 325;
         const nodeRight = nodeX + nodeWidth;
         const center = nodeX + nodeWidth / 2;
-        const y = row => 18 + row * 105;
+        const rows = [18];
+        guarded.forEach((transitions, index) => rows.push(rows[index] + 105 + transitions.length * 37));
+        const y = row => rows[row];
+        const returns = guarded.flatMap((transitions, index) => transitions.flatMap(([outcome, transition], offset) => {
+            const target = positions.get(transition.target);
+            return target !== index ? [{ outcome, index, target, offset }] : [];
+        }));
         const chain = edges.filter(edge => edge.target === edge.index + 1);
         const branches = edges.filter(edge => edge.target !== edge.index + 1);
         const namespace = 'http://www.w3.org/2000/svg';
@@ -31,8 +38,9 @@
             return node;
         };
         const svg = document.createElementNS(namespace, 'svg');
-        const width = nodeRight + (branches.length ? 160 + branches.length * 24 : 24);
-        const height = y(entries.length - 1) + 86;
+        const lanes = branches.length + returns.length;
+        const width = nodeRight + (lanes ? 160 + lanes * 24 : 24);
+        const height = y(entries.length) - 19;
         svg.setAttribute('width', width);
         svg.setAttribute('height', height);
         svg.setAttribute('role', 'img');
@@ -48,7 +56,7 @@
                 class: 'workflow-edge', d: `M ${center} ${y(edge.index) + 68} V ${y(edge.target) - 1}`,
                 'marker-end': 'url(#permit-workflow-arrow)',
             });
-            add(svg, 'text', { class: 'workflow-outcome', x: center + 9, y: y(edge.index) + 90 }, slug(edge.outcome));
+            add(svg, 'text', { class: 'workflow-outcome', x: center + 9, y: y(edge.target) - 15 }, slug(edge.outcome));
         }
         branches.forEach((edge, lane) => {
             const x = nodeRight + 134 + lane * 24;
@@ -59,6 +67,16 @@
                 'marker-end': 'url(#permit-workflow-arrow)',
             });
             add(svg, 'text', { class: 'workflow-outcome', x: nodeRight + 7, y: top - 5 }, slug(edge.outcome));
+        });
+        returns.forEach((edge, lane) => {
+            const x = nodeRight + 134 + (branches.length + lane) * 24;
+            const top = y(edge.index) + 89 + edge.offset * 37;
+            const bottom = y(edge.target) + 54;
+            add(svg, 'path', {
+                class: 'workflow-edge workflow-guard-edge',
+                d: `M ${nodeRight} ${top} H ${x} V ${bottom} H ${nodeRight + 1}`,
+                'marker-end': 'url(#permit-workflow-arrow)',
+            });
         });
         entries.forEach((id, index) => {
             const step = workflow.steps[id];
@@ -72,6 +90,14 @@
             add(node, 'text', { class: 'workflow-title', x: nodeX + 12, y: top + 20 }, `${id === workflow.start ? 'Start · ' : ''}${slug(id)}`);
             add(node, 'text', { x: nodeX + 12, y: top + 39 }, slug(step.action));
             add(node, 'text', { x: nodeX + 12, y: top + 56 }, `Assigned to ${slug(step.assigned_to)}`);
+            guarded[index].forEach(([outcome, transition], offset) => {
+                const guardTop = top + 73 + offset * 37;
+                const rule = add(node, 'g', { 'data-workflow-guard': outcome, 'data-workflow-target': transition.target });
+                add(rule, 'rect', { class: 'workflow-guard', x: nodeX, y: guardTop, width: nodeWidth, height: 32, rx: 5 });
+                const target = transition.target === id ? 'stay here' : slug(transition.target);
+                add(rule, 'text', { x: nodeX + 10, y: guardTop + 12 }, `${slug(outcome)} → ${target}`);
+                add(rule, 'text', { class: 'workflow-guard-condition', x: nodeX + 10, y: guardTop + 25 }, `Requires ${slug(transition.guard)}`);
+            });
         });
         canvas.replaceChildren(svg);
     }

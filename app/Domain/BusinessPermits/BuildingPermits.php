@@ -111,7 +111,8 @@ class BuildingPermits
         $validator = app(ConfigurableWorkflowDefinition::class);
         $configured = $validator->validatePinned($definition->definition, $definition->definition_hash);
         $required = $validator->validate(file_get_contents(app_path('Domain/BusinessPermits/Definitions/office-permit.v1.yaml')));
-        $this->require($configured['start'] === $required['start'] && $configured['steps'] == $required['steps'],
+        $lifecycle = array_map(fn ($step) => array_diff_key($step, ['guarded_transitions' => true]), $configured['steps']);
+        $this->require($configured['start'] === $required['start'] && $lifecycle == $required['steps'],
             'Use the standard office-coordination steps and transitions for '.static::NAME.'.');
         $office = DB::table('permit_offices')->where('municipality_key', $definition->municipality_key)
             ->where('code', 'engineering')->where('active', true)->value('id');

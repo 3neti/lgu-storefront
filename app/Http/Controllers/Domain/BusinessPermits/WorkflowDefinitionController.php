@@ -21,6 +21,7 @@ class WorkflowDefinitionController
         'staff' => ['Staff review', 'staff-permit.v1.yaml'],
         'ipil-rehearsal' => ['Staff review · Ipil rehearsal', 'staff-permit.v2.yaml'],
         'office' => ['Office coordination', 'office-permit.v1.yaml'],
+        'office-guarded' => ['Office coordination · corrections and holds', 'office-permit.v2.yaml'],
         'instant' => ['Self-service with municipal system actor', 'instant-permit.v2.yaml'],
     ];
 

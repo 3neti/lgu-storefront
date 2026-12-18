@@ -59,3 +59,24 @@ test('a draft graph rejects unknown actions, targets and unreachable or trapped 
         expect(fn () => (new ConfigurableWorkflowDefinition)->validate($draft))->toThrow(RuntimeException::class);
     }
 });
+
+test('office permit guards accept only the registered outcomes and safe targets', function () {
+    $file = dirname(__DIR__, 2).'/app/Domain/BusinessPermits/Definitions/office-permit.v';
+    $validator = new ConfigurableWorkflowDefinition;
+    $legacy = $validator->validate(file_get_contents($file.'1.yaml'));
+    $yaml = file_get_contents($file.'2.yaml');
+    $guarded = $validator->validate($yaml);
+
+    expect($legacy['steps']['payment'])->not->toHaveKey('guarded_transitions')
+        ->and($guarded['steps']['payment']['guarded_transitions']['superseded_for_document_correction'])
+        ->toBe(['target' => 'orders', 'guard' => 'approval_superseded_safely']);
+
+    foreach ([
+        str_replace('guard: approval_superseded_safely', 'guard: always', $yaml),
+        str_replace('target: orders, guard: approval_superseded_safely', 'target: issue, guard: approval_superseded_safely', $yaml),
+        str_replace("      payment_closed_unpaid: {target: payment, guard: provider_closed_unpaid}\n", '', $yaml),
+        str_replace('workflow: office_permit', 'workflow: staff_permit', $yaml),
+    ] as $invalid) {
+        expect(fn () => $validator->validate($invalid))->toThrow(RuntimeException::class);
+    }
+});

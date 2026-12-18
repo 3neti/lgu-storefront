@@ -159,11 +159,14 @@ class PaymentWorkflow
             app(PermitOrderWorkflow::class)->checkBeforePayment($assessment);
             // The existing correction hold timestamp is shared across permit workflows.
             if ($forCorrection && ! $payment->renewal_correction_started_at) {
-                DB::transaction(function () use ($paymentId, $actorId) {
+                DB::transaction(function () use ($paymentId, $actorId, $assessment, $pin) {
                     DB::table('business_permit_payment_requests')->where('id', $paymentId)->update([
                         'renewal_correction_started_at' => now(), 'qr_image' => null, 'updated_at' => now(),
                     ]);
                     $this->record($paymentId, 'renewal_correction_check_started', 'admin', $actorId);
+                    if (isset($pin['building'])) {
+                        app(StaffWorkflowExecution::class)->recordGuarded((int) $assessment->application_id, 'payment_reconciliation_started', $paymentId);
+                    }
                 });
             }
             try {
@@ -178,12 +181,15 @@ class PaymentWorkflow
             // A terminal flag or a locally expired QR alone does not prove the provider has closed the payment.
             if ($forCorrection && $target === (int) $payment->amount_minor && $received === 0 && ! $full
                 && $collection['is_terminal'] && ($collection['cannot_accept_payment'] ?? false) === true) {
-                DB::transaction(function () use ($paymentId, $actorId, $target) {
+                DB::transaction(function () use ($paymentId, $actorId, $target, $assessment, $pin) {
                     DB::table('business_permit_payment_requests')->where('id', $paymentId)->update([
                         'status' => 'closed_unpaid', 'qr_image' => null, 'provider_target_minor' => $target,
                         'provider_collected_minor' => 0, 'provider_checked_at' => now(), 'updated_at' => now(),
                     ]);
                     $this->record($paymentId, 'provider_closed_unpaid', 'admin', $actorId);
+                    if (isset($pin['building'])) {
+                        app(StaffWorkflowExecution::class)->recordGuarded((int) $assessment->application_id, 'payment_closed_unpaid', $paymentId);
+                    }
                 });
 
                 return;

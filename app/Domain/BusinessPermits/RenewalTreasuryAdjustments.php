@@ -106,7 +106,7 @@ final class RenewalTreasuryAdjustments
                 'revision_fingerprint' => $revision->fingerprint, 'receipt_ids' => $receipts->pluck('id')->values()->all(),
             ], JSON_THROW_ON_ERROR);
 
-            return DB::table('permit_renewal_treasury_adjustments')->insertGetId([
+            $id = DB::table('permit_renewal_treasury_adjustments')->insertGetId([
                 'payment_id' => $paymentId, 'application_id' => $application->id, 'collection_id' => $collection->id,
                 'revision_id' => $revision->id, 'assessment_hash' => $assessment->approved_hash,
                 'evidence' => $evidence, 'evidence_hash' => hash('sha256', $evidence),
@@ -115,6 +115,11 @@ final class RenewalTreasuryAdjustments
                 'reason' => $reason, 'recorded_by' => $actorId, 'recorded_by_name' => $actorName,
                 'created_at' => now(), 'updated_at' => now(),
             ]);
+            if ($service) {
+                app(StaffWorkflowExecution::class)->recordGuarded($application->id, 'treasury_correction_opened', $id);
+            }
+
+            return $id;
         });
     }
 
@@ -218,6 +223,9 @@ final class RenewalTreasuryAdjustments
                     'status' => 'reconciled', 'updated_at' => now(),
                 ]);
                 $this->releaseEvidence($applicationId, $payment, $collection, $original);
+                if (self::receiptGroup($adjustment) !== self::RECEIPT_GROUP) {
+                    app(StaffWorkflowExecution::class)->recordGuarded($applicationId, 'treasury_correction_reconciled', $adjustment->id);
+                }
 
                 return $id;
             });
@@ -270,6 +278,9 @@ final class RenewalTreasuryAdjustments
                     'status' => 'reconciled', 'updated_at' => now(),
                 ]);
                 $this->releaseEvidence($applicationId, $payment, $collection, $original);
+                if (self::receiptGroup($adjustment) !== self::RECEIPT_GROUP) {
+                    app(StaffWorkflowExecution::class)->recordGuarded($applicationId, 'treasury_correction_reconciled', $adjustment->id);
+                }
 
                 return $id;
             });

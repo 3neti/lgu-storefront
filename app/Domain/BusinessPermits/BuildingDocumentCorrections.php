@@ -39,7 +39,8 @@ final class BuildingDocumentCorrections
             $work = $this->engineeringWork($application, $actor);
             $this->require(! $this->pending($application) && (! $work->ordered_at || $this->awaitingRereview($application, $work->id)),
                 'Resolve the open document correction before requesting another.');
-            $this->recordRequest($application, $work->id, $actor, $actorName, $kind, $reason, service: $service);
+            $id = $this->recordRequest($application, $work->id, $actor, $actorName, $kind, $reason, service: $service);
+            $this->engine->recordGuarded($application, 'document_requested', $id);
         });
     }
 
@@ -129,6 +130,7 @@ final class BuildingDocumentCorrections
             DB::table('permit_building_document_corrections')->where('id', $correction)->update([
                 'replacement_pdf_base64' => base64_encode($bytes), 'replacement_hash' => $hash, 'resubmitted_at' => now(),
             ]);
+            $this->engine->recordGuarded($application, 'document_replaced', $correction);
         });
     }
 

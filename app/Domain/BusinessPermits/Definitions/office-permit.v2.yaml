@@ -1,0 +1,44 @@
+workflow: office_permit
+version: 2
+start: review
+steps:
+  review: {action: review_application, assigned_to: bplo, transitions: {approved: routing, changes_requested: amend}}
+  amend: {action: amend_application, assigned_to: applicant, transitions: {resubmitted: review}}
+  routing: {action: route_offices, assigned_to: bplo, transitions: {routed: orders}}
+  orders:
+    action: collect_office_orders
+    assigned_to: routed_offices
+    transitions: {completed: assess}
+    guarded_transitions:
+      document_requested: {target: orders, guard: open_document_request}
+      document_replaced: {target: orders, guard: replacement_pdf_saved}
+  assess: {action: prepare_assessment, assigned_to: assessor, transitions: {submitted: verify}}
+  verify: {action: verify_assessment, assigned_to: verifier, transitions: {verified: approve}}
+  approve: {action: approve_assessment, assigned_to: treasurer, transitions: {approved: payment}}
+  payment:
+    action: collect_payment
+    assigned_to: applicant
+    transitions: {confirmed: collection}
+    guarded_transitions:
+      payment_reconciliation_started: {target: payment, guard: issued_payment_on_hold}
+      payment_closed_unpaid: {target: payment, guard: provider_closed_unpaid}
+      superseded_for_document_correction: {target: orders, guard: approval_superseded_safely}
+  collection: {action: record_collection, assigned_to: treasury, transitions: {recorded: receipt}}
+  receipt: {action: record_official_receipt, assigned_to: treasury, transitions: {recorded: certifications}}
+  certifications:
+    action: certify_office_work
+    assigned_to: routed_offices
+    transitions: {certified: authorization}
+    guarded_transitions:
+      treasury_correction_opened: {target: certifications, guard: unreconciled_treasury_correction}
+      treasury_correction_reconciled: {target: certifications, guard: reconciled_treasury_correction}
+  authorization:
+    action: authorize_permit
+    assigned_to: permit_officer
+    transitions: {authorized: issue}
+    guarded_transitions:
+      treasury_correction_opened: {target: authorization, guard: unreconciled_treasury_correction}
+      treasury_correction_reconciled: {target: authorization, guard: reconciled_treasury_correction}
+  issue: {action: issue_permit, assigned_to: permit_officer, transitions: {issued: release}}
+  release: {action: release_permit, assigned_to: permit_officer, transitions: {released: done}}
+  done: {action: complete, assigned_to: system, transitions: {}}

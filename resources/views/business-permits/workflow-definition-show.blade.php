@@ -56,6 +56,10 @@
                                                 @empty
                                                     <span class="permit-admin__muted">End of workflow</span>
                                                 @endforelse
+                                                @foreach ($details['guarded_transitions'] ?? [] as $outcome => $transition)
+                                                    <div>{{ Str::headline($outcome) }} → {{ Str::headline($transition['target']) }}</div>
+                                                    <small>Requires {{ Str::lower(Str::headline($transition['guard'])) }}</small>
+                                                @endforeach
                                             </td>
                                         </tr>
                                     @endforeach

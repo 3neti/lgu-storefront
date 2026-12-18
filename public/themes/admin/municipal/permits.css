@@ -352,6 +352,9 @@
 .permit-workflow-canvas .workflow-title { font-size: 14px; font-weight: 650; }
 .permit-workflow-canvas .workflow-edge { fill: none; stroke: #557992; stroke-width: 1.5; }
 .permit-workflow-canvas .workflow-branch { stroke: #82633e; }
+.permit-workflow-canvas .workflow-guard { fill: #eff7f7; stroke: #7caaa8; }
+.permit-workflow-canvas .workflow-guard-edge { stroke-dasharray: 4 3; }
+.permit-workflow-canvas .workflow-guard-condition { font-size: 10px; fill: #365f60; }
 .permit-workflow-canvas .workflow-outcome { paint-order: stroke; stroke: #f6f9fc; stroke-width: 5px; stroke-linejoin: round; }
 
 @media (max-width: 1050px) {

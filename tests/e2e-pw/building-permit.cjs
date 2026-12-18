@@ -299,6 +299,36 @@ async function handoffRiverglenTemplate(page) {
     return templateId;
 }
 
+async function verifyGuardedFlowchart(admin) {
+    const graph = (page) => page.locator('[data-workflow-canvas] svg');
+    const expected = {
+        document_requested: 'orders',
+        document_replaced: 'orders',
+        payment_reconciliation_started: 'payment',
+        payment_closed_unpaid: 'payment',
+        superseded_for_document_correction: 'orders',
+        treasury_correction_opened: 'authorization',
+        treasury_correction_reconciled: 'authorization',
+    };
+    const assertGraph = async () => {
+        await graph(admin).waitFor();
+        for (const [event, target] of Object.entries(expected)) {
+            const rule = graph(admin).locator(
+                '[data-workflow-guard="' + event + '"][data-workflow-target="' + target + '"]'
+            );
+            assert.match(await rule.textContent(), /Requires/);
+        }
+    };
+    await admin.goto(base + '/admin/permit-workflow/definitions/create?template=office-guarded');
+    await assertGraph();
+    await admin.getByRole('status').filter({ hasText: 'Validation passed' }).waitFor();
+    await screenshot(admin, '00-guarded-workflow-live-editor.png');
+    await admin.goto(base + '/admin/permit-workflow/definitions/' + fixture.definition);
+    await assertGraph();
+    await admin.getByText('Published', { exact: true }).waitFor();
+    await screenshot(admin, '00-guarded-workflow-published.png');
+}
+
 async function login(browser, which, email) {
     const page = await browser.newPage();
     page.setDefaultTimeout(15000);
@@ -415,6 +445,7 @@ async function approveBuildingAssessment(admin, verifier, approver, customer, pr
     const browser = await chromium.launch();
     try {
         let admin = await login(browser, 'admin', 'preparer@recording.test');
+        if (fixture.guardedWorkflow) await verifyGuardedFlowchart(admin);
         let templateId = null;
         let commissioning = admin;
         if (riverglen || excavation) {
@@ -597,7 +628,7 @@ async function approveBuildingAssessment(admin, verifier, approver, customer, pr
             assert.ok(newApplication > Number(id));
             await screenshot(otherCustomer, '01b-new-excavation-application.png');
         }
-        let correction = corrections
+        let correction = corrections || (fixture.guardedWorkflow && treasuryCase)
             ? await replaceProjectDocument(
                   admin,
                   engineer,
