@@ -6,20 +6,26 @@ const { execFileSync } = require('node:child_process');
 const base = process.env.PERMIT_RECORDING_URL;
 const evidence = process.env.PERMIT_RECORDING_DIR;
 const excavationCorrection = process.env.PERMIT_RECORDING_PROFILE === 'excavation-corrections';
+const excavationApprovedCorrection = process.env.PERMIT_RECORDING_PROFILE === 'excavation-approved-corrections';
 const corrections = process.env.PERMIT_RECORDING_PROFILE === 'building-corrections' || excavationCorrection;
 const issuedOutcome =
     process.env.PERMIT_RECORDING_PROFILE === 'building-issued-qr'
         ? process.env.PERMIT_RECORDING_BUILDING_OUTCOME
         : null;
 const approvedCorrections =
-    process.env.PERMIT_RECORDING_PROFILE === 'building-approved-corrections' || issuedOutcome === 'final_unpaid';
+    process.env.PERMIT_RECORDING_PROFILE === 'building-approved-corrections' ||
+    excavationApprovedCorrection ||
+    issuedOutcome === 'final_unpaid';
 const treasuryCase =
     process.env.PERMIT_RECORDING_PROFILE === 'building-treasury'
         ? process.env.PERMIT_RECORDING_BUILDING_TREASURY
         : null;
 const fixture = JSON.parse(fs.readFileSync(path.join(evidence, 'Building rehearsal fixture.json')));
 const riverglen = process.env.PERMIT_RECORDING_PROFILE === 'riverglen-building';
-const excavation = excavationCorrection || process.env.PERMIT_RECORDING_PROFILE === 'excavation-permit';
+const excavation =
+    excavationApprovedCorrection ||
+    excavationCorrection ||
+    process.env.PERMIT_RECORDING_PROFILE === 'excavation-permit';
 const service = excavation ? 'Excavation Permit' : 'Building Permit';
 const servicePath = excavation ? '/services/excavation-permit' : '/services/building-permit';
 const primaryDocument = excavation ? ['Excavation plan', 'excavation_plan.pdf'] : ['Site plan', 'site_plan.pdf'];
@@ -148,18 +154,18 @@ async function replaceProjectDocument(
     paymentLink,
     project
 ) {
-    const reason = excavationCorrection
+    const reason = excavation
         ? 'Add pavement reinstatement details to the site restoration plan.'
         : 'Show the lot dimensions on the site plan.';
-    const kind = excavationCorrection ? 'site_restoration_plan' : 'site_plan';
-    const documentLabel = excavationCorrection ? 'Site restoration plan' : 'Site plan';
+    const kind = excavation ? 'site_restoration_plan' : 'site_plan';
+    const documentLabel = excavation ? 'Site restoration plan' : 'Site plan';
     const originalFile = kind + '.pdf';
     const replacementFile = kind + '_revised.pdf';
     await field(engineer, 'kind').selectOption(kind);
     await engineer.getByLabel('Reason for replacement', { exact: true }).fill(reason);
     await button(
         engineer,
-        approvedCorrections ? 'Return approved Building Permit for document correction' : 'Request document replacement'
+        approvedCorrections ? 'Return approved ' + service + ' for document correction' : 'Request document replacement'
     ).click();
     await engineer
         .getByText(
@@ -319,14 +325,20 @@ async function reconcileIssuedBuilding(customer, engineer, treasury, edit, offic
     await screenshot(customer, '03a-original-issued-qr.png');
 
     await engineer.goto(officeUrl);
-    const returnButton = button(engineer, 'Return approved Building Permit for document correction');
+    const returnButton = button(engineer, 'Return approved ' + service + ' for document correction');
     assert.equal(await returnButton.count(), 0);
     const denyReturn = () =>
-        rejectWrite(engineer, new URL(officeUrl).pathname, /Treasury must reconcile any issued QR Ph/i, 422, {
-            action: 'correct-approved-document',
-            kind: 'site_plan',
-            reason: 'Test attempted return before final unpaid confirmation.',
-        });
+        rejectWrite(
+            engineer,
+            new URL(officeUrl).pathname,
+            excavation ? /only before QR Ph is issued/i : /Treasury must reconcile any issued QR Ph/i,
+            422,
+            {
+                action: 'correct-approved-document',
+                kind: 'site_plan',
+                reason: 'Test attempted return before final unpaid confirmation.',
+            }
+        );
     await denyReturn();
     const treasuryPath = '/admin/permit-treasury/' + payment;
     await treasury.goto(base + '/admin/permit-treasury');
@@ -650,7 +662,11 @@ async function approveBuildingAssessment(admin, verifier, approver, customer, pr
             );
             await rejectWrite(engineer, approved.paymentEndpoint, /approved assessment|approved/i);
             await field(engineer, 'amount').fill('0.00');
-            await field(engineer, 'reference').fill('TEST-ENG-REREVIEW: Revised site plan accepted');
+            await field(engineer, 'reference').fill(
+                excavation
+                    ? 'TEST-ENG-REREVIEW: Revised restoration plan accepted'
+                    : 'TEST-ENG-REREVIEW: Revised site plan accepted'
+            );
             await button(engineer, 'Record Engineering re-review').click();
             await engineer.getByText(/Engineering re-review recorded.*TEST-ENG-REREVIEW/).waitFor();
             await screenshot(engineer, '03b-building-engineering-rereview.png');
@@ -680,17 +696,17 @@ async function approveBuildingAssessment(admin, verifier, approver, customer, pr
             if (approvedCorrections) {
                 await engineer.goto(officeUrl);
                 assert.equal(
-                    await button(engineer, 'Return approved Building Permit for document correction').count(),
+                    await button(engineer, 'Return approved ' + service + ' for document correction').count(),
                     0
                 );
                 await rejectWrite(
                     engineer,
                     new URL(officeUrl).pathname,
-                    /Treasury must reconcile any issued QR Ph/i,
+                    excavation ? /only before QR Ph is issued/i : /Treasury must reconcile any issued QR Ph/i,
                     422,
                     {
                         action: 'correct-approved-document',
-                        kind: 'site_plan',
+                        kind: excavation ? 'site_restoration_plan' : 'site_plan',
                         reason: 'Late return attempt for the rehearsal.',
                     }
                 );

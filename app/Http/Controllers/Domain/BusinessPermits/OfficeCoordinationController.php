@@ -7,7 +7,6 @@ use App\Domain\BusinessPermits\BuildingPermits;
 use App\Domain\BusinessPermits\OfficeAuthority;
 use App\Domain\BusinessPermits\OfficeCoordination;
 use App\Domain\BusinessPermits\OfficeTaskAssignments;
-use App\Domain\BusinessPermits\PaymentWorkflow;
 use App\Domain\BusinessPermits\PermitRulePin;
 use App\Domain\BusinessPermits\StaffWorkflowExecution;
 use Illuminate\Http\RedirectResponse;
@@ -86,19 +85,19 @@ class OfficeCoordinationController
             : collect();
         $buildingPending = $buildingHistory->firstWhere('resubmitted_at', null);
         $buildingRereview = $buildingHistory->contains(fn ($row) => $row->superseded_assessment_id && ! $row->reviewed_at);
-        $canReturnApprovedBuilding = false;
+        $canReturnApprovedProject = false;
         $buildingTreasuryPayment = null;
-        if ($building && $action === 'collect_payment' && $work->contains(fn ($item) => $item->may_act)) {
+        if ($projectService && $action === 'collect_payment' && $work->contains(fn ($item) => $item->may_act)) {
             $payment = DB::table('business_permit_payment_requests as payments')
                 ->join('business_permit_assessments as assessment', 'assessment.id', '=', 'payments.assessment_id')
                 ->where('assessment.application_id', $application)->where('assessment.status', 'approved')->first(['payments.*']);
-            $canReturnApprovedBuilding = PaymentWorkflow::canReturnForCorrection($payment);
-            if (! $canReturnApprovedBuilding && $payment?->attempt_reference && in_array($payment->status, ['awaiting_payment', 'review_required'], true)) {
+            $canReturnApprovedProject = app(BuildingDocumentCorrections::class)->canReturnAfterApproval($projectService, $payment);
+            if ($building && ! $canReturnApprovedProject && $payment?->attempt_reference && in_array($payment->status, ['awaiting_payment', 'review_required'], true)) {
                 $buildingTreasuryPayment = $payment->id;
             }
         }
 
-        return view('business-permits.staff.offices', compact('building', 'projectService', 'requiredBuildingDocuments', 'buildingHistory', 'buildingPending', 'buildingRereview', 'canReturnApprovedBuilding', 'buildingTreasuryPayment', 'correctionOptions', 'correction', 'application', 'municipality', 'offices', 'canRoute', 'work', 'action', 'canReassign', 'history'));
+        return view('business-permits.staff.offices', compact('projectService', 'requiredBuildingDocuments', 'buildingHistory', 'buildingPending', 'buildingRereview', 'canReturnApprovedProject', 'buildingTreasuryPayment', 'correctionOptions', 'correction', 'application', 'municipality', 'offices', 'canRoute', 'work', 'action', 'canReassign', 'history'));
     }
 
     public function update(Request $request, int $application, OfficeCoordination $coordination): RedirectResponse

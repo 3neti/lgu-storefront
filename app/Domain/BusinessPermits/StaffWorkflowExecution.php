@@ -58,7 +58,7 @@ class StaffWorkflowExecution
         $this->advance($run, $definition, $amend, 'superseded_for_correction', $evidenceId);
     }
 
-    public function returnBuildingFromPayment(int $applicationId, int $correctionId): void
+    public function returnProjectFromPayment(int $applicationId, int $correctionId): void
     {
         $run = DB::table('permit_workflow_runs')->where('application_id', $applicationId)->lockForUpdate()->first();
         $this->require($run && ! $run->completed_at);

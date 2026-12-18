@@ -73,10 +73,10 @@
                     <p>Certified · {{ $item->certification_note }}</p>
                 @endif
                 @php $canReviewDocuments = $action === 'collect_office_orders' && (! $item->ordered_at || $buildingRereview) && $item->may_act && ! $buildingPending; @endphp
-                @if ($projectService && $item->may_act && ($canReviewDocuments || $canReturnApprovedBuilding))
+                @if ($projectService && $item->may_act && ($canReviewDocuments || $canReturnApprovedProject))
                     <form method="POST" class="permit-admin__stack">
                         @csrf
-                        <input type="hidden" name="action" value="{{ $canReturnApprovedBuilding ? 'correct-approved-document' : 'correct-document' }}">
+                        <input type="hidden" name="action" value="{{ $canReturnApprovedProject ? 'correct-approved-document' : 'correct-document' }}">
                         <label>Document to replace
                             <select name="kind" required>
                                 <option value="">Choose a document</option>
@@ -86,7 +86,7 @@
                             </select>
                         </label>
                         <label>Reason for replacement <textarea name="reason" maxlength="2000" required></textarea></label>
-                        <div><button type="submit" class="secondary-button">{{ $canReturnApprovedBuilding ? 'Return approved Building Permit for document correction' : 'Request document replacement' }}</button></div>
+                        <div><button type="submit" class="secondary-button">{{ $canReturnApprovedProject ? 'Return approved '.$projectService::NAME.' for document correction' : 'Request document replacement' }}</button></div>
                     </form>
                 @endif
                 @if ($canReviewDocuments)

@@ -167,6 +167,14 @@ PERMIT_RECORDING_PROFILE=excavation-corrections tests/e2e-pw/record-permit-scena
 
 The Chromium profile returns the site restoration plan, compares both PDF versions, and verifies that payment is unavailable during the return, replacement review, and assessment approval. The original ₱650.00 revision remains pinned through release even after a replacement fee is published.
 
+After approval and before QR Ph issuance, Engineering can return an Excavation Permit document. The return supersedes the approval and cancels the prepared Bagisto checkout. Once the applicant uploads the replacement, Engineering re-reviews it and staff prepare, verify, and approve a new assessment under the original fee revision.
+
+```sh
+PERMIT_RECORDING_PROFILE=excavation-approved-corrections tests/e2e-pw/record-permit-scenario.sh
+```
+
+This Chromium profile replaces the restoration plan after approval, verifies the old checkout returns HTTP 410, and checks that the canceled order has zero invoices. The replacement assessment and single paid invoice each remain ₱650.00. The profile also rejects a return attempt after QR Ph is issued.
+
 ## Renewal calculator
 
 The renewal calculator uses the adopted gross receipts for one activity and returns an itemized tax and fee estimate in centavos. The [Fresh Fish Retailer fixture](tests/Fixtures/renewal-fresh-fish.yaml) reproduces historical assessment CAL-2026-001 at ₱14,535.00, including ₱10,710.00 in business tax and ₱3,825.00 in other fees. The [Egg Dealer fixture](tests/Fixtures/renewal-egg-dealer.yaml) preserves the 23 fixed amounts and the final base-plus-rate formula from the legacy catalogue.

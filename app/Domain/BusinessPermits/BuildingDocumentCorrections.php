@@ -43,14 +43,25 @@ final class BuildingDocumentCorrections
         });
     }
 
+    public function canReturnAfterApproval(BuildingPermits $service, ?object $payment): bool
+    {
+        if ($service::SKU === BuildingPermits::SKU) {
+            return PaymentWorkflow::canReturnForCorrection($payment);
+        }
+
+        return ! $payment || ($payment->status === 'ready' && $payment->pay_code === null && $payment->attempt_reference === null);
+    }
+
     public function requestAfterApproval(int $assessmentId, int $actor, string $actorName, string $kind, string $reason): void
     {
-        abort_unless($this->building->developmentEnabled() && isset(BuildingPermits::DOCUMENTS[$kind]), 404);
+        abort_unless($this->building->developmentEnabled(), 404);
         $paymentLock = null;
         try {
             DB::transaction(function () use ($assessmentId, $actor, $actorName, $kind, $reason, &$paymentLock) {
                 $applicationId = DB::table('business_permit_assessments')->where('id', $assessmentId)->value('application_id');
-                $application = BusinessPermitApplication::query()->where('fee_sku', BuildingPermits::SKU)->lockForUpdate()->findOrFail($applicationId);
+                $application = BusinessPermitApplication::query()->lockForUpdate()->findOrFail($applicationId);
+                $service = BuildingPermits::forSku($application->fee_sku);
+                abort_unless($service && isset($service::DOCUMENTS[$kind]), 404);
                 $assessment = DB::table('business_permit_assessments')->lockForUpdate()->find($assessmentId);
                 $work = $this->engineeringWork($application->id, $actor);
                 app(AssessmentWorkflow::class)->assertApprovedSnapshot($assessment);
@@ -60,13 +71,14 @@ final class BuildingDocumentCorrections
                     $lock = Cache::lock('permit-payment:'.$payment->id, 120);
                     $this->require($lock->get(), 'Payment is being processed. Retry after it finishes.');
                     $paymentLock = $lock;
-                    $this->require(PaymentWorkflow::canReturnForCorrection($payment),
-                        'Treasury must reconcile any issued QR Ph and confirm it is closed unpaid before returning the Building Permit.');
+                    $this->require($this->canReturnAfterApproval($service, $payment), $service::SKU === BuildingPermits::SKU
+                        ? 'Treasury must reconcile any issued QR Ph and confirm it is closed unpaid before returning the Building Permit.'
+                        : 'Excavation Permit documents can be returned after approval only before QR Ph is issued.');
                     app(PermitOrderWorkflow::class)->cancelUnpaidCheckout($assessment, $payment);
                 }
-                $correction = $this->recordRequest($application->id, $work->id, $actor, $actorName, $kind, $reason, $assessmentId);
+                $correction = $this->recordRequest($application->id, $work->id, $actor, $actorName, $kind, $reason, $assessmentId, $service);
                 DB::table('business_permit_assessments')->where('id', $assessmentId)->update(['status' => 'superseded', 'updated_at' => now()]);
-                $this->engine->returnBuildingFromPayment($application->id, $correction);
+                $this->engine->returnProjectFromPayment($application->id, $correction);
             });
         } finally {
             $paymentLock?->release();
