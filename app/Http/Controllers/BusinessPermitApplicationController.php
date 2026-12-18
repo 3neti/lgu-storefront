@@ -139,7 +139,9 @@ class BusinessPermitApplicationController extends Controller
 
         $officeTask = DB::table('permit_office_work as work')
             ->join('permit_office_routings as routing', 'routing.id', '=', 'work.routing_id')
-            ->where('routing.application_id', $businessPermit->id)->whereNull('work.ordered_at')
+            ->where('routing.application_id', $businessPermit->id)->where(fn ($waiting) => $waiting->whereNull('work.ordered_at')
+            ->orWhereExists(fn ($review) => $review->from('permit_building_document_corrections')
+                ->whereColumn('work_id', 'work.id')->whereNotNull('superseded_assessment_id')->whereNull('reviewed_at')))
             ->select('work.id', 'work.office_name')->first();
         $officeAssignment = $officeTask ? app(OfficeTaskAssignments::class)->current($officeTask->id) : null;
 

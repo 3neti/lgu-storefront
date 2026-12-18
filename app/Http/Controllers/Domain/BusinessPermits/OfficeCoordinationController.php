@@ -31,7 +31,8 @@ class OfficeCoordinationController
                 $item->action = $engine->currentAction($item->application_id);
 
                 return match ($item->action) {
-                    'collect_office_orders' => $item->ordered_at === null,
+                    'collect_office_orders' => $item->ordered_at === null
+                        || app(BuildingDocumentCorrections::class)->awaitingRereview($item->application_id, $item->id),
                     'certify_office_work' => $item->ordered_at !== null,
                     default => false,
                 };
@@ -80,14 +81,22 @@ class OfficeCoordinationController
             ? app(BuildingDocumentCorrections::class)->history($application)
             : collect();
         $buildingPending = $buildingHistory->firstWhere('resubmitted_at', null);
+        $buildingRereview = $buildingHistory->contains(fn ($row) => $row->superseded_assessment_id && ! $row->reviewed_at);
+        $canReturnApprovedBuilding = false;
+        if ($building && $action === 'collect_payment' && $work->contains(fn ($item) => $item->may_act)) {
+            $payment = DB::table('business_permit_payment_requests as payments')
+                ->join('business_permit_assessments as assessment', 'assessment.id', '=', 'payments.assessment_id')
+                ->where('assessment.application_id', $application)->where('assessment.status', 'approved')->first(['payments.*']);
+            $canReturnApprovedBuilding = ! $payment || ($payment->status === 'ready' && ! $payment->pay_code && ! $payment->attempt_reference);
+        }
 
-        return view('business-permits.staff.offices', compact('building', 'buildingHistory', 'buildingPending', 'correctionOptions', 'correction', 'application', 'municipality', 'offices', 'canRoute', 'work', 'action', 'canReassign', 'history'));
+        return view('business-permits.staff.offices', compact('building', 'buildingHistory', 'buildingPending', 'buildingRereview', 'canReturnApprovedBuilding', 'correctionOptions', 'correction', 'application', 'municipality', 'offices', 'canRoute', 'work', 'action', 'canReassign', 'history'));
     }
 
     public function update(Request $request, int $application, OfficeCoordination $coordination): RedirectResponse
     {
         $actor = auth()->guard('admin')->id();
-        $action = $request->validate(['action' => 'required|in:route,order,certify,reassign,correct-classification,correct-document'])['action'];
+        $action = $request->validate(['action' => 'required|in:route,order,certify,reassign,correct-classification,correct-document,correct-approved-document'])['action'];
         if ($action === 'route') {
             $data = $request->validate(['context' => 'required|string|max:255', 'instructions' => 'required|array', 'instructions.*' => 'nullable|string|max:255']);
             $coordination->route($application, $actor, $data['context'], array_filter($data['instructions'], fn ($value) => filled($value)));
@@ -100,6 +109,13 @@ class OfficeCoordinationController
             $coordination->correctClassification($application, (int) $data['office'], $actor, $data['sku'], $data['reason']);
 
             return redirect()->route('admin.business-permits.offices', $application)->with('status', 'Classification correction recorded.');
+        } elseif ($action === 'correct-approved-document') {
+            $data = $request->validate(['kind' => 'required|string', 'reason' => 'required|string|max:2000']);
+            $assessment = DB::table('business_permit_assessments')->where('application_id', $application)->where('status', 'approved')->first(['id']);
+            abort_unless($assessment, 404);
+            app(BuildingDocumentCorrections::class)->requestAfterApproval($assessment->id, (int) $actor, auth('admin')->user()->name, $data['kind'], $data['reason']);
+
+            return redirect()->route('admin.business-permits.offices', $application)->with('status', 'Approved assessment superseded. Document correction requested.');
         } elseif ($action === 'correct-document') {
             $data = $request->validate(['kind' => 'required|string', 'reason' => 'required|string|max:2000']);
             app(BuildingDocumentCorrections::class)->request($application, (int) $actor, auth('admin')->user()->name, $data['kind'], $data['reason']);

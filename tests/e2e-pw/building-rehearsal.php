@@ -46,7 +46,7 @@ if (($argv[1] ?? '') === 'setup') {
     foreach (BuildingPermits::DOCUMENTS as $kind => $label) {
         file_put_contents($directory.'/'.$kind.'.pdf', Pdf::loadHTML('<h1>Development specimen: '.$label.'</h1>')->output());
     }
-    if (getenv('PERMIT_RECORDING_PROFILE') === 'building-corrections') {
+    if (in_array(getenv('PERMIT_RECORDING_PROFILE'), ['building-corrections', 'building-approved-corrections'], true)) {
         file_put_contents($directory.'/site_plan_revised.pdf', Pdf::loadHTML('<h1>Development specimen: revised site plan with lot dimensions</h1>')->output());
     }
     file_put_contents($fixturePath, json_encode($fixture, JSON_THROW_ON_ERROR));
@@ -62,7 +62,7 @@ $result = json_decode(file_get_contents($directory.'/Building rehearsal result.j
 $application = $result['application'];
 $pin = app(PermitRulePin::class)->find($application);
 $run = DB::table('permit_workflow_runs')->where('application_id', $application)->sole();
-$assessment = DB::table('business_permit_assessments')->where('application_id', $application)->sole();
+$assessment = DB::table('business_permit_assessments')->where('application_id', $application)->where('status', 'approved')->sole();
 app(AssessmentWorkflow::class)->assertApprovedSnapshot($assessment);
 $snapshot = json_decode($assessment->snapshot_data, true, flags: JSON_THROW_ON_ERROR);
 $payment = DB::table('business_permit_payment_requests')->where('assessment_id', $assessment->id)->sole();
@@ -96,7 +96,7 @@ if ((int) $pin['revision_id'] !== $result['pinnedRevision']
     || hash_file('sha256', $directory.'/Building Permit.pdf') !== $issuance->pdf_hash) {
     throw new RuntimeException('The browser checkout, approved fees, office work, or released documents did not match the pinned Building Permit.');
 }
-if (getenv('PERMIT_RECORDING_PROFILE') === 'building-corrections') {
+if (in_array(getenv('PERMIT_RECORDING_PROFILE'), ['building-corrections', 'building-approved-corrections'], true)) {
     $correction = DB::table('permit_building_document_corrections')->where('application_id', $application)->sole();
     $original = hash_file('sha256', $directory.'/site_plan.pdf');
     $replacement = hash_file('sha256', $directory.'/site_plan_revised.pdf');
@@ -105,12 +105,32 @@ if (getenv('PERMIT_RECORDING_PROFILE') === 'building-corrections') {
         || (int) $correction->requested_by !== $fixture['engineering']
         || (int) $correction->work_id !== (int) $work->id
         || $correction->previous_hash !== $original || $correction->replacement_hash !== $replacement
-        || ! $correction->resubmitted_at || $work->ordered_at < $correction->resubmitted_at
+        || ! $correction->resubmitted_at || ($correction->reviewed_at ?? $work->ordered_at) < $correction->resubmitted_at
         || $pin['building']['document_hashes']['site_plan'] !== $original
         || $snapshot['building']['reviewed_document_hashes'] !== ['site_plan' => $replacement, 'proof_of_site_authority' => $authority]
         || hash('sha256', app(BuildingPermits::class)->document($application, 'site_plan', 'original')) !== $original) {
         throw new RuntimeException('Building correction evidence did not preserve the original and record the document Engineering reviewed.');
     }
     echo "Verified the requested site plan replacement, authorized actor, retained original, and revised assessment document fingerprint.\n";
+}
+if (getenv('PERMIT_RECORDING_PROFILE') === 'building-approved-corrections') {
+    $old = DB::table('business_permit_assessments')->find($result['oldAssessment']);
+    $oldPayment = DB::table('business_permit_payment_requests')->find($result['oldPayment']);
+    $oldOrder = app(PermitOrderWorkflow::class)->existing($old->id, $old->approved_hash);
+    $oldSnapshot = json_decode($old->snapshot_data, true, flags: JSON_THROW_ON_ERROR);
+    if ($old->status !== 'superseded' || $old->submitted_total !== '300.30'
+        || ! hash_equals($old->approved_hash, hash('sha256', $old->snapshot_data))
+        || isset($oldSnapshot['building']['reviewed_document_hashes'])
+        || $assessment->revision !== 2 || $oldPayment->status !== 'superseded'
+        || $oldPayment->pay_code !== null || $oldPayment->attempt_reference !== null
+        || $oldOrder->status !== 'canceled' || $oldOrder->invoices()->exists()
+        || (int) $correction->superseded_assessment_id !== (int) $old->id
+        || (int) $correction->reviewed_by !== $fixture['engineering']
+        || $correction->review_reference !== 'TEST-ENG-REREVIEW: Revised site plan accepted'
+        || DB::table('permit_workflow_tasks')->where('application_id', $application)
+            ->where('outcome', 'superseded_for_document_correction')->value('evidence_id') != $correction->id) {
+        throw new RuntimeException('The approved correction did not preserve the original assessment, close the old checkout, and record Engineering re-review.');
+    }
+    echo "Verified the canceled uninvoiced checkout, immutable superseded assessment, and re-reviewed replacement with one matching invoice.\n";
 }
 echo "Verified the pinned revision, completed Engineering and staff workflow, paid invoice, Treasury receipt, and released PDF. Live pilot inactive.\n";

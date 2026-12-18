@@ -49,6 +49,12 @@
                                     @else
                                         <span>Awaiting applicant replacement</span>
                                     @endif
+                                    @if ($entry->superseded_assessment_id)
+                                        <a href="{{ route('admin.permit-assessments.show', $entry->superseded_assessment_id) }}">Superseded assessment #{{ $entry->superseded_assessment_id }}</a>
+                                    @endif
+                                    @if ($entry->reviewed_at)
+                                        <p>Engineering re-review recorded · {{ $entry->review_reference }} · {{ $entry->reviewed_at }} UTC</p>
+                                    @endif
                                 </li>
                             @endforeach
                         </ul>
@@ -60,23 +66,24 @@
                 @if($item->certified_at)
                     <p>Certified · {{ $item->certification_note }}</p>
                 @endif
-                @if($action === 'collect_office_orders' && !$item->ordered_at && $item->may_act && ! $buildingPending)
-                    @if ($building)
-                        <form method="POST" class="permit-admin__stack">
-                            @csrf
-                            <input type="hidden" name="action" value="correct-document">
-                            <label>Document to replace
-                                <select name="kind" required>
-                                    <option value="">Choose a document</option>
-                                    @foreach (\App\Domain\BusinessPermits\BuildingPermits::DOCUMENTS as $kind => $label)
-                                        <option value="{{ $kind }}">{{ $label }}</option>
-                                    @endforeach
-                                </select>
-                            </label>
-                            <label>Reason for replacement <textarea name="reason" maxlength="2000" required></textarea></label>
-                            <div><button type="submit" class="secondary-button">Request document replacement</button></div>
-                        </form>
-                    @endif
+                @php $canReviewDocuments = $action === 'collect_office_orders' && (! $item->ordered_at || $buildingRereview) && $item->may_act && ! $buildingPending; @endphp
+                @if ($building && $item->may_act && ($canReviewDocuments || $canReturnApprovedBuilding))
+                    <form method="POST" class="permit-admin__stack">
+                        @csrf
+                        <input type="hidden" name="action" value="{{ $canReturnApprovedBuilding ? 'correct-approved-document' : 'correct-document' }}">
+                        <label>Document to replace
+                            <select name="kind" required>
+                                <option value="">Choose a document</option>
+                                @foreach (\App\Domain\BusinessPermits\BuildingPermits::DOCUMENTS as $kind => $label)
+                                    <option value="{{ $kind }}">{{ $label }}</option>
+                                @endforeach
+                            </select>
+                        </label>
+                        <label>Reason for replacement <textarea name="reason" maxlength="2000" required></textarea></label>
+                        <div><button type="submit" class="secondary-button">{{ $canReturnApprovedBuilding ? 'Return approved Building Permit for document correction' : 'Request document replacement' }}</button></div>
+                    </form>
+                @endif
+                @if ($canReviewDocuments)
                     @if ($correctionOptions && $item->assignment)
                         <form method="POST" class="permit-admin__disclosure permit-admin__stack">
                             @csrf
@@ -103,7 +110,7 @@
                         <input type="hidden" name="office" value="{{ $item->office_id }}">
                         <label>Amount in pesos (0.00 for no charge) <input name="amount" required placeholder="0.00"></label>
                         <label>Order reference or no-charge reason <input name="reference" required maxlength="255"></label>
-                        <button class="primary-button">Record office outcome</button>
+                        <button class="primary-button">{{ $buildingRereview ? 'Record Engineering re-review' : 'Record office outcome' }}</button>
                     </form>
                 @elseif($action === 'certify_office_work' && !$item->certified_at && $item->may_act)
                     <form method="POST" class="mt-3 flex flex-col gap-3">
@@ -119,7 +126,7 @@
                         'office' => 'Office inbox', 'officer' => 'Assigned officer', 'delegate' => 'Authorized delegate',
                         default => 'Waiting for an authorized assignment',
                     } }}</p>
-                    @if ($canReassign && (($action === 'collect_office_orders' && !$item->ordered_at) || ($action === 'certify_office_work' && !$item->certified_at)))
+                    @if ($canReassign && (($action === 'collect_office_orders' && (!$item->ordered_at || $buildingRereview)) || ($action === 'certify_office_work' && !$item->certified_at)))
                         <form method="POST" class="mt-3 flex flex-col gap-3">
                             @csrf
                             <input type="hidden" name="action" value="reassign">

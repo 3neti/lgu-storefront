@@ -6,6 +6,7 @@ const { execFileSync } = require('node:child_process');
 const base = process.env.PERMIT_RECORDING_URL;
 const evidence = process.env.PERMIT_RECORDING_DIR;
 const corrections = process.env.PERMIT_RECORDING_PROFILE === 'building-corrections';
+const approvedCorrections = process.env.PERMIT_RECORDING_PROFILE === 'building-approved-corrections';
 const fixture = JSON.parse(fs.readFileSync(path.join(evidence, 'Building rehearsal fixture.json')));
 const button = (page, name) => page.getByRole('button', { name });
 const field = (page, name) => page.locator(`[name="${name}"]`);
@@ -24,13 +25,14 @@ async function capturePdf(page, label, fileName) {
     return { url, file, text: execFileSync('pdftotext', ['-layout', file, '-'], { encoding: 'utf8' }) };
 }
 
-async function rejectWrite(page, endpoint, message) {
+async function rejectWrite(page, endpoint, message, status = 422, form) {
     const cookie = (await page.context().cookies(base)).find(({ name }) => name === 'XSRF-TOKEN');
     assert.ok(cookie, 'The browser session must have a CSRF cookie');
     const result = await page.request.post(base + endpoint, {
         headers: { Accept: 'application/json', 'X-XSRF-TOKEN': decodeURIComponent(cookie.value) },
+        form,
     });
-    assert.equal(result.status(), 422);
+    assert.equal(result.status(), status);
     assert.match(await result.text(), message);
 }
 
@@ -38,8 +40,18 @@ async function replaceSitePlan(admin, engineer, customer, otherCustomer, applica
     const reason = 'Show the lot dimensions on the site plan.';
     await field(engineer, 'kind').selectOption('site_plan');
     await engineer.getByLabel('Reason for replacement', { exact: true }).fill(reason);
-    await button(engineer, 'Request document replacement').click();
-    await engineer.getByText('Document correction requested.', { exact: true }).waitFor();
+    await button(
+        engineer,
+        approvedCorrections ? 'Return approved Building Permit for document correction' : 'Request document replacement'
+    ).click();
+    await engineer
+        .getByText(
+            approvedCorrections
+                ? 'Approved assessment superseded. Document correction requested.'
+                : 'Document correction requested.',
+            { exact: true }
+        )
+        .waitFor();
     const history = engineer.getByRole('region', { name: 'Document correction history' });
     await history.getByText('Awaiting applicant replacement', { exact: true }).waitFor();
     await history.getByText(reason, { exact: true }).waitFor();
@@ -110,6 +122,38 @@ async function login(browser, which, email) {
     await page.waitForURL((url) => !url.pathname.endsWith('/login'));
     return page;
 }
+async function approveBuildingAssessment(admin, verifier, approver, customer, project, paymentLink) {
+    await admin.goto(base + '/admin/permit-assessments');
+    const row = admin.getByRole('row').filter({ hasText: project });
+    await button(row, 'Start assessment').click();
+    await admin.waitForURL('**/admin/permit-assessments/*');
+    const assessmentUrl = admin.url();
+    const assessment = Number(new URL(assessmentUrl).pathname.split('/').at(-1));
+    const paymentEndpoint = '/admin/permit-assessments/' + assessment + '/payment';
+    await admin
+        .getByRole('row')
+        .filter({ hasText: 'Building Permit fee' })
+        .getByText('₱300.30', { exact: true })
+        .waitFor();
+    assert.equal(await button(admin, 'Prepare payment request').count(), 0);
+    await rejectWrite(admin, paymentEndpoint, /approved assessment|approved/i);
+    await button(admin, /Submit and lock/).click();
+    await verifier.goto(assessmentUrl);
+    await button(verifier, 'Verify snapshot').click();
+    await verifier.getByText(/Verified · Awaiting approval/).waitFor();
+    await rejectWrite(verifier, paymentEndpoint, /approved assessment|approved/i);
+    await customer.reload();
+    assert.equal(await paymentLink.count(), 0);
+    await screenshot(verifier, '03-payment-held-for-approval.png');
+
+    await approver.goto(assessmentUrl);
+    await button(approver, 'Approve assessment').click();
+    await approver.getByText('Submitted total: ₱300.30', { exact: true }).waitFor();
+    await button(approver, 'Prepare payment request').click();
+    await approver.getByText('Payment request prepared for the approved assessment.', { exact: true }).waitFor();
+    return { assessment, assessmentUrl, paymentEndpoint };
+}
+
 (async () => {
     const browser = await chromium.launch();
     try {
@@ -191,7 +235,7 @@ async function login(browser, which, email) {
 
         const otherCustomer = await login(browser, 'customer', 'other-building@recording.test');
         await otherCustomer.goto(base + '/business-permits');
-        const correction = corrections
+        let correction = corrections
             ? await replaceSitePlan(admin, engineer, customer, otherCustomer, id, officeUrl, paymentLink)
             : undefined;
 
@@ -199,37 +243,71 @@ async function login(browser, which, email) {
         await field(engineer, 'reference').fill('TEST-ENG-REVIEW: Site plan and authority reviewed');
         await button(engineer, 'Record office outcome').click();
         await engineer.getByText(/Office outcome.*TEST-ENG-REVIEW/).waitFor();
-        await admin.reload();
-        const assessmentRow = admin.getByRole('row').filter({ hasText: inputs['Project name'] });
-        await button(assessmentRow, 'Start assessment').click();
-        await admin.waitForURL('**/admin/permit-assessments/*');
-        const assessmentUrl = admin.url();
-        const assessment = new URL(assessmentUrl).pathname.split('/').at(-1);
-        const paymentEndpoint = '/admin/permit-assessments/' + assessment + '/payment';
-        const assessedLine = admin.getByRole('row').filter({ hasText: 'Building Permit fee' });
-        await assessedLine.getByText('₱300.30', { exact: true }).waitFor();
-        assert.equal(await button(admin, 'Prepare payment request').count(), 0);
-        await rejectWrite(admin, paymentEndpoint, /approved assessment|approved/i);
-        await button(admin, /Submit and lock/).click();
-        await unassigned.goto(assessmentUrl);
-        await button(unassigned, 'Verify snapshot').click();
-        await unassigned.getByText(/Verified · Awaiting approval/).waitFor();
-        await rejectWrite(unassigned, paymentEndpoint, /approved assessment|approved/i);
-        await customer.reload();
-        assert.equal(await paymentLink.count(), 0);
-        await screenshot(unassigned, '03-payment-held-for-approval.png');
-
-        await engineer.goto(assessmentUrl);
-        await button(engineer, 'Approve assessment').click();
-        await engineer.getByText('Submitted total: ₱300.30', { exact: true }).waitFor();
-        await button(engineer, 'Prepare payment request').click();
-        await engineer.getByText('Payment request prepared for the approved assessment.', { exact: true }).waitFor();
+        let approved = await approveBuildingAssessment(
+            admin,
+            unassigned,
+            engineer,
+            customer,
+            inputs['Project name'],
+            paymentLink
+        );
+        let oldAssessment;
+        let oldPayment;
+        let oldCheckout;
+        if (approvedCorrections) {
+            await customer.goto(edit);
+            await paymentLink.click();
+            oldCheckout = customer.url();
+            oldPayment = Number(new URL(oldCheckout).pathname.split('/').at(-1));
+            oldAssessment = approved.assessment;
+            await button(customer, /Generate QR Ph/).waitFor();
+            await screenshot(customer, '03a-approved-checkout-before-correction.png');
+            await customer.goto(edit);
+            await engineer.goto(officeUrl);
+            correction = await replaceSitePlan(admin, engineer, customer, otherCustomer, id, officeUrl, paymentLink);
+            assert.equal((await customer.request.get(oldCheckout)).status(), 410);
+            await rejectWrite(
+                customer,
+                new URL(oldCheckout).pathname + '/initiate',
+                /replaced after a correction/i,
+                410
+            );
+            await rejectWrite(engineer, approved.paymentEndpoint, /approved assessment|approved/i);
+            await field(engineer, 'amount').fill('0.00');
+            await field(engineer, 'reference').fill('TEST-ENG-REREVIEW: Revised site plan accepted');
+            await button(engineer, 'Record Engineering re-review').click();
+            await engineer.getByText(/Engineering re-review recorded.*TEST-ENG-REREVIEW/).waitFor();
+            await screenshot(engineer, '03b-building-engineering-rereview.png');
+            approved = await approveBuildingAssessment(
+                admin,
+                unassigned,
+                engineer,
+                customer,
+                inputs['Project name'],
+                paymentLink
+            );
+            assert.notEqual(approved.assessment, oldAssessment);
+        }
+        const assessment = approved.assessment;
         await customer.goto(edit);
         await paymentLink.click();
         await customer.getByText('Development simulation. No money will be collected.', { exact: true }).waitFor();
         const payment = new URL(customer.url()).pathname.split('/').at(-1);
+        if (oldCheckout) {
+            assert.notEqual(Number(payment), oldPayment);
+            assert.equal((await customer.request.get(oldCheckout)).status(), 410);
+        }
         await button(customer, /Generate QR Ph/).click();
         await customer.getByRole('img', { name: 'QR Ph payment instructions' }).waitFor();
+        if (approvedCorrections) {
+            await engineer.goto(officeUrl);
+            assert.equal(await button(engineer, 'Return approved Building Permit for document correction').count(), 0);
+            await rejectWrite(engineer, new URL(officeUrl).pathname, /QR Ph has already been issued/i, 422, {
+                action: 'correct-approved-document',
+                kind: 'site_plan',
+                reason: 'Late return attempt for the rehearsal.',
+            });
+        }
         await screenshot(customer, '04-simulated-qr.png');
         await button(customer, /Check payment status/).click();
         await customer.getByText(/Payment confirmed by the provider/).waitFor();
@@ -319,6 +397,8 @@ async function login(browser, which, email) {
                     payment: Number(payment),
                     amountMinor: 30030,
                     correction,
+                    oldAssessment,
+                    oldPayment,
                     permitNumber,
                     receipt,
                 },

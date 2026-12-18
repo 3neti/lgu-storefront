@@ -15,6 +15,15 @@ use Webkul\Sales\Repositories\OrderRepository;
 
 final class PermitOrderWorkflow
 {
+    public function cancelUnpaidCheckout(object $assessment, object $payment): void
+    {
+        $order = $this->existing($assessment->id, $assessment->approved_hash);
+        if (! $order || $order->invoices()->exists() || ! app(OrderRepository::class)->cancel($order)) {
+            throw ValidationException::withMessages(['correction' => 'The unpaid order could not be canceled.']);
+        }
+        DB::table('business_permit_payment_requests')->where('id', $payment->id)->update(['status' => 'superseded', 'updated_at' => now()]);
+    }
+
     public function assessmentFees(?array $pin): ?array
     {
         if (isset($pin['building'])) {

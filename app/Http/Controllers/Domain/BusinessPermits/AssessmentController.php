@@ -25,7 +25,9 @@ class AssessmentController extends Controller
             ->select('applications.id', 'applications.business_name', 'applications.fee_name', 'assessments.id as assessment_id', 'assessments.status as assessment_status')
             ->selectSub(DB::table('permit_office_work as work')
                 ->join('permit_office_routings as routing', 'routing.id', '=', 'work.routing_id')
-                ->whereColumn('routing.application_id', 'applications.id')->whereNull('work.ordered_at')
+                ->whereColumn('routing.application_id', 'applications.id')->where(fn ($waiting) => $waiting->whereNull('work.ordered_at')
+                ->orWhereExists(fn ($review) => $review->from('permit_building_document_corrections')
+                    ->whereColumn('work_id', 'work.id')->whereNotNull('superseded_assessment_id')->whereNull('reviewed_at')))
                 ->orderBy('work.office_name')->limit(1)->select('work.office_name'), 'waiting_for_office')
             ->orderBy('applications.id')->paginate(20);
 
@@ -49,7 +51,7 @@ class AssessmentController extends Controller
         $pin = app(PermitRulePin::class)->find($record->application_id);
         $correction = $pin['correction'] ?? null;
         $renewal = $record->status === 'superseded'
-            ? json_decode($record->snapshot_data, true, flags: JSON_THROW_ON_ERROR)['renewal']
+            ? (json_decode($record->snapshot_data, true, flags: JSON_THROW_ON_ERROR)['renewal'] ?? null)
             : ($pin['renewal'] ?? null);
         $client = $renewal ? app(XChangePartnerClient::class) : null;
         $renewalSimulation = $client instanceof LocalPermitSimulation && $client->renewalCheckoutEnabled($record);

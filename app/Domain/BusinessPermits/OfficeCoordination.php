@@ -71,6 +71,11 @@ class OfficeCoordination
                 $this->require($amount === '0.00', isset($pin['building'])
                     ? 'The commissioned Engineering review has no additional fee.' : 'The commissioned site visit has no additional fee.');
             }
+            if (isset($pin['building']) && app(BuildingDocumentCorrections::class)->awaitingRereview($applicationId, $work->id)) {
+                app(BuildingDocumentCorrections::class)->completeRereview($applicationId, $work->id, $actorId, $reference);
+
+                return;
+            }
             $this->require($work->ordered_at === null, 'This office outcome has already been recorded.');
             DB::table('permit_office_work')->where('id', $work->id)->update([
                 'amount' => $amount, 'order_reference' => $reference, 'ordered_by' => $actorId, 'ordered_at' => now(),
@@ -113,7 +118,7 @@ class OfficeCoordination
             $stage = $this->workflow->currentAction($applicationId);
             $this->require(in_array($stage, ['collect_office_orders', 'certify_office_work'], true), 'The office task is not open.');
             $work = $this->workForOffice($applicationId, $officeId);
-            $this->require(($stage === 'collect_office_orders' ? $work->ordered_at === null : $work->certified_at === null) && app(OfficeTaskAssignments::class)->current($work->id) !== null, 'This task is unavailable for reassignment.');
+            $this->require(($stage === 'collect_office_orders' ? ($work->ordered_at === null || app(BuildingDocumentCorrections::class)->awaitingRereview($applicationId, $work->id)) : $work->certified_at === null) && app(OfficeTaskAssignments::class)->current($work->id) !== null, 'This task is unavailable for reassignment.');
             app(OfficeTaskAssignments::class)->record($work->id, $officeId, $actorId, $reason, $assignee);
         });
     }

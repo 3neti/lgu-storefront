@@ -7,7 +7,6 @@ use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Validator;
 use Illuminate\Validation\ValidationException;
-use Webkul\Sales\Repositories\OrderRepository;
 
 class ApplicationWorkflow
 {
@@ -121,11 +120,7 @@ class ApplicationWorkflow
                     if (! $unused && ! $closedUnpaid) {
                         throw ValidationException::withMessages(['correction' => 'Treasury must reconcile any issued QR Ph and confirm it is closed unpaid before returning the renewal.']);
                     }
-                    $order = app(PermitOrderWorkflow::class)->existing($assessmentId, $assessment->approved_hash);
-                    if (! $order || $order->invoices()->exists() || ! app(OrderRepository::class)->cancel($order)) {
-                        throw ValidationException::withMessages(['correction' => 'The unpaid order could not be canceled.']);
-                    }
-                    DB::table('business_permit_payment_requests')->where('id', $payment->id)->update(['status' => 'superseded', 'updated_at' => now()]);
+                    app(PermitOrderWorkflow::class)->cancelUnpaidCheckout($assessment, $payment);
                 }
 
                 DB::table('business_permit_assessments')->where('id', $assessmentId)->update(['status' => 'superseded', 'updated_at' => now()]);

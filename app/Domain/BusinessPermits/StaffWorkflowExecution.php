@@ -58,6 +58,21 @@ class StaffWorkflowExecution
         $this->advance($run, $definition, $amend, 'superseded_for_correction', $evidenceId);
     }
 
+    public function returnBuildingFromPayment(int $applicationId, int $correctionId): void
+    {
+        $run = DB::table('permit_workflow_runs')->where('application_id', $applicationId)->lockForUpdate()->first();
+        $this->require($run && ! $run->completed_at);
+        $record = DB::table('permit_workflow_definitions')->find($run->definition_id);
+        $this->require($record && $record->published_at);
+        $definition = $this->definitions->validatePinned($record->definition, $run->definition_hash);
+        $routing = $definition['steps'][$definition['start']]['transitions']['approved'] ?? null;
+        $engineering = $definition['steps'][$routing]['transitions']['routed'] ?? null;
+        $this->require($definition['steps'][$run->step]['action'] === 'collect_payment'
+            && ($definition['steps'][$routing]['action'] ?? null) === 'route_offices'
+            && ($definition['steps'][$engineering]['action'] ?? null) === 'collect_office_orders');
+        $this->advance($run, $definition, $engineering, 'superseded_for_document_correction', $correctionId);
+    }
+
     private function advance(object $run, array $definition, string $target, string $outcome, int $evidenceId): void
     {
         $applicationId = $run->application_id;

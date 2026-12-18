@@ -117,6 +117,14 @@ PERMIT_RECORDING_PROFILE=building-corrections tests/e2e-pw/record-permit-scenari
 
 The Chromium correction profile replaces the site plan and compares both downloads with their original bytes. It tests applicant ownership, the Engineering and approval gates, the pinned ₱300.30 simulated checkout and Bagisto invoice, and the receipt and released permit PDFs.
 
+After approval and before QR Ph issuance, the assigned Building Permit Engineering officer can use **Return approved Building Permit for document correction** on the office coordination page. This supersedes the approval and cancels any unused Bagisto checkout. The applicant uploads the replacement, Engineering records its re-review, and staff prepare, verify, and approve a new assessment under the original fee revision. An issued QR Ph is ineligible for this correction path.
+
+```sh
+PERMIT_RECORDING_PROFILE=building-approved-corrections tests/e2e-pw/record-permit-scenario.sh
+```
+
+The Chromium profile verifies HTTP 410 on the old checkout, a canceled order with zero invoices, a matching paid replacement invoice for ₱300.30, and the final PDFs.
+
 ## Renewal calculator
 
 The renewal calculator uses the adopted gross receipts for one activity and returns an itemized tax and fee estimate in centavos. The [Fresh Fish Retailer fixture](tests/Fixtures/renewal-fresh-fish.yaml) reproduces historical assessment CAL-2026-001 at ₱14,535.00, including ₱10,710.00 in business tax and ₱3,825.00 in other fees. The [Egg Dealer fixture](tests/Fixtures/renewal-egg-dealer.yaml) preserves the 23 fixed amounts and the final base-plus-rate formula from the legacy catalogue.
