@@ -592,6 +592,7 @@ async function fulfillBaseline({ admin, verifier, engineer, customer, otherCusto
     await button(customer, /Generate QR Ph/).click();
     await customer.getByRole('img', { name: 'QR Ph payment instructions' }).waitFor();
     await screenshot(customer, code + '-simulated-qr.png');
+    if (scenario.pending) return;
     await button(customer, /Check payment status/).click();
     await customer.getByText(/Payment confirmed by the provider/).waitFor();
     const link = await customer.getByRole('link', { name: 'View Bagisto order' }).getAttribute('href');
@@ -652,6 +653,54 @@ async function fulfillBaseline({ admin, verifier, engineer, customer, otherCusto
     }
     console.log('Verified release and private downloads for ' + project);
     return permit;
+}
+
+async function verifyReconciliation(page, customer, expected) {
+    await page.goto(base + '/admin/permit-treasury');
+    await page.getByRole('link', { name: 'Cross-service reconciliation', exact: true }).click();
+    await page.getByRole('heading', { name: 'Cross-service reconciliation', exact: true }).waitFor();
+    assert.equal(await page.locator('tbody tr').count(), expected.length);
+    const detailUrls = new Set();
+    for (const entry of expected) {
+        const row = page.getByRole('row').filter({ hasText: new RegExp('Application #' + entry.id + '\\b') });
+        await row.getByText(entry.service + ' · Application #' + entry.id, { exact: true }).waitFor();
+        const assessment = row.getByRole('cell').nth(0);
+        await assessment.getByText('Fee revision #' + entry.revision, { exact: true }).waitFor();
+        await assessment.getByText('₱' + entry.amount + ' · Approved', { exact: true }).waitFor();
+        await assessment.getByText(/^Snapshot [a-f0-9]{12}$/).waitFor();
+        const qr = row.getByRole('cell').nth(1);
+        await qr.getByText('₱' + entry.amount + ' requested', { exact: true }).waitFor();
+        const invoice = row.getByRole('cell').nth(2);
+        if (entry.pending) {
+            await qr.getByText('QR Ph awaiting payment', { exact: true }).waitFor();
+            await invoice.getByText('Invoice pending', { exact: true }).waitFor();
+            await row.getByText('Official receipt pending', { exact: true }).waitFor();
+            await row.getByText('Release pending payment', { exact: true }).waitFor();
+            assert.equal(await row.getByRole('link', { name: 'Release record' }).count(), 0);
+            continue;
+        }
+        await qr.getByText('₱' + entry.amount + ' confirmed', { exact: true }).waitFor();
+        const invoiceLink = invoice.getByRole('link', { name: /^Invoice #/ });
+        await invoiceLink.waitFor();
+        await invoice.getByText('₱' + entry.amount + ' · Paid', { exact: true }).waitFor();
+        await row.getByText(entry.receipt + ' · ₱' + entry.amount, { exact: true }).waitFor();
+        await row.getByText('Permit released', { exact: true }).waitFor();
+        await row.getByText(entry.permit, { exact: true }).waitFor();
+        const urls = await row.locator('a[href]').evaluateAll(links => links.map(link => link.href));
+        for (const pattern of [/\/permit-assessments\/\d+$/, /\/sales\/invoices\/view\/\d+$/,
+            /\/permit-treasury\/\d+$/, new RegExp('/permit-release/' + entry.id + '$')]) {
+            const url = urls.find(value => pattern.test(value));
+            assert.ok(url, 'Missing reconciliation detail link for application ' + entry.id + ': ' + pattern);
+            detailUrls.add(url);
+        }
+    }
+    await screenshot(page, 'cross-service-admin-reconciliation.png');
+    for (const url of detailUrls) {
+        assert.equal((await page.request.get(url, { maxRedirects: 0 })).status(), 200, url);
+    }
+    const customerRequest = await customer.request.get(page.url(), { maxRedirects: 0 });
+    assert.ok([302, 401, 403].includes(customerRequest.status()));
+    console.log('Verified five released records and one issued QR Ph awaiting payment in Admin reconciliation.');
 }
 
 async function selectRenewalFee(admin, minor) {
@@ -1312,7 +1361,26 @@ async function renewReleasedBusiness(pages, originalId, priorPermit) {
             await screenshot(customer, 'four-services-inbox.png');
             await otherCustomer.goto(base + '/business-permits/inbox');
             assert.equal(await otherCustomer.getByRole('article').count(), 0);
-            if (renewBusiness) renewal = await renewReleasedBusiness(pages, business.application, priorPermit);
+            if (renewBusiness) {
+                renewal = await renewReleasedBusiness(pages, business.application, priorPermit);
+                await fulfillBaseline(pages, {
+                    id: newApplication, project: 'Riverglen replacement fee application', code: 'pending-demolition',
+                    fee: '925.00', sku: 'SERVICE-DEMOLITION-PERMIT', line: 'Demolition Permit fee', engineering: true, pending: true,
+                });
+                const completed = [
+                    { id: business.application, service: 'New Business Permit', revision: business.revision, amount: '425.00', code: 'BUSINESS' },
+                    { id: fixture.buildingApplication, service: 'Building Permit', revision: fixture.buildingRevision, amount: '425.00', code: 'BUILDING' },
+                    { id: fixture.excavationApplication, service: 'Excavation Permit', revision: fixture.excavationRevision, amount: '650.00', code: 'EXCAVATION' },
+                    { id: Number(id), service: 'Demolition Permit', revision: pinnedRevision, amount, code: 'DEMOLITION' },
+                    { id: renewal.application, service: 'Business Permit Renewal', revision: renewal.revision, amount: '525.00', code: 'RENEWAL' },
+                ];
+                await verifyReconciliation(unassigned, otherCustomer, [
+                    ...completed.map(entry => ({
+                        ...entry, permit: 'TEST-' + entry.code + '-' + entry.id, receipt: 'TEST-' + entry.code + '-OR-' + entry.id,
+                    })),
+                    { id: newApplication, service: 'Demolition Permit', revision: replacementRevision, amount: '925.00', pending: true },
+                ]);
+            }
         }
         fs.writeFileSync(
             path.join(evidence, 'Building rehearsal result.json'),

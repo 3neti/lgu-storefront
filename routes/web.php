@@ -171,6 +171,7 @@ Route::prefix(config('app.admin_url'))->middleware(['admin', NoCacheMiddleware::
 
 Route::prefix(config('app.admin_url'))->middleware(['admin', NoCacheMiddleware::class])->group(function () {
     Route::get('/permit-treasury', [TreasuryController::class, 'index'])->name('admin.permit-treasury.index');
+    Route::get('/permit-treasury/reconciliation', [TreasuryController::class, 'reconciliation'])->name('admin.permit-treasury.reconciliation');
     Route::get('/permit-treasury/{payment}', [TreasuryController::class, 'show'])->name('admin.permit-treasury.show');
     Route::post('/permit-treasury/{payment}/collection', [TreasuryController::class, 'collect'])->name('admin.permit-treasury.collect');
     Route::post('/permit-treasury/{payment}/services/{permitService}/reconcile', [TreasuryController::class, 'reconcileProjectCorrection'])

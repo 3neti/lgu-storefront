@@ -245,6 +245,8 @@ Add `PERMIT_RECORDING_FULFILL_ALL=1` to take all four original applications thro
 
 Add `PERMIT_RECORDING_RENEW_BUSINESS=1` alongside both options to renew the newly issued Business Permit in the same store. The signed renewal stays at ₱525.00 through simulated checkout and release after a replacement ₱575.00 schedule is published. The audit also checks the original permit reference, carried-forward business details, and the three project permit pins.
 
+In **Bagisto Admin → Permit Treasury → Cross-service reconciliation**, operators can trace the current assessment, fee revision, QR Ph confirmation, matching Bagisto invoices, official receipts, and release for each submitted application. The shared-store renewal rehearsal checks the five released applications alongside an issued ₱925.00 Demolition QR Ph that remains unpaid.
+
 ### Guarded office workflow
 
 In **Workflow definitions**, load **Office coordination · corrections and holds** to preview the version 2 YAML. The flowchart shows the evidence required for each guarded transition. Document returns, replacement uploads, and payment holds can record an outcome while keeping the application at its current stage. A safely superseded approval returns to Engineering. Treasury corrections hold release until receipting or an exact Treasury decision reconciles the correction.

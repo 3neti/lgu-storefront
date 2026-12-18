@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Domain\BusinessPermits;
 use App\Domain\BusinessPermits\BuildingPermits;
 use App\Domain\BusinessPermits\BusinessPermitApplication;
 use App\Domain\BusinessPermits\PaymentWorkflow;
+use App\Domain\BusinessPermits\PermitReconciliationReport;
 use App\Domain\BusinessPermits\PilotActivation;
 use App\Domain\BusinessPermits\ReceiptGroups;
 use App\Domain\BusinessPermits\RenewalTreasuryAdjustments;
@@ -37,6 +38,11 @@ class TreasuryController extends Controller
             ->orderByDesc('payments.id')->paginate(20);
 
         return view('business-permits.treasury-index', compact('payments'));
+    }
+
+    public function reconciliation(PermitReconciliationReport $report): View
+    {
+        return view('business-permits.reconciliation', ['applications' => $report->paginate()]);
     }
 
     public function show(int $payment, RenewalTreasuryAdjustments $adjustments): View
