@@ -50,7 +50,7 @@ class AssessmentWorkflow
                     if ($fee['outcome'] === 'fixed') {
                         $minor = $fee['minor'];
                         $this->addLine($id, [
-                            'description' => ucfirst($office).' commissioned fee',
+                            'description' => isset($pin['building']) ? 'Building Permit fee' : ucfirst($office).' commissioned fee',
                             'amount' => sprintf('%d.%02d', intdiv($minor, 100), $minor % 100),
                             'source_reference' => 'Commissioned rule #'.$pin['revision_id'].' / '.$office,
                         ], $actorId, $actorName);
@@ -274,6 +274,9 @@ class AssessmentWorkflow
             if (isset($pin['measured_fee_evidence'])) {
                 $data['fixed_business_fees']['measured_fee_evidence'] = $pin['measured_fee_evidence'];
             }
+        }
+        if (isset($pin['building'])) {
+            $data['building'] = $pin['building'] + ['revision_id' => $pin['revision_id']];
         }
         if (isset($pin['renewal'])) {
             $data['renewal'] = $pin['renewal'] + ['revision_id' => $pin['revision_id']];

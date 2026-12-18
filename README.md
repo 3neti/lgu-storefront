@@ -87,6 +87,20 @@ PERMIT_RECORDING_PROFILE=paired-measured-fees tests/e2e-pw/record-permit-scenari
 
 Each application signs one employee count of two and one shared floor area. The run checks two activity charges, one shared occupation fee and one shared premises fee. The assessment, simulated QR Ph payment and paid Bagisto invoice must agree at ₱7.50 for 100.00 m² and ₱8.50 for 100.01 m². The captures stay local and the live pilot stays inactive.
 
+## Building Permit development slice
+
+In **Permit Workflow → Commissioning guide → Building Permit commissioning**, select the published standard office workflow, assign an eligible Engineering officer, and enter the fixed fee in centavos. Create a virtual Bagisto product with SKU `SERVICE-BUILDING-PERMIT` for the invoice. Commissioning checks the workflow, product, and three independent assessment actors before publishing. The service then appears on the storefront and in **My applications**.
+
+The applicant submits project details, a site-plan PDF and a proof-of-authority PDF. The submitted documents and fee revision are pinned. Engineering reviews the documents before assessment and certifies after Treasury records the receipt. Staff then authorize and release a development Building Permit PDF. Use the development QR simulator on `lgu.test`; this service requires simulated payment.
+
+Run the rollback-only lifecycle in a blank-catalogue disposable store:
+
+```sh
+PERMIT_RECORDING_PROFILE=building-permit tests/e2e-pw/record-permit-scenario.sh
+```
+
+The scenario checks a missing document, a changed fee revision, rejected wrong-office work, assessment readiness, the ₱300.30 simulated payment and Bagisto invoice, official receipt, certification, release, and public verification. The live pilot stays inactive.
+
 ## Renewal calculator
 
 The renewal calculator uses the adopted gross receipts for one activity and returns an itemized tax and fee estimate in centavos. The [Fresh Fish Retailer fixture](tests/Fixtures/renewal-fresh-fish.yaml) reproduces historical assessment CAL-2026-001 at ₱14,535.00, including ₱10,710.00 in business tax and ₱3,825.00 in other fees. The [Egg Dealer fixture](tests/Fixtures/renewal-egg-dealer.yaml) preserves the 23 fixed amounts and the final base-plus-rate formula from the legacy catalogue.

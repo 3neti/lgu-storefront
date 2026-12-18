@@ -6,22 +6,27 @@ use App\Domain\BusinessPermits\ApplicationStatus;
 use App\Domain\BusinessPermits\ApplicationWorkflow;
 use App\Domain\BusinessPermits\ApplicationWorkflowDefinition;
 use App\Domain\BusinessPermits\AssessmentWorkflow;
+use App\Domain\BusinessPermits\BuildingPermits;
 use App\Domain\BusinessPermits\BusinessPermitApplication;
 use App\Domain\BusinessPermits\CommissioningRulePublication;
 use App\Domain\BusinessPermits\InstantCheckout;
 use App\Domain\BusinessPermits\IpilPermitMailMerge;
+use App\Domain\BusinessPermits\LocalPermitSimulation;
 use App\Domain\BusinessPermits\OfficeCoordination;
 use App\Domain\BusinessPermits\PaymentWorkflow;
 use App\Domain\BusinessPermits\PermitDocument;
 use App\Domain\BusinessPermits\PermitIssuanceWorkflow;
+use App\Domain\BusinessPermits\PermitOrderWorkflow;
 use App\Domain\BusinessPermits\PermitPdfTemplates;
 use App\Domain\BusinessPermits\PermitReleaseWorkflow;
 use App\Domain\BusinessPermits\PermitRulePin;
 use App\Domain\BusinessPermits\PermitSystemActor;
 use App\Domain\BusinessPermits\PublicPermitVerification;
+use App\Domain\BusinessPermits\ReceiptDocument;
 use App\Domain\BusinessPermits\TreasuryWorkflow;
 use App\Domain\BusinessPermits\WorkflowDefinitionRepository;
 use App\Domain\BusinessPermits\XChangePartnerClient;
+use Barryvdh\DomPDF\Facade\Pdf;
 use Illuminate\Console\Command;
 use Illuminate\Contracts\Http\Kernel as HttpKernel;
 use Illuminate\Http\Request;
@@ -32,10 +37,11 @@ use RuntimeException;
 use Symfony\Component\HttpKernel\Exception\HttpException;
 use Symfony\Component\Process\ExecutableFinder;
 use Symfony\Component\Process\Process;
+use Webkul\Product\Models\Product;
 
 class PermitLifecycleScenario extends Command
 {
-    protected $signature = 'permits:scenario {--office} {--instant} {--self-service} {--commissioned} {--receipt-groups : Allocate and verify two official receipt groups} {--merged-template : Verify the merged Ipil template and scan its verification QR}';
+    protected $signature = 'permits:scenario {--office} {--building} {--instant} {--self-service} {--commissioned} {--receipt-groups : Allocate and verify two official receipt groups} {--merged-template : Verify the merged Ipil template and scan its verification QR}';
 
     protected $description = 'Run a synthetic permit lifecycle through release and roll back all records';
 
@@ -47,6 +53,14 @@ class PermitLifecycleScenario extends Command
             return self::FAILURE;
         }
 
+        $building = (bool) $this->option('building');
+        if ($building && (! app(BuildingPermits::class)->developmentEnabled() || $this->option('office')
+            || $this->option('commissioned') || $this->option('instant') || $this->option('self-service')
+            || $this->option('receipt-groups') || $this->option('merged-template'))) {
+            $this->error('Run --building by itself with the live pilot inactive.');
+
+            return self::FAILURE;
+        }
         $grouped = (bool) $this->option('receipt-groups');
         $pdfText = $grouped ? (new ExecutableFinder)->find('pdftotext') : null;
         if ($grouped && (! $pdfText || $this->option('instant') || $this->option('self-service') || $this->option('commissioned'))) {
@@ -78,11 +92,11 @@ class PermitLifecycleScenario extends Command
             $customerId = DB::table('customers')->insertGetId(['first_name' => 'Scenario', 'last_name' => 'Applicant', 'email' => 'scenario-'.$token.'@example.test', 'status' => 1, 'is_verified' => 1, 'created_at' => now(), 'updated_at' => now()]);
             $system = (bool) $this->option('self-service');
             $adminCount = DB::table('admins')->count();
-            $roleId = DB::table('roles')->insertGetId(['name' => 'Scenario '.$token, 'permission_type' => 'custom', 'permissions' => json_encode(['business-permits'], JSON_THROW_ON_ERROR), 'created_at' => now(), 'updated_at' => now()]);
+            $roleId = DB::table('roles')->insertGetId(['name' => 'Scenario '.$token, 'permission_type' => 'custom', 'permissions' => json_encode(['business-permits', 'permit-assessments', 'permit-assessments.verify', 'permit-assessments.approve'], JSON_THROW_ON_ERROR), 'created_at' => now(), 'updated_at' => now()]);
             $staffId = DB::table('admins')->insertGetId(['name' => 'Scenario Reviewer', 'email' => 'scenario-staff-'.$token.'@example.test', 'role_id' => $roleId, 'status' => 1, 'created_at' => now(), 'updated_at' => now()]);
             $verifierId = $system ? PermitSystemActor::ID : DB::table('admins')->insertGetId(['name' => 'Scenario Verifier', 'email' => 'scenario-verifier-'.$token.'@example.test', 'role_id' => $roleId, 'status' => 1, 'created_at' => now(), 'updated_at' => now()]);
             $approverId = $system ? PermitSystemActor::ID : DB::table('admins')->insertGetId(['name' => 'Scenario Approver', 'email' => 'scenario-approver-'.$token.'@example.test', 'role_id' => $roleId, 'status' => 1, 'created_at' => now(), 'updated_at' => now()]);
-            $applicationId = DB::table('business_permit_applications')->insertGetId([
+            $applicationId = $building ? null : DB::table('business_permit_applications')->insertGetId([
                 'customer_id' => $customerId, 'fee_sku' => 'SCENARIO', 'fee_name' => 'Synthetic classification', 'business_name' => 'Scenario Business',
                 'owner_name' => 'Scenario Applicant', 'business_address' => 'Synthetic address', 'nature_of_business' => 'Example', 'contact_number' => '0000',
                 'status' => 'draft', 'workflow_version' => ApplicationWorkflowDefinition::CURRENT_VERSION,
@@ -112,7 +126,7 @@ class PermitLifecycleScenario extends Command
 
                 return self::SUCCESS;
             }
-            $officeProfile = $commissioned || $this->option('office');
+            $officeProfile = $building || $commissioned || $this->option('office');
             $profile = $officeProfile ? 'office-permit' : 'staff-permit';
             $definitionId = $repository->storeDraft($municipalityKey, file_get_contents(app_path('Domain/BusinessPermits/Definitions/'.$profile.'.v1.yaml')), $staffId);
             $repository->publish($definitionId, $staffId);
@@ -143,22 +157,56 @@ class PermitLifecycleScenario extends Command
                 config(['permit-workflow.rule_revision_id' => null]);
                 $this->info('PASS: The ordinary commissioned SKU completed checkout without office work.');
             }
-            $applications->submit($applicationId, $customerId, 'Scenario Applicant');
-            $applications->review($applicationId, ApplicationStatus::UnderReview, $staffId, 'Scenario Reviewer', null);
-            $applications->review($applicationId, ApplicationStatus::ChangesRequested, $staffId, 'Scenario Reviewer', 'Update the business address.');
-            $applications->saveDraft($applicationId, $customerId, ['business_address' => 'Corrected synthetic address']);
-            $applications->submit($applicationId, $customerId, 'Scenario Applicant');
-            $applications->review($applicationId, ApplicationStatus::UnderReview, $staffId, 'Scenario Reviewer', null);
-            $applications->review($applicationId, ApplicationStatus::Reviewed, $staffId, 'Scenario Reviewer', null);
+            if ($building) {
+                $buildingPermits = app(BuildingPermits::class);
+                $engineering = DB::table('permit_offices')->insertGetId(['municipality_key' => $municipalityKey, 'code' => 'engineering', 'name' => 'Engineering']);
+                DB::table('permit_office_memberships')->insert(['office_id' => $engineering, 'admin_id' => $approverId]);
+                if (! Product::where('sku', BuildingPermits::SKU)->exists()) {
+                    Product::factory()->virtual()->create(['sku' => BuildingPermits::SKU]);
+                }
+                $revision = $buildingPermits->commission($definitionId, 30030, $staffId);
+                $details = ['business_name' => 'Scenario Business', 'owner_name' => 'Scenario Applicant', 'business_address' => 'Synthetic address',
+                    'nature_of_business' => 'One-storey development extension', 'contact_number' => '0000'];
+                $sitePlan = Pdf::loadHTML('<h1>Synthetic site plan</h1>')->output();
+                $proof = Pdf::loadHTML('<h1>Synthetic proof of site authority</h1>')->output();
+                try {
+                    $buildingPermits->submit($customerId, 'Scenario Applicant', $details, ['site_plan' => $sitePlan]);
+                    throw new RuntimeException('Building intake accepted a missing required document.');
+                } catch (ValidationException) {
+                    if (DB::table('business_permit_applications')->where('customer_id', $customerId)->exists()) {
+                        throw new RuntimeException('Incomplete Building Permit intake created an application.');
+                    }
+                }
+                $applicationId = $buildingPermits->submit($customerId, 'Scenario Applicant', $details, ['site_plan' => $sitePlan, 'proof_of_site_authority' => $proof])->id;
+                $nextRevision = $buildingPermits->commission($definitionId, 35030, $staffId);
+                if ($nextRevision === $revision || $buildingPermits->document($applicationId, 'site_plan') !== $sitePlan
+                    || $buildingPermits->document($applicationId, 'proof_of_site_authority') !== $proof) {
+                    throw new RuntimeException('Building Permit documents or revision did not freeze.');
+                }
+                $this->info('PASS: Building Permit commissioning, required PDFs and immutable submission.');
+            } else {
+                $applications->submit($applicationId, $customerId, 'Scenario Applicant');
+                $applications->review($applicationId, ApplicationStatus::UnderReview, $staffId, 'Scenario Reviewer', null);
+                $applications->review($applicationId, ApplicationStatus::ChangesRequested, $staffId, 'Scenario Reviewer', 'Update the business address.');
+                $applications->saveDraft($applicationId, $customerId, ['business_address' => 'Corrected synthetic address']);
+                $applications->submit($applicationId, $customerId, 'Scenario Applicant');
+                $applications->review($applicationId, ApplicationStatus::UnderReview, $staffId, 'Scenario Reviewer', null);
+                $applications->review($applicationId, ApplicationStatus::Reviewed, $staffId, 'Scenario Reviewer', null);
+            }
+            if ($building) {
+                $applications->review($applicationId, ApplicationStatus::UnderReview, $staffId, 'Scenario Reviewer', null);
+                $applications->review($applicationId, ApplicationStatus::Reviewed, $staffId, 'Scenario Reviewer', null);
+            }
             if (BusinessPermitApplication::findOrFail($applicationId)->status !== ApplicationStatus::Reviewed) {
                 throw new RuntimeException('Application did not reach review complete.');
             }
             $events = DB::table('business_permit_application_events')->where('application_id', $applicationId)->orderBy('id')->get();
-            if ($events->pluck('to_status')->all() !== ['submitted', 'under_review', 'changes_requested', 'submitted', 'under_review', 'reviewed'] || $events->contains(fn ($event) => $event->workflow_version !== ApplicationWorkflowDefinition::CURRENT_VERSION || $event->workflow_definition_hash !== $definitions->hash(ApplicationWorkflowDefinition::CURRENT_VERSION))) {
+            $expectedEvents = $building ? ['submitted', 'under_review', 'reviewed'] : ['submitted', 'under_review', 'changes_requested', 'submitted', 'under_review', 'reviewed'];
+            if ($events->pluck('to_status')->all() !== $expectedEvents || $events->contains(fn ($event) => $event->workflow_version !== ApplicationWorkflowDefinition::CURRENT_VERSION || $event->workflow_definition_hash !== $definitions->hash(ApplicationWorkflowDefinition::CURRENT_VERSION))) {
                 throw new RuntimeException('Workflow definition version or transition history does not match the scenario.');
             }
-            $this->info('PASS: Versioned application workflow, corrections and transition history.');
-            if ($commissioned) {
+            $this->info($building ? 'PASS: Building intake entered the versioned staff review.' : 'PASS: Versioned application workflow, corrections and transition history.');
+            if ($commissioned || $building) {
                 $coordination = app(OfficeCoordination::class);
                 $officeIds = ['engineering' => $engineering];
                 $routing = DB::table('permit_office_routings')->where('application_id', $applicationId)->first();
@@ -181,7 +229,7 @@ class PermitLifecycleScenario extends Command
                 } catch (ValidationException) {
                     $coordination->order($applicationId, $engineering, $approverId, '0.00', 'Synthetic site visit completed');
                 }
-                $this->info('PASS: Altered premises routed to Engineering and held assessment until the assigned officer acted.');
+                $this->info('PASS: Engineering received the pinned task and held assessment until the assigned officer acted.');
             } elseif ($officeProfile) {
                 $coordination = app(OfficeCoordination::class);
                 $officeIds = [];
@@ -212,7 +260,7 @@ class PermitLifecycleScenario extends Command
             if (! $officeProfile) {
                 $assessments->addLine($assessmentId, ['description' => 'Synthetic charge A', 'amount' => '100.10', 'source_reference' => 'Synthetic reference'], $staffId, 'Scenario Reviewer');
             }
-            if (! $commissioned) {
+            if (! $commissioned && ! $building) {
                 $assessments->addLine($assessmentId, ['description' => 'Synthetic charge B', 'amount' => '200.20', 'source_reference' => 'Synthetic reference'], $staffId, 'Scenario Reviewer');
             }
             if ($grouped) {
@@ -239,6 +287,15 @@ class PermitLifecycleScenario extends Command
             }
             $this->info('PASS: Independent verification and approval of the same snapshot.');
 
+            if ($building) {
+                $payments = new PaymentWorkflow($assessments, new class extends LocalPermitSimulation
+                {
+                    public function enabled(): bool
+                    {
+                        return true;
+                    }
+                });
+            }
             $paymentId = $payments->prepare($assessmentId, $staffId);
             $payment = DB::table('business_permit_payment_requests')->find($paymentId);
             if ($payment->status !== 'ready' || (int) $payment->amount_minor !== 30030 || $payment->assessment_hash !== $approved->approved_hash || $payments->prepare($assessmentId, $staffId) !== $paymentId) {
@@ -246,45 +303,61 @@ class PermitLifecycleScenario extends Command
             }
             $this->info('PASS: Exact approved payment request, without contacting a provider.');
 
-            $fakeProvider = new class extends XChangePartnerClient
-            {
-                public bool $paid = false;
-
-                public function enabled(): bool
-                {
-                    return true;
+            if ($building) {
+                $payments->initiate($paymentId, $customerId);
+                $attempt = DB::table('business_permit_payment_requests')->find($paymentId);
+                if ($attempt->attempt_reference !== 'SIM-BUILDING-'.$paymentId || ! $attempt->qr_image) {
+                    throw new RuntimeException('Building checkout failed to issue a simulated QR.');
                 }
-
-                public function issue(object $payment, string $secret): string
-                {
-                    return 'SCENARIO';
+                $payments->check($paymentId, $customerId);
+                $payments->reconcileForStaff($paymentId, $verifierId);
+                $order = app(PermitOrderWorkflow::class)->existing($assessmentId, $approved->approved_hash);
+                $invoice = $order?->invoices()->sole();
+                if ($invoice?->state !== 'paid' || (int) round($invoice->grand_total * 100) !== 30030) {
+                    throw new RuntimeException('Building Permit checkout did not produce a matching paid Bagisto invoice.');
                 }
-
-                public function attempt(object $payment, string $code): array
+                $this->info('PASS: Simulated Building Permit QR and matching paid Bagisto invoice.');
+            } else {
+                $fakeProvider = new class extends XChangePartnerClient
                 {
-                    return ['reference' => 'SCENARIO-ATTEMPT', 'expires_at' => now()->addMinutes(10)->toIso8601String(), 'image' => base64_encode('synthetic-not-a-qr')];
-                }
+                    public bool $paid = false;
 
-                public function inquiry(object $payment, string $code): array
-                {
-                    return ['target_amount_minor' => 30030, 'collected_total_minor' => $this->paid ? 30030 : 0, 'is_fully_collected' => $this->paid, 'is_terminal' => $this->paid];
+                    public function enabled(): bool
+                    {
+                        return true;
+                    }
+
+                    public function issue(object $payment, string $secret): string
+                    {
+                        return 'SCENARIO';
+                    }
+
+                    public function attempt(object $payment, string $code): array
+                    {
+                        return ['reference' => 'SCENARIO-ATTEMPT', 'expires_at' => now()->addMinutes(10)->toIso8601String(), 'image' => base64_encode('synthetic-not-a-qr')];
+                    }
+
+                    public function inquiry(object $payment, string $code): array
+                    {
+                        return ['target_amount_minor' => 30030, 'collected_total_minor' => $this->paid ? 30030 : 0, 'is_fully_collected' => $this->paid, 'is_terminal' => $this->paid];
+                    }
+                };
+                $syntheticPayments = new PaymentWorkflow($assessments, $fakeProvider);
+                $syntheticPayments->initiate($paymentId, $customerId);
+                $syntheticPayments->check($paymentId, $customerId);
+                $pending = DB::table('business_permit_payment_requests')->find($paymentId);
+                if ($pending->status !== 'awaiting_payment' || (int) $pending->provider_collected_minor !== 0) {
+                    throw new RuntimeException('An unpaid request did not remain pending.');
                 }
-            };
-            $syntheticPayments = new PaymentWorkflow($assessments, $fakeProvider);
-            $syntheticPayments->initiate($paymentId, $customerId);
-            $syntheticPayments->check($paymentId, $customerId);
-            $pending = DB::table('business_permit_payment_requests')->find($paymentId);
-            if ($pending->status !== 'awaiting_payment' || (int) $pending->provider_collected_minor !== 0) {
-                throw new RuntimeException('An unpaid request did not remain pending.');
+                $fakeProvider->paid = true;
+                $syntheticPayments->reconcileForStaff($paymentId, $verifierId);
+                $syntheticPayments->reconcileForStaff($paymentId, $verifierId);
             }
-            $fakeProvider->paid = true;
-            $syntheticPayments->reconcileForStaff($paymentId, $verifierId);
-            $syntheticPayments->reconcileForStaff($paymentId, $verifierId);
             $reconciled = DB::table('business_permit_payment_requests')->find($paymentId);
-            if ($reconciled->status !== 'provider_confirmed' || (int) $reconciled->provider_target_minor !== 30030 || (int) $reconciled->provider_collected_minor !== 30030 || ! $reconciled->provider_confirmed_at || $reconciled->qr_image !== null || DB::table('business_permit_payment_events')->where('payment_id', $paymentId)->where('action', 'provider_confirmed')->where('actor_type', 'admin')->where('actor_id', $verifierId)->count() !== 1) {
+            if ($reconciled->status !== 'provider_confirmed' || (int) $reconciled->provider_target_minor !== 30030 || (int) $reconciled->provider_collected_minor !== 30030 || ! $reconciled->provider_confirmed_at || $reconciled->qr_image !== null || DB::table('business_permit_payment_events')->where('payment_id', $paymentId)->where('action', 'provider_confirmed')->where('actor_type', $building ? 'customer' : 'admin')->where('actor_id', $building ? $customerId : $verifierId)->count() !== 1) {
                 throw new RuntimeException('Synthetic provider confirmation did not complete.');
             }
-            $this->info('PASS: Synthetic QR, pending payment and idempotent staff reconciliation; no treasury collection recorded.');
+            $this->info($building ? 'PASS: Exact simulated collection and idempotent reconciliation.' : 'PASS: Synthetic QR, pending payment and idempotent staff reconciliation; no treasury collection recorded.');
 
             $collectionId = $treasury->recordCollection($paymentId, $staffId, 'Scenario Reviewer');
             if ($treasury->recordCollection($paymentId, $staffId, 'Scenario Reviewer') !== $collectionId) {
@@ -333,7 +406,7 @@ class PermitLifecycleScenario extends Command
             $this->info('PASS: Treasury collection and manually numbered official receipt, with idempotent recording.');
 
             if ($officeProfile) {
-                if (! $commissioned) {
+                if (! $commissioned && ! $building) {
                     $coordination->certify($applicationId, $officeIds['health'], $verifierId, 'Health requirements met');
                 }
                 try {
@@ -367,8 +440,12 @@ class PermitLifecycleScenario extends Command
             if (! str_starts_with($issuedPdf, '%PDF-') || $issuance->pdf_hash !== hash('sha256', $issuedPdf) || $issuance->signatory_name !== 'Scenario Mayor' || $issuance->issued_on !== $today || $issuance->valid_from !== $today || $template['version'] !== $expectedTemplate || ($mergedTemplate && (int) $template['admin_version_id'] !== $templateId)) {
                 throw new RuntimeException('Permit issuance did not preserve document details.');
             }
+            if ($building && ($template['heading'] !== 'Building Permit'
+                || ! str_contains($template['statement'], 'Development specimen'))) {
+                throw new RuntimeException('Building issuance used the wrong document identity.');
+            }
             if ($grouped) {
-                foreach ([$issuedPdf, app(\App\Domain\BusinessPermits\ReceiptDocument::class)->render($applicationId)] as $pdf) {
+                foreach ([$issuedPdf, app(ReceiptDocument::class)->render($applicationId)] as $pdf) {
                     $text = (new Process([$pdfText, '-', '-'], input: $pdf))->mustRun()->getOutput();
                     if (! str_contains($text, $firstNumber) || ! str_contains($text, $secondNumber)) {
                         throw new RuntimeException('A grouped official receipt number is missing from the PDF.');
@@ -418,7 +495,10 @@ class PermitLifecycleScenario extends Command
                 array_splice($expected, 3, 0, ['routed', 'completed']);
                 array_splice($expected, 11, 0, ['certified']);
             }
-            if (! $run->completed_at || (int) $run->definition_id !== $definitionId || $tasks->pluck('outcome')->all() !== $expected || $tasks->contains(fn ($task) => ! $task->evidence_id || ! $task->completed_at)) {
+            if ($building) {
+                $expected = array_slice($expected, 2);
+            }
+            if (! $run->completed_at || ($building && (int) app(PermitRulePin::class)->find($applicationId)['revision_id'] !== $revision) || (int) $run->definition_id !== $definitionId || $tasks->pluck('outcome')->all() !== $expected || $tasks->contains(fn ($task) => ! $task->evidence_id || ! $task->completed_at)) {
                 throw new RuntimeException('The pinned workflow did not complete with the expected task evidence.');
             }
             $this->info('PASS: Published and pinned staff workflow completed with evidence for every task.');

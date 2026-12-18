@@ -102,5 +102,31 @@
         @if ($renewal)
             @include('business-permits.commissioning-renewal-readiness')
         @endif
+        @if ($buildingSettings)
+            <section id="building-permit" class="permit-admin__card permit-admin__stack" aria-labelledby="building-title">
+                <h2 id="building-title">Building Permit commissioning</h2>
+                <p>Publish the standard office workflow, assign Engineering staff, and create the virtual product <code>SERVICE-BUILDING-PERMIT</code>. Applications require a site plan and proof of authority to build on the site.</p>
+                @php $buildingRules = $buildingSettings['revision'] ? json_decode($buildingSettings['revision']->rules, true) : []; @endphp
+                @if ($buildingSettings['revision'])
+                    <p>Selected revision #{{ $buildingSettings['revision']->id }} · Workflow #{{ $buildingRules['definition_id'] }} · ₱{{ number_format($buildingRules['fee_minor'] / 100, 2) }}</p>
+                @endif
+                @if (session('status'))<p role="status">{{ session('status') }}</p>@endif
+                @if ($errors->any())<ul role="alert">@foreach ($errors->all() as $error)<li>{{ $error }}</li>@endforeach</ul>@endif
+                <form action="{{ route('admin.permit-commissioning.building.publish') }}" method="POST" class="permit-admin__stack">
+                    @csrf
+                    <label for="building-workflow">Published office workflow</label>
+                    <select name="definition" id="building-workflow" required>
+                        <option value="">Choose an office workflow</option>
+                        @foreach ($buildingSettings['workflows'] as $workflow)
+                            <option value="{{ $workflow->id }}" @selected((int) old('definition', $buildingRules['definition_id'] ?? 0) === (int) $workflow->id)>{{ $workflow->municipality_key }} · v{{ $workflow->version }} (#{{ $workflow->id }})</option>
+                        @endforeach
+                    </select>
+                    <label for="building-fee">Fixed development fee (centavos)</label>
+                    <input id="building-fee" name="fee_minor" type="number" min="1" required value="{{ old('fee_minor', $buildingRules['fee_minor'] ?? '') }}">
+                    <label><input name="confirmed" value="1" type="checkbox" required> Publish this configuration for new development applications.</label>
+                    <div><button type="submit" class="secondary-button">Publish Building Permit configuration</button></div>
+                </form>
+            </section>
+        @endif
     </div>
 </x-admin::layouts>

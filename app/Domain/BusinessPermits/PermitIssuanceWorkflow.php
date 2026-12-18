@@ -46,6 +46,11 @@ class PermitIssuanceWorkflow
                 if (DB::table('business_permit_authorizations')->where('permit_number', $data['permit_number'])->exists()) {
                     throw ValidationException::withMessages(['permit_number' => 'This permit number is already recorded.']);
                 }
+                $building = $source['application']->fee_sku === BuildingPermits::SKU;
+                if ($building) {
+                    $data['heading'] = 'Building Permit';
+                    $data['statement'] = 'Development specimen. '.$data['statement'];
+                }
                 $template = ['version' => 'municipal-permit-v2', 'municipality' => $data['municipality'], 'heading' => $data['heading'], 'statement' => $data['statement']];
                 $reference = bin2hex(random_bytes(16));
                 $verificationUrl = rtrim((string) config('app.url'), '/').route('permits.verify', ['reference' => $reference], false);
@@ -56,7 +61,7 @@ class PermitIssuanceWorkflow
                 if ($priorPermitNumber !== null) {
                     $template['prior_permit_number'] = $priorPermitNumber;
                 }
-                $selected = $this->templates->active();
+                $selected = $building ? null : $this->templates->active();
                 if ($selected) {
                     $template['version'] = 'merged-permit-v1';
                     $template['admin_version_id'] = $selected->id;

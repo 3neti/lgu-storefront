@@ -32,7 +32,13 @@ class ApplicationWorkflow
             $selection = $application->status === ApplicationStatus::Draft ? app(PermitCommissioning::class)->selection($application->fee_sku) : null;
             $definitionId = LocalPermitSimulation::staffDefinition($customerId, $application->fee_sku)
                 ?? $selection['definition_id'] ?? config('permit-workflow.staff_definition_id');
-            if ($application->isRenewal()) {
+            if ($application->fee_sku === BuildingPermits::SKU) {
+                $pin = app(PermitRulePin::class)->find($applicationId);
+                if (! isset($pin['building']['document_hashes'])) {
+                    throw ValidationException::withMessages(['building' => 'Submit the required Building Permit documents first.']);
+                }
+                $definitionId = $pin['definition_id'];
+            } elseif ($application->isRenewal()) {
                 $pin = app(PermitRulePin::class)->find($applicationId);
                 if (! isset($pin['renewal'])) {
                     throw ValidationException::withMessages(['renewal' => 'Review and sign the renewal before submitting.']);

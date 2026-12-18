@@ -53,7 +53,7 @@ class PaymentController extends Controller
 
         $order = app(PermitOrderWorkflow::class)->existing($assessment->id, $assessment->approved_hash);
 
-        return view('business-permits.payment', ['payment' => $record, 'qr' => $qr, 'enabled' => $client->enabled(), 'simulated' => $client instanceof LocalPermitSimulation || isset($assessmentDetails['renewal']), 'collection' => $collection, 'recordedReceipts' => $recordedReceipts, 'receiptAvailable' => $receipts->available($assessment->application_id), 'instantFulfilled' => $instantFulfilled, 'assessmentDetails' => $assessmentDetails, 'order' => $order]);
+        return view('business-permits.payment', ['payment' => $record, 'qr' => $qr, 'enabled' => isset($assessmentDetails['building']) ? $client instanceof LocalPermitSimulation && $client->buildingCheckoutEnabled($assessment) : $client->enabled(), 'simulated' => $client instanceof LocalPermitSimulation || isset($assessmentDetails['renewal']) || isset($assessmentDetails['building']), 'collection' => $collection, 'recordedReceipts' => $recordedReceipts, 'receiptAvailable' => $receipts->available($assessment->application_id), 'instantFulfilled' => $instantFulfilled, 'assessmentDetails' => $assessmentDetails, 'order' => $order]);
     }
 
     public function initiate(int $payment, PaymentWorkflow $workflow): RedirectResponse

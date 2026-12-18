@@ -64,6 +64,14 @@ trap 'exit 143' TERM
 
 php tests/e2e-pw/permit-recording-db.php create "$database"
 created=1
+if [[ "${PERMIT_RECORDING_PROFILE:-}" == building-permit ]]; then
+    (
+        export APP_ENV=testing DB_CONNECTION=mysql DB_URL='' DB_DATABASE="$database" CACHE_STORE=array MAIL_MAILER=array
+        php artisan migrate --path=database/migrations/2026_12_18_190000_add_building_permit_intake.php --force
+        php artisan permits:scenario --building
+    )
+    exit 0
+fi
 renewal_rehearsal() {
     APP_ENV=testing APP_URL="$PERMIT_RECORDING_URL" DB_CONNECTION=mysql DB_URL='' DB_DATABASE="$database" CACHE_STORE=array MAIL_MAILER=array \
         php tests/e2e-pw/renewal-rehearsal.php "$@"

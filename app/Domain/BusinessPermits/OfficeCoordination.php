@@ -51,7 +51,7 @@ class OfficeCoordination
         $this->require((bool) $office, 'An active Engineering office is required.');
         $pin = app(PermitRulePin::class)->find($applicationId);
         $this->route($applicationId, PermitSystemActor::ID, 'Published rule revision #'.$pin['revision_id'], [
-            (int) $office => 'Site visit: confirm the alterations to the premises and record the outcome.',
+            (int) $office => isset($pin['building']) ? BuildingPermits::ENGINEERING_INSTRUCTIONS : 'Site visit: confirm the alterations to the premises and record the outcome.',
         ]);
     }
 
@@ -64,8 +64,9 @@ class OfficeCoordination
         DB::transaction(function () use ($applicationId, $officeId, $actorId, $amount, $reference) {
             $municipality = $this->municipality($applicationId, 'collect_office_orders');
             $work = $this->work($applicationId, $officeId, $actorId, $municipality);
-            if (app(PermitRulePin::class)->find($applicationId)) {
-                $this->require($amount === '0.00', 'The commissioned site visit has no additional fee.');
+            if ($pin = app(PermitRulePin::class)->find($applicationId)) {
+                $this->require($amount === '0.00', isset($pin['building'])
+                    ? 'The commissioned Engineering review has no additional fee.' : 'The commissioned site visit has no additional fee.');
             }
             $this->require($work->ordered_at === null, 'This office outcome has already been recorded.');
             DB::table('permit_office_work')->where('id', $work->id)->update([

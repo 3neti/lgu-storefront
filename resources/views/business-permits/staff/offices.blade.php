@@ -29,6 +29,11 @@
             <section class="permit-admin__card permit-admin__stack">
                 <h2 class="font-semibold">{{ $item->office_name }}</h2>
                 <p>{{ $item->instructions }}</p>
+                @if ($building && $item->may_act)
+                    <ul>@foreach (\App\Domain\BusinessPermits\BuildingPermits::DOCUMENTS as $kind => $label)
+                        <li><a href="{{ route('admin.business-permits.building-document', [$application, $kind]) }}">{{ $label }} (PDF)</a></li>
+                    @endforeach</ul>
+                @endif
                 @if($item->ordered_at)
                     <p>Office outcome: ₱{{ $item->amount }} · {{ $item->order_reference }}</p>
                 @endif

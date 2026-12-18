@@ -80,6 +80,7 @@ class AppServiceProvider extends ServiceProvider
             'route' => [
                 'admin.permit-commissioning.show',
                 'admin.permit-commissioning.guide',
+                'admin.permit-commissioning.building.publish',
                 'admin.permit-classifications.index',
                 'admin.permit-classifications.store',
                 'admin.permit-classifications.template',
@@ -141,7 +142,7 @@ class AppServiceProvider extends ServiceProvider
         config()->set('acl', array_merge(config('acl', []), [[
             'key' => 'business-permits',
             'name' => 'Business permit review',
-            'route' => ['admin.business-permits.index', 'admin.business-permits.show', 'admin.business-permits.review', 'admin.business-permits.offices', 'admin.business-permits.offices.update', 'admin.business-permits.office-inbox'],
+            'route' => ['admin.business-permits.index', 'admin.business-permits.show', 'admin.business-permits.review', 'admin.business-permits.building-document', 'admin.business-permits.offices', 'admin.business-permits.offices.update', 'admin.business-permits.office-inbox'],
             'sort' => 2,
         ]]));
 

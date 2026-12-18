@@ -5,6 +5,7 @@ namespace App\Http\Controllers;
 use App\Domain\BusinessPermits\ApplicationStatus;
 use App\Domain\BusinessPermits\ApplicationWorkflow;
 use App\Domain\BusinessPermits\AssessmentWorkflow;
+use App\Domain\BusinessPermits\BuildingPermits;
 use App\Domain\BusinessPermits\BusinessPermitApplication;
 use App\Domain\BusinessPermits\OfficeTaskAssignments;
 use App\Domain\BusinessPermits\PermitClassifications;
@@ -146,7 +147,7 @@ class BusinessPermitApplicationController extends Controller
             ? DB::table('permit_question_revisions')->find($businessPermit->question_revision_id) : null;
         $intakeQuestions = app(PermitDeclaration::class)->questions($businessPermit, $questionRevision);
         $renewals = app(PermitRenewals::class);
-        $canRenew = $renewals->enabled() && $permit?->released_at && $renewals->releasedIssuance($businessPermit->id);
+        $canRenew = $businessPermit->fee_sku !== BuildingPermits::SKU && $renewals->enabled() && $permit?->released_at && $renewals->releasedIssuance($businessPermit->id);
 
         $renewalAssessment = null;
         if ($businessPermit->isRenewal()) {

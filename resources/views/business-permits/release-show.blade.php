@@ -1,5 +1,6 @@
 <x-admin::layouts>
     <x-slot:title>Permit authorization and release</x-slot:title>
+    @php $building = $record->fee_sku === \App\Domain\BusinessPermits\BuildingPermits::SKU; @endphp
     <div class="permit-admin">
         @include('business-permits.admin-nav')
 
@@ -15,9 +16,9 @@
         @if ($authorization)<section class="permit-admin__card"><h2 class="text-lg font-semibold">Permit issuance</h2>
             @if ($issuance)<p class="mt-3">Permit {{ $issuance->permit_number }} · {{ $issuance->valid_from }} to {{ $issuance->valid_until }}</p><p class="mt-2 text-sm">Issued by {{ $issuance->issued_by_name }} · {{ $issuance->issued_at }} UTC. Print for {{ $issuance->signatory_name }} to sign.</p>@if ($authorization->released_at && $issuance->verification_reference)<p class="mt-3"><a class="permit-admin__back" href="{{ route('permits.verify', $issuance->verification_reference) }}">View public verification</a></p>@endif
             @elseif (! $authorization->released_at && bouncer()->hasPermission('permit-release.issue'))<p class="mt-3 text-sm">Enter the municipality’s permit details and customize the text. Issuance preserves this exact PDF for signing and release.</p><form class="mt-4 flex max-w-xl flex-col gap-3" method="POST" action="{{ route('admin.permit-release.issue', $record->id) }}">@csrf
-                @foreach (['permit_number' => 'Permit number', 'municipality' => 'Municipality or city', 'signatory_name' => 'Municipal signatory name', 'signatory_title' => 'Signatory title', 'heading' => 'Document heading'] as $key => $label)<label for="{{ $key }}">{{ $label }}</label><input class="rounded border p-2" id="{{ $key }}" name="{{ $key }}" value="{{ old($key, $key === 'heading' ? 'Business Permit' : '') }}" required>@endforeach
+                @foreach (['permit_number' => 'Permit number', 'municipality' => 'Municipality or city', 'signatory_name' => 'Municipal signatory name', 'signatory_title' => 'Signatory title', 'heading' => 'Document heading'] as $key => $label)<label for="{{ $key }}">{{ $label }}</label><input class="rounded border p-2" id="{{ $key }}" name="{{ $key }}" value="{{ old($key, $key === 'heading' ? ($building ? 'Building Permit' : 'Business Permit') : '') }}" required>@endforeach
                 @foreach (['issued_on' => 'Date issued', 'valid_from' => 'Valid from', 'valid_until' => 'Valid until'] as $key => $label)<label for="{{ $key }}">{{ $label }}</label><input class="rounded border p-2" type="date" id="{{ $key }}" name="{{ $key }}" value="{{ old($key) }}" required>@endforeach
-                <label for="statement">Permit statement</label><textarea class="rounded border p-2" id="statement" name="statement" maxlength="500" required>{{ old('statement', 'Permission is granted to operate the business identified below, subject to applicable laws and regulations.') }}</textarea>
+                <label for="statement">Permit statement</label><textarea class="rounded border p-2" id="statement" name="statement" maxlength="500" required>{{ old('statement', $building ? 'Development Building Permit for the project described below.' : 'Permission is granted to operate the business identified below, subject to applicable laws and regulations.') }}</textarea>
                 <label><input type="checkbox" name="issue_confirmed" value="1" required> I confirm these details and have authority to issue this permit.</label><button class="primary-button self-start" type="submit">Issue permit PDF</button></form>
             @elseif ($authorization->released_at)<p class="mt-3 text-sm">This earlier release has no issued PDF record.</p>@else<p class="mt-3 text-sm">Awaiting an authorized issuing officer.</p>@endif
         </section>@endif

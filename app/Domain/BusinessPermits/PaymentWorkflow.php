@@ -28,7 +28,7 @@ class PaymentWorkflow
                 throw ValidationException::withMessages(['payment' => 'The approved amount must be positive.']);
             }
             $pin = app(PermitRulePin::class)->find($assessment->application_id);
-            $this->requireRenewalSimulation($assessment, $pin);
+            $this->requireDevelopmentSimulation($assessment, $pin);
             $orders = app(PermitOrderWorkflow::class);
             if (($fees = $orders->assessmentFees($pin)) !== null) {
                 $orders->prepare($assessment, $fees);
@@ -60,7 +60,7 @@ class PaymentWorkflow
                 throw ValidationException::withMessages(['payment' => 'A payment attempt already exists or requires review. Do not pay again.']);
             }
             $assessment = DB::table('business_permit_assessments')->find($payment->assessment_id);
-            $this->requireRenewalSimulation($assessment, app(PermitRulePin::class)->find($assessment->application_id));
+            $this->requireDevelopmentSimulation($assessment, app(PermitRulePin::class)->find($assessment->application_id));
             app(PermitOrderWorkflow::class)->checkBeforePayment($assessment);
             if (! $this->client->enabled()) {
                 throw ValidationException::withMessages(['payment' => 'QR Ph payment is not configured.']);
@@ -126,7 +126,7 @@ class PaymentWorkflow
                 || ($forCorrection && ! in_array($payment->status, ['awaiting_payment', 'review_required'], true)) || ! $payment->pay_code) {
                 throw ValidationException::withMessages(['payment' => 'Payment status is not available.']);
             }
-            $this->requireRenewalSimulation($assessment, $pin);
+            $this->requireDevelopmentSimulation($assessment, $pin);
             app(PermitOrderWorkflow::class)->checkBeforePayment($assessment);
             if ($forCorrection && ! $payment->renewal_correction_started_at) {
                 DB::transaction(function () use ($paymentId, $actorId) {
@@ -218,8 +218,13 @@ class PaymentWorkflow
         $this->ensureMatches($payment, $assessment);
     }
 
-    private function requireRenewalSimulation(object $assessment, ?array $pin): void
+    private function requireDevelopmentSimulation(object $assessment, ?array $pin): void
     {
+        if (isset($pin['building']) && (! $this->client instanceof LocalPermitSimulation
+            || ! $this->client->buildingCheckoutEnabled($assessment))) {
+            throw ValidationException::withMessages(['payment' => 'Building Permit payment requires the development simulator.']);
+        }
+
         if (isset($pin['renewal']) && (! $this->client instanceof LocalPermitSimulation
             || ! $this->client->renewalCheckoutEnabled($assessment))) {
             throw ValidationException::withMessages(['payment' => 'Online payment is unavailable for renewal assessments.']);

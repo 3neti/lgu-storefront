@@ -38,7 +38,7 @@ class PermitReleaseController extends Controller
             ->join('business_permit_collections as collections', 'collections.payment_id', '=', 'payments.id')
             ->whereNotNull('collections.receipt_completed_at')
             ->where('applications.id', $application)->where('payments.status', 'provider_confirmed')
-            ->select('applications.id', 'applications.business_name', 'applications.owner_name', 'applications.fee_name', 'collections.id as collection_id')->first();
+            ->select('applications.id', 'applications.business_name', 'applications.owner_name', 'applications.fee_name', 'applications.fee_sku', 'collections.id as collection_id')->first();
         abort_unless($record, 404);
         $authorization = DB::table('business_permit_authorizations')->where('application_id', $application)->first();
         $issuance = $authorization ? DB::table('business_permit_issuances')->where('authorization_id', $authorization->id)->first() : null;

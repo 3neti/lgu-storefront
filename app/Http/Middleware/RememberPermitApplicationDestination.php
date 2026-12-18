@@ -11,7 +11,10 @@ class RememberPermitApplicationDestination
     public function handle(Request $request, Closure $next): Response
     {
         if (! auth()->guard('customer')->check()) {
-            session()->put('shop.url.intended', route('business-permits.create', ['fee' => $request->query('fee')]));
+            $destination = $request->routeIs('building-permits.start')
+                ? route('building-permits.start')
+                : route('business-permits.create', ['fee' => $request->query('fee')]);
+            session()->put('shop.url.intended', $destination);
         }
 
         return $next($request);

@@ -8,13 +8,14 @@
 <body><div class="border">
     <div class="center"><div class="eyebrow">{{ $template['municipality'] }}</div><h1>{{ $template['heading'] }}</h1><div>Permit No. {{ $details['permit_number'] }}</div></div>
     <div class="rule"></div>
+    @php $building = $application->fee_sku === \App\Domain\BusinessPermits\BuildingPermits::SKU; @endphp
     <p class="statement">{{ $template['statement'] }}</p>
     @if ($priorPermitNumber !== null)
         <div class="center">Prior permit No. {{ $priorPermitNumber }}</div>
     @endif
-    <div class="name">{{ $application->business_name }}</div><div class="name-label">Business name</div>
-    <table><tr><td><div class="label">Owner or representative</div><div class="value">{{ $application->owner_name }}</div></td><td><div class="label">Lines of business</div><div class="value">@foreach ($businessLines as $line)<div>{{ $line }}</div>@endforeach</div></td></tr>
-    <tr><td><div class="label">Business address</div><div class="value">{{ $application->business_address }}</div></td><td><div class="label">Nature of business</div><div class="value">{{ $application->nature_of_business }}</div></td></tr>
+    <div class="name">{{ $application->business_name }}</div><div class="name-label">{{ $building ? 'Project name' : 'Business name' }}</div>
+    <table><tr><td><div class="label">Owner or representative</div><div class="value">{{ $application->owner_name }}</div></td><td><div class="label">{{ $building ? 'Service' : 'Lines of business' }}</div><div class="value">@foreach ($businessLines as $line)<div>{{ $line }}</div>@endforeach</div></td></tr>
+    <tr><td><div class="label">{{ $building ? 'Project site' : 'Business address' }}</div><div class="value">{{ $application->business_address }}</div></td><td><div class="label">{{ $building ? 'Proposed work' : 'Nature of business' }}</div><div class="value">{{ $application->nature_of_business }}</div></td></tr>
     <tr><td><div class="label">Date issued</div><div class="value">{{ $details['issued_on'] }}</div></td><td><div class="label">Validity</div><div class="value">{{ $details['valid_from'] }} to {{ $details['valid_until'] }}</div></td></tr>
     <tr><td><div class="label">Official receipt</div><div class="value">@if (count($receipts) === 1){{ $receipt->receipt_number }} · {{ $receipt->receipt_date }}@else See receipt references below @endif</div></td><td><div class="label">Authorization reference</div><div class="value">{{ $authorization->authorization_reference }}</div></td></tr></table>
     @if (count($receipts) > 1)

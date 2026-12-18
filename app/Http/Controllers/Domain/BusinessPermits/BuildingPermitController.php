@@ -1,0 +1,71 @@
+<?php
+
+namespace App\Http\Controllers\Domain\BusinessPermits;
+
+use App\Domain\BusinessPermits\BuildingPermits;
+use App\Domain\BusinessPermits\BusinessPermitApplication;
+use App\Domain\BusinessPermits\OfficeTaskAssignments;
+use App\Domain\BusinessPermits\PermitDeclaration;
+use Illuminate\Http\RedirectResponse;
+use Illuminate\Http\Request;
+use Illuminate\Http\Response;
+use Illuminate\Support\Facades\DB;
+use Illuminate\View\View;
+use Spatie\ResponseCache\Facades\ResponseCache;
+
+final class BuildingPermitController
+{
+    public function show(BuildingPermits $building): View
+    {
+        abort_unless($building->selected(), 404);
+
+        return view('business-permits.building-intake');
+    }
+
+    public function submit(Request $request, BuildingPermits $building): RedirectResponse
+    {
+        abort_unless($building->selected(), 404);
+        $fields = array_keys(PermitDeclaration::DETAILS);
+        $input = $request->validate(array_fill_keys($fields, 'required|string|max:255')
+            + array_fill_keys(array_keys(BuildingPermits::DOCUMENTS), 'required|file|mimes:pdf|max:2048')
+            + ['confirmed' => 'accepted']);
+        $customer = auth('customer')->user();
+        $documents = [];
+        foreach (BuildingPermits::DOCUMENTS as $kind => $label) {
+            $documents[$kind] = $input[$kind]->get();
+        }
+        $permit = $building->submit($customer->id, trim($customer->first_name.' '.$customer->last_name),
+            array_intersect_key($input, array_flip($fields)), $documents);
+
+        return redirect()->route('business-permits.edit', $permit)->with('status', 'Your Building Permit application was submitted for review.');
+    }
+
+    public function commission(Request $request, BuildingPermits $building): RedirectResponse
+    {
+        $input = $request->validate([
+            'definition' => 'required|integer|min:1', 'fee_minor' => 'required|integer|min:1|max:99999999999',
+            'confirmed' => 'accepted',
+        ]);
+        $id = $building->commission((int) $input['definition'], (int) $input['fee_minor'], (int) auth('admin')->id());
+
+        ResponseCache::forget(route('shop.home.index'));
+
+        return redirect()->route('admin.permit-commissioning.guide')->with('status', "Building Permit fee revision #{$id} selected.");
+    }
+
+    public function document(BusinessPermitApplication $businessPermit, string $kind, BuildingPermits $building, OfficeTaskAssignments $assignments): Response
+    {
+        abort_unless($businessPermit->fee_sku === BuildingPermits::SKU && isset(BuildingPermits::DOCUMENTS[$kind]), 404);
+        $actor = (int) auth('admin')->id();
+        $work = DB::table('permit_office_work as work')->join('permit_office_routings as routing', 'routing.id', '=', 'work.routing_id')
+            ->where('routing.application_id', $businessPermit->id)->first(['work.*']);
+        $reviewer = DB::table('business_permit_application_events')->where('application_id', $businessPermit->id)
+            ->where('actor_type', 'admin')->where('to_status', 'under_review')->latest('id')->value('actor_id');
+        abort_unless($actor === (int) $reviewer || ($work && $assignments->mayComplete($work, $actor)), 403);
+
+        return response($building->document($businessPermit->id, $kind), 200, [
+            'Content-Type' => 'application/pdf', 'Content-Disposition' => 'attachment; filename="'.$kind.'.pdf"',
+            'X-Content-Type-Options' => 'nosniff', 'Cache-Control' => 'private, no-store',
+        ]);
+    }
+}

@@ -96,7 +96,7 @@ class PermitRulePin
     public function correctionOptions(int $applicationId): array
     {
         $pin = $this->find($applicationId);
-        if (! $pin || ! $pin['tasks']) {
+        if (! $pin || ! $pin['tasks'] || isset($pin['building'])) {
             return [];
         }
         $revision = DB::table('permit_rule_revisions')->find($pin['revision_id']);

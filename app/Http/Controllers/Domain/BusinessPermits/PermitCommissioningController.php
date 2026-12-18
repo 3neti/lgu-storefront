@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers\Domain\BusinessPermits;
 
+use App\Domain\BusinessPermits\BuildingPermits;
 use App\Domain\BusinessPermits\CommissioningFeeForm;
 use App\Domain\BusinessPermits\CommissioningRulePreview;
 use App\Domain\BusinessPermits\CommissioningRulePublication;
@@ -30,6 +31,7 @@ class PermitCommissioningController
         PermitCommissioning $commissioning,
         PermitClassifications $classifications,
         PilotActivation $pilot,
+        BuildingPermits $building,
     ): View {
         $settings = $commissioning->settings();
         $draft = $settings?->draft ? json_decode($settings->draft, true, flags: JSON_THROW_ON_ERROR) : null;
@@ -48,9 +50,14 @@ class PermitCommissioningController
             ? $this->renewalReadiness($request, $activeClassifications)
             : null;
 
+        $buildingSettings = $building->developmentEnabled() ? [
+            'revision' => $building->selected(),
+            'workflows' => $building->workflows()->orderBy('municipality_key')->orderByDesc('version')->get(['id', 'municipality_key', 'version']),
+        ] : null;
+
         return view('business-permits.commissioning-guide', compact(
             'draft', 'published', 'definitions', 'activeClassifications', 'productCount', 'officeCount',
-            'roleCount', 'staffReady', 'readiness', 'activePilot', 'renewal'
+            'roleCount', 'staffReady', 'readiness', 'activePilot', 'renewal', 'buildingSettings'
         ) + $this->selectedCommissioningInputs());
     }
 
