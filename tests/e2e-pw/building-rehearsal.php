@@ -44,12 +44,13 @@ $demolition = $demolitionTreasury || $demolitionIssued || $demolitionApprovedCor
 $service = $demolition ? app(DemolitionPermits::class) : ($excavation ? app(ExcavationPermits::class) : app(BuildingPermits::class));
 $guardedWorkflow = $demolitionTreasury || $demolitionIssued || $demolitionApprovedCorrection || $demolitionCorrection || getenv('PERMIT_RECORDING_GUARDED_WORKFLOW') === '1';
 $fourServices = getenv('PERMIT_RECORDING_FOUR_SERVICES') === '1' && getenv('PERMIT_RECORDING_PROFILE') === 'demolition-permit';
+$fulfillAll = $fourServices && getenv('PERMIT_RECORDING_FULFILL_ALL') === '1';
 $fixturePath = $directory.'/Building rehearsal fixture.json';
 if (($argv[1] ?? '') === 'setup') {
     if (Product::query()->exists() || DB::table('business_permit_applications')->exists() || app(BuildingPermits::class)->selected() || app(ExcavationPermits::class)->selected() || app(DemolitionPermits::class)->selected()) {
         throw new RuntimeException('The Building Permit browser rehearsal must start with an empty catalogue and no applications or selected rules.');
     }
-    $fixture = DB::transaction(function () use ($riverglen, $excavation, $demolition, $guardedWorkflow, $fourServices) {
+    $fixture = DB::transaction(function () use ($riverglen, $excavation, $demolition, $guardedWorkflow, $fourServices, $fulfillAll) {
         $staff = DB::table('admins')->pluck('id', 'email');
         $municipality = ($riverglen || $excavation || $demolition) ? 'riverglen-development' : 'building-browser';
         $office = DB::table('permit_offices')->insertGetId(['municipality_key' => $municipality, 'code' => 'engineering', 'name' => 'Engineering']);
@@ -105,6 +106,11 @@ if (($argv[1] ?? '') === 'setup') {
                 'excavationTemplate' => $template, 'excavationPin' => $pin->effective_hash, 'excavationRevisionHash' => $pin->fingerprint];
         }
 
+        if ($fulfillAll) {
+            $staffDefinition = $definitions->storeDraft($municipality, file_get_contents(app_path('Domain/BusinessPermits/Definitions/staff-permit.v3.yaml')), $staff['preparer@recording.test']);
+            $definitions->publish($staffDefinition, $staff['preparer@recording.test']);
+            $fixture['staffDefinition'] = $staffDefinition;
+        }
         if ($fourServices) {
             Product::factory()->virtual()->create(['sku' => 'MAYOR-MANUFACTURER-1']);
         }
@@ -355,6 +361,39 @@ if ($fourServices) {
         throw new RuntimeException('The four-service rehearsal changed a pinned application or failed to apply the replacement fee to the new application.');
     }
     echo "Verified the signed New Business fee pin and the original and replacement Demolition application fees.\n";
+}
+
+if ($fulfillAll) {
+    $expected = [
+        $fixture['buildingApplication'] => 42500,
+        $fixture['excavationApplication'] => 65000,
+        $result['business']['application'] => 42500,
+        $application => 85000,
+    ];
+    $proof = [];
+    foreach ($expected as $applicationId => $minor) {
+        $approved = DB::table('business_permit_assessments')->where('application_id', $applicationId)->where('status', 'approved')->sole();
+        app(AssessmentWorkflow::class)->assertApprovedSnapshot($approved);
+        $paid = DB::table('business_permit_payment_requests')->where('assessment_id', $approved->id)->sole();
+        $collected = DB::table('business_permit_collections')->where('payment_id', $paid->id)->sole();
+        $receipted = DB::table('business_permit_receipts')->where('collection_id', $collected->id)->sole();
+        $issued = DB::table('business_permit_authorizations')->where('application_id', $applicationId)->sole();
+        $nativeOrder = app(PermitOrderWorkflow::class)->existing($approved->id, $approved->approved_hash);
+        $nativeInvoice = $nativeOrder->invoices()->sole();
+        if ((int) round($approved->submitted_total * 100) !== $minor || (int) $paid->amount_minor !== $minor
+            || (int) $paid->provider_collected_minor !== $minor || (int) $collected->amount_minor !== $minor
+            || (int) $receipted->amount_minor !== $minor || ! $issued->released_at
+            || (int) round($nativeOrder->grand_total * 100) !== $minor
+            || (int) round($nativeInvoice->grand_total * 100) !== $minor || $nativeInvoice->state !== 'paid') {
+            throw new RuntimeException('The four-service fulfillment amounts or release did not reconcile.');
+        }
+        $proof[] = [
+            'application' => $applicationId, 'amount_minor' => $minor, 'invoice' => (int) $nativeInvoice->id,
+            'receipt' => $receipted->receipt_number, 'permit' => $issued->permit_number,
+        ];
+    }
+    file_put_contents($directory.'/Four-service fulfillment audit.json', json_encode($proof, JSON_THROW_ON_ERROR | JSON_PRETTY_PRINT).PHP_EOL);
+    echo "Verified four reconciled assessments, payments, native invoices, receipts and releases.\n";
 }
 
 if ($demolition) {

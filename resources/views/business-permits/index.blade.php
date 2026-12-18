@@ -31,7 +31,7 @@
             </section>
         @endif
         @forelse ($applications as $application)
-            <a class="civic-application__item" href="{{ route('business-permits.edit', $application) }}"><span><strong>{{ $application->business_name ?: 'Untitled application' }}</strong><small>{{ $application->fee_name }}</small><small>{{ $application->isRenewal() ? 'Renewal · ' : '' }}{{ $application->status->label() }}</small></span><span>View →</span></a>
+            <a class="civic-application__item" href="{{ route('business-permits.edit', $application) }}"><span><strong>{{ $application->business_name ?: 'Untitled application' }}</strong><small>{{ $application->fee_name }}</small><small>{{ $application->isRenewal() ? 'Renewal · ' : '' }}{{ $released->has($application->id) ? 'Permit released' : $application->status->label() }}</small></span><span>View →</span></a>
         @empty
             <div class="civic-application__form"><h2>No applications yet</h2><p>Choose a fee classification to start your first draft.</p><a class="civic-button" href="{{ route('shop.home.index') }}#fee-catalogue">Browse fee catalogue →</a></div>
         @endforelse

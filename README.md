@@ -241,6 +241,8 @@ PERMIT_RECORDING_PROFILE=demolition-permit PERMIT_RECORDING_FOUR_SERVICES=1 test
 
 In a disposable store, the rehearsal imports New Business Permit classifications and questions, selects its fee revision, and checks the four commissioned services on the homepage and in My Applications. It hides and reprices Demolition, verifies that both pages remove its card, then restores the card and submits a new application at ₱925.00. Existing applications retain their original fee pins, including the ₱850.00 Demolition application through simulated checkout and release.
 
+Add `PERMIT_RECORDING_FULFILL_ALL=1` to take all four original applications through release for the same applicant. The runner checks simulated payment, paid Bagisto invoices, receipts, permits, released status in My Applications, inbox notifications, and cross-account download denials. Captures and the fulfillment audit are written locally to the rehearsal output directory.
+
 ### Guarded office workflow
 
 In **Workflow definitions**, load **Office coordination · corrections and holds** to preview the version 2 YAML. The flowchart shows the evidence required for each guarded transition. Document returns, replacement uploads, and payment holds can record an outcome while keeping the application at its current stage. A safely superseded approval returns to Engineering. Treasury corrections hold release until receipting or an exact Treasury decision reconciles the correction.

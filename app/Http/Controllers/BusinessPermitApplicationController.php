@@ -46,6 +46,9 @@ class BusinessPermitApplicationController extends Controller
 
         $applications = BusinessPermitApplication::query()->where('customer_id', auth()->guard('customer')->id())->latest('id')->get();
 
+        $released = DB::table('business_permit_authorizations')->whereIn('application_id', $applications->modelKeys())
+            ->whereNotNull('released_at')->pluck('application_id')->flip();
+
         $unread = $inbox->messages(auth('customer')->id())->whereNull('reads.read_at')->count();
 
         $priorPermits = $renewals->enabled()
@@ -53,7 +56,7 @@ class BusinessPermitApplicationController extends Controller
                 ->latest('id')->get(['id', 'permit_number', 'valid_until', 'details'])
             : collect();
 
-        return view('business-permits.index', compact('applications', 'unread', 'priorPermits'));
+        return view('business-permits.index', compact('applications', 'released', 'unread', 'priorPermits'));
     }
 
     public function create(Request $request): View

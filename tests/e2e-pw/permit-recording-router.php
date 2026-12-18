@@ -3,6 +3,7 @@
 use App\Domain\BusinessPermits\CommissioningRulePublication;
 use App\Domain\BusinessPermits\LocalPermitSimulation;
 use App\Domain\BusinessPermits\PermitRenewals;
+use App\Domain\BusinessPermits\PermitRulePin;
 use App\Domain\BusinessPermits\WorkflowDefinitionRepository;
 use App\Domain\BusinessPermits\XChangePartnerClient;
 use Illuminate\Contracts\Console\Kernel;
@@ -69,6 +70,34 @@ if (in_array($profile, ['building-browser', 'riverglen-building', 'excavation-pe
             return true;
         }
 
+        private function businessReference(object $payment): ?string
+        {
+            if (getenv('PERMIT_RECORDING_PROFILE') !== 'demolition-permit'
+                || getenv('PERMIT_RECORDING_FOUR_SERVICES') !== '1' || getenv('PERMIT_RECORDING_FULFILL_ALL') !== '1') {
+                return null;
+            }
+            $assessment = DB::table('business_permit_assessments')->where('status', 'approved')->find($payment->assessment_id);
+            $pin = $assessment ? app(PermitRulePin::class)->find($assessment->application_id) : null;
+
+            return isset($pin['fixed_business_lines']) && $pin['sku'] === 'MAYOR-MANUFACTURER-1'
+                ? 'SIM-FOUR-SERVICES-'.$payment->id : null;
+        }
+
+        public function issue(object $payment, string $secret): string
+        {
+            return $this->businessReference($payment) ?? parent::issue($payment, $secret);
+        }
+
+        public function attempt(object $payment, string $code): array
+        {
+            if ($code === $this->businessReference($payment)) {
+                return ['reference' => $code, 'expires_at' => now()->addHour()->toIso8601String(),
+                    'image' => base64_encode((string) (new Generator)->format('png')->size(240)->margin(4)->generate('SIMULATED ONLY - NO PAYMENT: '.$code))];
+            }
+
+            return parent::attempt($payment, $code);
+        }
+
         public function checkRenewalSupplement(object $adjustment): array
         {
             $result = parent::checkRenewalSupplement($adjustment);
@@ -82,6 +111,10 @@ if (in_array($profile, ['building-browser', 'riverglen-building', 'excavation-pe
 
         public function inquiry(object $payment, string $code): array
         {
+            if ($code === $this->businessReference($payment)) {
+                return ['target_amount_minor' => (int) $payment->amount_minor, 'collected_total_minor' => (int) $payment->amount_minor,
+                    'is_fully_collected' => true, 'is_terminal' => true];
+            }
             $result = parent::inquiry($payment, $code);
             if (! in_array(getenv('PERMIT_RECORDING_PROFILE'), ['building-issued-qr', 'excavation-issued-qr', 'demolition-issued-qr'], true)
                 || (int) DB::table('business_permit_assessments')->where('id', $payment->assessment_id)->value('revision') !== 1) {
