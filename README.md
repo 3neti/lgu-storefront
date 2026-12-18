@@ -217,6 +217,14 @@ PERMIT_RECORDING_PROFILE=demolition-approved-corrections tests/e2e-pw/record-per
 
 The profile checks that the original checkout returns HTTP 410 and its Bagisto order has zero invoices. It verifies that the replacement assessment and single paid invoice stay at ₱850.00 after a ₱925.00 revision is published.
 
+To rehearse a correction after QR Ph issuance, run all three simulated provider outcomes in Chromium.
+
+```sh
+PERMIT_RECORDING_PROFILE=demolition-issued-qr tests/e2e-pw/record-permit-scenario.sh
+```
+
+Confirmation retains one ₱850.00 payment and invoice through release. A pending payment holds the correction. A final-unpaid result closes the original checkout and allows replacement checkout only after Engineering re-review and fresh approval under the pinned revision.
+
 ### Guarded office workflow
 
 In **Workflow definitions**, load **Office coordination · corrections and holds** to preview the version 2 YAML. The flowchart shows the evidence required for each guarded transition. Document returns, replacement uploads, and payment holds can record an outcome while keeping the application at its current stage. A safely superseded approval returns to Engineering. Treasury corrections hold release until receipting or an exact Treasury decision reconciles the correction.

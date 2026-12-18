@@ -18,7 +18,7 @@ if [[ "${PERMIT_RECORDING_PROFILE:-}" == renewal-issued-qr && -z "${PERMIT_RECOR
     done
     exit 0
 fi
-if [[ "${PERMIT_RECORDING_PROFILE:-}" =~ ^(building|excavation)-issued-qr$ && -z "${PERMIT_RECORDING_BUILDING_OUTCOME:-}" ]]; then
+if [[ "${PERMIT_RECORDING_PROFILE:-}" =~ ^(building|excavation|demolition)-issued-qr$ && -z "${PERMIT_RECORDING_BUILDING_OUTCOME:-}" ]]; then
     root="${PERMIT_RECORDING_DIR:-$(mktemp -d "${TMPDIR:-/tmp}/lgu-${PERMIT_RECORDING_PROFILE}.XXXXXXXX")}"
     for outcome in confirmed final_unpaid pending; do
         PERMIT_RECORDING_BUILDING_OUTCOME="$outcome" PERMIT_RECORDING_DIR="$root/$outcome" \
@@ -47,7 +47,7 @@ server_pid=''
 worker_pid=''
 queue_connection=sync
 case "${PERMIT_RECORDING_PROFILE:-}" in
-    building-browser|riverglen-building|excavation-permit|demolition-permit|demolition-corrections|demolition-approved-corrections|excavation-corrections|excavation-approved-corrections|excavation-issued-qr|excavation-treasury|building-corrections|building-approved-corrections|building-issued-qr|building-treasury)
+    building-browser|riverglen-building|excavation-permit|demolition-permit|demolition-corrections|demolition-approved-corrections|demolition-issued-qr|excavation-corrections|excavation-approved-corrections|excavation-issued-qr|excavation-treasury|building-corrections|building-approved-corrections|building-issued-qr|building-treasury)
         export LGU_RECORDING_DB="$database"
         export PERMIT_RECORDING_DIR="${PERMIT_RECORDING_DIR:-$(mktemp -d "${TMPDIR:-/tmp}/lgu-building-permit.XXXXXXXX")}"
         mkdir -p "$PERMIT_RECORDING_DIR"
@@ -96,7 +96,7 @@ fi
 building_rehearsal() {
     APP_ENV=testing APP_URL="$PERMIT_RECORDING_URL" DB_CONNECTION=mysql DB_URL='' DB_DATABASE="$database" CACHE_STORE=array MAIL_MAILER=array "$@"
 }
-if [[ "${PERMIT_RECORDING_PROFILE:-}" == building-browser || "${PERMIT_RECORDING_PROFILE:-}" == riverglen-building || "${PERMIT_RECORDING_PROFILE:-}" == excavation-permit || "${PERMIT_RECORDING_PROFILE:-}" == demolition-permit || "${PERMIT_RECORDING_PROFILE:-}" == demolition-corrections || "${PERMIT_RECORDING_PROFILE:-}" == demolition-approved-corrections || "${PERMIT_RECORDING_PROFILE:-}" == excavation-corrections || "${PERMIT_RECORDING_PROFILE:-}" == excavation-approved-corrections || "${PERMIT_RECORDING_PROFILE:-}" == excavation-issued-qr || "${PERMIT_RECORDING_PROFILE:-}" == excavation-treasury || "${PERMIT_RECORDING_PROFILE:-}" == building-corrections || "${PERMIT_RECORDING_PROFILE:-}" == building-approved-corrections || "${PERMIT_RECORDING_PROFILE:-}" == building-issued-qr || "${PERMIT_RECORDING_PROFILE:-}" == building-treasury ]]; then
+if [[ "${PERMIT_RECORDING_PROFILE:-}" == building-browser || "${PERMIT_RECORDING_PROFILE:-}" == riverglen-building || "${PERMIT_RECORDING_PROFILE:-}" == excavation-permit || "${PERMIT_RECORDING_PROFILE:-}" == demolition-permit || "${PERMIT_RECORDING_PROFILE:-}" == demolition-corrections || "${PERMIT_RECORDING_PROFILE:-}" == demolition-approved-corrections || "${PERMIT_RECORDING_PROFILE:-}" == demolition-issued-qr || "${PERMIT_RECORDING_PROFILE:-}" == excavation-corrections || "${PERMIT_RECORDING_PROFILE:-}" == excavation-approved-corrections || "${PERMIT_RECORDING_PROFILE:-}" == excavation-issued-qr || "${PERMIT_RECORDING_PROFILE:-}" == excavation-treasury || "${PERMIT_RECORDING_PROFILE:-}" == building-corrections || "${PERMIT_RECORDING_PROFILE:-}" == building-approved-corrections || "${PERMIT_RECORDING_PROFILE:-}" == building-issued-qr || "${PERMIT_RECORDING_PROFILE:-}" == building-treasury ]]; then
     building_rehearsal php artisan migrate --path=database/migrations/2026_12_18_190000_add_building_permit_intake.php --path=database/migrations/2026_12_18_200000_create_building_document_corrections.php --path=database/migrations/2026_12_18_210000_link_building_document_rereviews.php --path=database/migrations/2026_12_18_220000_add_excavation_permit_commissioning.php --path=database/migrations/2026_12_18_230000_create_permit_service_settings.php --force
     building_rehearsal php tests/e2e-pw/building-rehearsal.php setup
 fi
@@ -131,7 +131,7 @@ if [[ "$ready" != 1 ]]; then
     exit 1
 fi
 case "${PERMIT_RECORDING_PROFILE:-}" in
-    building-browser|riverglen-building|excavation-permit|demolition-permit|demolition-corrections|demolition-approved-corrections|excavation-corrections|excavation-approved-corrections|excavation-issued-qr|excavation-treasury|building-corrections|building-approved-corrections|building-issued-qr|building-treasury)
+    building-browser|riverglen-building|excavation-permit|demolition-permit|demolition-corrections|demolition-approved-corrections|demolition-issued-qr|excavation-corrections|excavation-approved-corrections|excavation-issued-qr|excavation-treasury|building-corrections|building-approved-corrections|building-issued-qr|building-treasury)
         node tests/e2e-pw/building-permit.cjs
         building_rehearsal php tests/e2e-pw/building-rehearsal.php verify
         echo "Building Permit captures saved in $PERMIT_RECORDING_DIR"

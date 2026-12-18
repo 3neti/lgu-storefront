@@ -11,7 +11,8 @@ const demolitionCorrection = process.env.PERMIT_RECORDING_PROFILE === 'demolitio
 const demolitionApprovedCorrection = process.env.PERMIT_RECORDING_PROFILE === 'demolition-approved-corrections';
 const corrections =
     process.env.PERMIT_RECORDING_PROFILE === 'building-corrections' || excavationCorrection || demolitionCorrection;
-const issuedOutcome = ['building-issued-qr', 'excavation-issued-qr'].includes(process.env.PERMIT_RECORDING_PROFILE)
+const demolitionIssued = process.env.PERMIT_RECORDING_PROFILE === 'demolition-issued-qr';
+const issuedOutcome = ['building-issued-qr', 'excavation-issued-qr', 'demolition-issued-qr'].includes(process.env.PERMIT_RECORDING_PROFILE)
     ? process.env.PERMIT_RECORDING_BUILDING_OUTCOME
     : null;
 const approvedCorrections =
@@ -30,6 +31,7 @@ const excavation =
     excavationCorrection ||
     ['excavation-permit', 'excavation-issued-qr', 'excavation-treasury'].includes(process.env.PERMIT_RECORDING_PROFILE);
 const demolition =
+    demolitionIssued ||
     demolitionApprovedCorrection ||
     demolitionCorrection ||
     process.env.PERMIT_RECORDING_PROFILE === 'demolition-permit';
@@ -383,7 +385,7 @@ async function reconcileIssuedProject(customer, engineer, treasury, edit, office
     const denyReturn = () =>
         rejectWrite(engineer, new URL(officeUrl).pathname, /Treasury must reconcile any issued QR Ph/i, 422, {
             action: 'correct-approved-document',
-            kind: excavation ? 'site_restoration_plan' : 'site_plan',
+            kind: demolition ? 'debris_management_plan' : excavation ? 'site_restoration_plan' : 'site_plan',
             reason: 'Test attempted return before final unpaid confirmation.',
         });
     await denyReturn();
