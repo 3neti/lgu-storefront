@@ -1,0 +1,82 @@
+const http = require('node:http');
+const fs = require('node:fs');
+const keys = new Set(['Enter', 'Tab', 'Backspace', 'Delete', 'Escape', 'ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Home', 'End']);
+
+class BrowserCompanionBridge {
+    constructor(socketPath) {
+        if (!socketPath) return;
+        this.socketPath = socketPath;
+        // The launcher owns this private directory. A completed store leaves the socket for its replacement.
+        if (fs.existsSync(socketPath)) fs.unlinkSync(socketPath);
+        this.server = http.createServer((request, response) => {
+            this.handle(request, response).catch(() => response.writeHead(503).end());
+        });
+        this.ready = new Promise((resolve, reject) => {
+            this.server.once('error', reject);
+            this.server.listen(socketPath, resolve);
+        });
+        this.server.unref();
+    }
+
+    async show(page) {
+        if (!this.server) return;
+        await this.ready;
+        this.page = page;
+    }
+
+    close() {
+        if (!this.server) return;
+        this.server.close();
+        this.server.closeAllConnections();
+    }
+
+    async handle(request, response) {
+        const page = this.page;
+        if (!page || page.isClosed()) return response.writeHead(503).end();
+        if (request.method === 'GET' && request.url === '/frame') {
+            const picture = await page.screenshot({ type: 'jpeg', quality: 65, timeout: 2000 });
+            const panel = page.locator('#permit-walkthrough-companion');
+            const { step, reset } = await panel.evaluate(element => ({
+                step: element.dataset.step, reset: element.dataset.reset,
+            }), undefined, { timeout: 1000 });
+            response.setHeader('X-Walkthrough-Step', step);
+            response.setHeader('X-Walkthrough-Reset', reset || 'false');
+            response.setHeader('Content-Type', 'image/jpeg');
+            return response.end(picture);
+        }
+        if (request.method !== 'POST' || request.url !== '/input') return response.writeHead(404).end();
+        let body = '';
+        for await (const chunk of request) {
+            body += chunk.toString();
+            if (body.length > 70000) return response.writeHead(413).end();
+        }
+        if (this.page !== page) return response.writeHead(409).end();
+        const input = JSON.parse(body);
+        await this.interact(page, input);
+        response.writeHead(204).end();
+    }
+
+    async interact(page, input) {
+        const controls = {
+            next: 'Next', finish: 'Finish', restart: 'Start over', confirm: 'Confirm start over', cancel: 'Cancel',
+        };
+        if (Object.hasOwn(controls, input.action)) {
+            return page.locator('#permit-walkthrough-companion').getByRole('button', { name: controls[input.action], exact: true }).click({ timeout: 2000 });
+        }
+        if (['down', 'move', 'up', 'wheel'].includes(input.action)) {
+            if (!Number.isFinite(input.x) || !Number.isFinite(input.y)) throw new Error('Invalid pointer coordinates.');
+            if (input.action === 'wheel') return page.mouse.wheel(Math.max(-1000, Math.min(1000, input.x)), Math.max(-1000, Math.min(1000, input.y)));
+            await page.mouse.move(Math.max(0, Math.min(1279, input.x)), Math.max(0, Math.min(799, input.y)));
+            if (input.action === 'down') await page.mouse.down();
+            if (input.action === 'up') await page.mouse.up();
+            return;
+        }
+        if (input.action === 'text' && typeof input.text === 'string') return page.keyboard.insertText(input.text.slice(0, 16000));
+        if (input.action !== 'key') throw new Error('Unsupported input.');
+        if (input.select) return page.keyboard.press('ControlOrMeta+A');
+        if (keys.has(input.key)) return page.keyboard.press(input.shift ? 'Shift+' + input.key : input.key);
+        if (typeof input.key === 'string' && input.key.length === 1) return page.keyboard.insertText(input.key);
+    }
+}
+
+module.exports = BrowserCompanionBridge;

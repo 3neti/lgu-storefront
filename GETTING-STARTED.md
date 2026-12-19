@@ -78,6 +78,12 @@ Use `bin/lgu-permit-walkthrough verify` to drive the same Companion controls in 
 
 Set `PERMIT_WALKTHROUGH_ACTIONS` to a copy of the [Guided Commissioning shortcuts YAML](tests/Fixtures/blank-store-commissioning/walkthrough.yaml) to hide named shortcuts. Omitted actions are visible. Normal permissions, forms, and workflow transitions still apply.
 
+### Open the rehearsal in your current browser
+
+Run `bin/lgu-permit-walkthrough browser` and open the private loopback URL printed in Terminal. The viewer displays the actual rehearsal browser, including the movable panel, tutorials, and prefilled forms. Use **Next** in the viewer or the panel. At the start or end, **Start over** and its confirmation open a fresh SQLite store at the same viewer URL. **Finish** or Ctrl-C closes the session. The launcher keeps the captured files in the evidence folder printed in Terminal.
+
+This mode runs on the local machine and uses simulated QR Ph. Keep its viewer URL private. It does not require ACME or any cloud database. Run `node tests/e2e-pw/browser-companion-acceptance.cjs` to test the ₱300.00 browser flow through release and Start over.
+
 ### Run the ₱300.00 SQLite walkthrough in Chromium
 
 From the installed `acme` directory, run the blank-store profile with Playwright Chromium and `pdftotext`, `pdftoppm`, and `zbarimg` available. The one-command install already builds the frontend assets. The profile creates a separate SQLite file and removes it after the run.

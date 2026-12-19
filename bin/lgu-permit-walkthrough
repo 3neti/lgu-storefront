@@ -2,12 +2,15 @@
 set -euo pipefail
 
 cd "$(dirname "$0")/.."
+if [[ "${1:-manual}" == browser ]]; then
+    exec node tests/e2e-pw/browser-companion-view.cjs
+fi
 export PERMIT_RECORDING_PROFILE=blank-store
 export PERMIT_RECORDING_DB_DRIVER=sqlite
 export PERMIT_RECORDING_FRESH_BOOTSTRAP=1
 export PERMIT_WALKTHROUGH_MODE="${1:-manual}"
 if [[ "$PERMIT_WALKTHROUGH_MODE" != manual && "$PERMIT_WALKTHROUGH_MODE" != verify ]]; then
-    echo 'Usage: bin/lgu-permit-walkthrough [manual|verify]' >&2
+    echo 'Usage: bin/lgu-permit-walkthrough [manual|verify|browser]' >&2
     exit 2
 fi
 root="${PERMIT_RECORDING_DIR:-$(mktemp -d "${TMPDIR:-/tmp}/lgu-permit-companion.XXXXXXXX")}"

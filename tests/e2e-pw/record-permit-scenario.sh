@@ -74,7 +74,12 @@ case "${PERMIT_RECORDING_PROFILE:-}" in
         mkdir -p "$PERMIT_RECORDING_DIR"
         ;;
 esac
-export PERMIT_RECORDING_URL="http://${PERMIT_RECORDING_HOST:-127.0.0.1}:8765"
+recording_port="${PERMIT_RECORDING_PORT:-8765}"
+if [[ ! "$recording_port" =~ ^[0-9]{1,5}$ ]] || (( 10#$recording_port < 1024 || 10#$recording_port > 65535 )); then
+    echo 'Choose a valid non-privileged recording port.' >&2
+    exit 1
+fi
+export PERMIT_RECORDING_URL="http://${PERMIT_RECORDING_HOST:-127.0.0.1}:$recording_port"
 created=0
 recording_database() {
     if [[ "$recording_driver" == pgsql ]]; then
@@ -189,11 +194,11 @@ case "${PERMIT_RECORDING_PROFILE:-}" in
         ;;
 esac
 XCHANGE_QR_ENABLED=false APP_ENV=testing APP_DEBUG=false APP_URL="$PERMIT_RECORDING_URL" DB_CONNECTION="$recording_driver" DB_URL='' DB_DATABASE="$database" SESSION_DRIVER=database CACHE_STORE=array RESPONSE_CACHE_DRIVER=array MAIL_MAILER=log QUEUE_CONNECTION="$queue_connection" \
-    php -S 127.0.0.1:8765 -t public tests/e2e-pw/permit-recording-router.php > /private/tmp/lgu-permit-recording-server.log 2>&1 &
+    php -S "127.0.0.1:$recording_port" -t public tests/e2e-pw/permit-recording-router.php > /private/tmp/lgu-permit-recording-server.log 2>&1 &
 server_pid=$!
 ready=0
 for attempt in {1..50}; do
-    if [[ "$(curl -fsS http://127.0.0.1:8765/__recording_identity 2>/dev/null || true)" = "$database" ]]; then
+    if [[ "$(curl -fsS "http://127.0.0.1:$recording_port/__recording_identity" 2>/dev/null || true)" = "$database" ]]; then
         ready=1
         break
     fi

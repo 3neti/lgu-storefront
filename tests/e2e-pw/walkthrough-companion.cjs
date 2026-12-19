@@ -2,6 +2,7 @@ const assert = require('node:assert/strict');
 const { execFileSync } = require('node:child_process');
 const fs = require('node:fs/promises');
 const path = require('node:path');
+const BrowserCompanionBridge = require('./browser-companion-bridge.cjs');
 
 class Restart extends Error {}
 
@@ -32,6 +33,7 @@ class Companion {
             assert.ok(!step.start_over || ['welcome', 'finished'].includes(step.id));
         }
         assert.equal(new Set(definition.steps.map(step => step.id)).size, definition.steps.length);
+        this.browserView = new BrowserCompanionBridge(process.env.PERMIT_COMPANION_VIEW_SOCKET);
         this.inputs = definition.inputs;
         this.actors = definition.actors;
         this.prefills = definition.prefills;
@@ -53,6 +55,8 @@ class Companion {
             document.getElementById(key)?.remove();
             const panel = document.createElement('aside');
             panel.id = key;
+            panel.dataset.step = step.id;
+            panel.dataset.reset = String(!!step.start_over);
             panel.setAttribute('aria-label', 'Walkthrough Companion');
             panel.style.cssText = 'position:fixed;right:20px;bottom:20px;z-index:99999;width:min(370px,calc(100vw - 16px));max-height:calc(100dvh - 16px);overflow:auto;box-sizing:border-box;padding:16px;background:#10233c;color:#fff;border-radius:12px;box-shadow:0 8px 30px #0005;font:14px/1.5 system-ui';
             const add = (tag, text) => {
@@ -156,6 +160,8 @@ class Companion {
             panel.addEventListener('companion-close', () => resize.disconnect(), { once: true });
             if (panelState.position) move(panelState.position.x, panelState.position.y);
         }, { key, step, steps: this.steps, index: this.index, panelState: this.panelState });
+
+        await this.browserView.show(page);
 
         if (this.mode === 'verify') {
             if (id === 'welcome' || id === 'finished') {

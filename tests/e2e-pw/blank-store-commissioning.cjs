@@ -238,7 +238,7 @@ async function verifyMeasuredInvoice({ owner, id }, scenario, directory) {
     const publishedV3 = await fs.readFile(input('workflow'), 'utf8');
     assert.equal(crypto.createHash('sha256').update(publishedV3).digest('hex'), manifest.workflowSha256);
     await fs.mkdir(output, { recursive: true });
-    const browser = await chromium.launch({ headless: companion.mode !== 'manual', slowMo: measured ? 65 : 130 });
+    const browser = await chromium.launch({ headless: companion.mode !== 'manual' || !!process.env.PERMIT_COMPANION_VIEW_SOCKET, slowMo: measured ? 65 : 130 });
     try {
         const preparer = await staff(browser, 'preparer', true);
         await preparer.goto(base + '/admin/permit-workflow/guide');
@@ -578,11 +578,13 @@ async function verifyMeasuredInvoice({ owner, id }, scenario, directory) {
                 console.log(retryProof.trim());
                 await preparer.reload();
             } else {
+                await preparer.locator('#app[data-v-app]').waitFor({ state: 'attached' });
                 const receiptForm = preparer.locator('form').filter({has:preparer.locator('[name="receipt_group"][value="' + group + '"]')});
                 await fill(receiptForm, 'receipt_number', number);
                 await fill(receiptForm, 'receipt_date', today);
                 await advance(preparer, 'receipt', async () => {
                     receiptNumber = await receiptForm.locator('[name="receipt_number"]').inputValue();
+                    assert.ok(receiptNumber.trim(), 'The receipt number is required.');
                     await button(receiptForm, 'Record receipt details').click();
                 });
             }
@@ -748,6 +750,7 @@ async function verifyMeasuredInvoice({ owner, id }, scenario, directory) {
             companion.complete();
         }
     } finally {
+        companion.browserView?.close();
         await browser.close();
     }
 })().catch(error => { if (!(error instanceof Companion.Restart)) console.error(error); process.exitCode = error instanceof Companion.Restart ? 75 : 1; });
