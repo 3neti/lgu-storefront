@@ -36,10 +36,21 @@
     let step;
     let submitting = false;
     let busy = Promise.resolve();
+    let pendingMovement;
+    let pointerActive = false;
+    let refreshTimer;
+    let readingFrame = false;
+
+    function refreshSoon(delay = 0) {
+        clearTimeout(refreshTimer);
+        if (!readingFrame) refreshTimer = setTimeout(frame, delay);
+    }
 
     next.onclick = () => {
         submitting = next.disabled = true;
+        status.textContent = 'Opening the next step…';
         send({ action: step === 'finished' ? 'finish' : 'next' });
+        refreshSoon();
     };
     restart.onclick = () => { confirm.hidden = false; };
     document.querySelector('#cancel-restart').onclick = () => { confirm.hidden = true; };
@@ -48,9 +59,11 @@
         submitting = next.disabled = restart.disabled = true;
         send({ action: 'restart' });
         send({ action: 'confirm' });
+        refreshSoon();
     };
 
     async function frame() {
+        readingFrame = true;
         try {
             const response = await fetch('frame', { redirect: 'manual' });
             if (response.type === 'opaqueredirect' || response.status === 403) {
@@ -86,17 +99,29 @@
             next.disabled = submitting;
             restart.disabled = submitting;
             restart.hidden = response.headers.get('X-Walkthrough-Reset') !== 'true';
-            status.textContent = 'Disposable store · Simulated QR Ph';
+            if (!submitting) status.textContent = 'Disposable store · Simulated QR Ph';
             status.dataset.step = step;
         } catch {
             status.textContent = 'The rehearsal has ended or disconnected.';
         } finally {
-            setTimeout(frame, 350);
+            readingFrame = false;
+            refreshSoon(pointerActive ? 60 : submitting ? 150 : 350);
         }
     }
 
     function send(input) {
-        busy = busy.then(() => fetch('input', { method: 'POST', headers: inputHeaders, body: JSON.stringify(input) })).catch(() => {});
+        if (input.action === 'move' && pendingMovement) {
+            pendingMovement.input = input;
+            return;
+        }
+        const entry = { input };
+        pendingMovement = input.action === 'move' ? entry : null;
+        busy = busy.then(async () => {
+            if (entry.input.action === 'move') await new Promise(resolve => setTimeout(resolve, 24));
+            if (pendingMovement === entry) pendingMovement = null;
+            await fetch('input', { method: 'POST', headers: inputHeaders, body: JSON.stringify(entry.input) });
+            refreshSoon();
+        }).catch(() => {});
     }
     function pointer(event, action) {
         const box = canvas.getBoundingClientRect();
@@ -107,14 +132,18 @@
         if (!event.isPrimary || event.button !== 0) return;
         canvas.focus();
         canvas.setPointerCapture(event.pointerId);
+        pointerActive = true;
         pointer(event, 'down');
+        refreshSoon();
     });
     canvas.addEventListener('pointermove', event => {
         if (canvas.hasPointerCapture(event.pointerId)) pointer(event, 'move');
     });
     for (const name of ['pointerup', 'pointercancel']) {
         canvas.addEventListener(name, event => {
-            if (canvas.hasPointerCapture(event.pointerId)) pointer(event, 'up');
+            if (!canvas.hasPointerCapture(event.pointerId)) return;
+            pointerActive = false;
+            pointer(event, 'up');
         });
     }
     canvas.addEventListener('wheel', event => {

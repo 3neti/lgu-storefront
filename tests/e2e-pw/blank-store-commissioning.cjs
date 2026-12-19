@@ -238,7 +238,11 @@ async function verifyMeasuredInvoice({ owner, id }, scenario, directory) {
     const publishedV3 = await fs.readFile(input('workflow'), 'utf8');
     assert.equal(crypto.createHash('sha256').update(publishedV3).digest('hex'), manifest.workflowSha256);
     await fs.mkdir(output, { recursive: true });
-    const browser = await chromium.launch({ headless: companion.mode !== 'manual' || !!process.env.PERMIT_COMPANION_VIEW_SOCKET, slowMo: measured ? 65 : 130 });
+    const browserViewer = !!process.env.PERMIT_COMPANION_VIEW_SOCKET;
+    const browser = await chromium.launch({
+        headless: companion.mode !== 'manual' || browserViewer,
+        ...(browserViewer ? {} : { slowMo: measured ? 65 : 130 }),
+    });
     try {
         const preparer = await staff(browser, 'preparer', true);
         await preparer.goto(base + '/admin/permit-workflow/guide');
