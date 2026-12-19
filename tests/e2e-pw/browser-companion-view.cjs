@@ -45,6 +45,7 @@ function start(port) {
                 ...(result.statusCode === 200 && result.headers['x-walkthrough-step'] && {
                     'X-Walkthrough-Step': result.headers['x-walkthrough-step'],
                     'X-Walkthrough-Reset': result.headers['x-walkthrough-reset'] || 'false',
+                    'X-Walkthrough-Transition': result.headers['x-walkthrough-transition'] || '',
                 }),
             });
             result.pipe(response);

@@ -18,10 +18,10 @@ class BrowserCompanionBridge {
         this.server.unref();
     }
 
-    async show(page) {
+    async show(page, transition = null) {
         if (!this.server) return;
         await this.ready;
-        this.page = page;
+        this.active = { page, transition };
     }
 
     close() {
@@ -31,16 +31,20 @@ class BrowserCompanionBridge {
     }
 
     async handle(request, response) {
-        const page = this.page;
+        const active = this.active;
+        const page = active?.page;
         if (!page || page.isClosed()) return response.writeHead(503).end();
         if (request.method === 'GET' && request.url === '/frame') {
             const picture = await page.screenshot({ type: 'jpeg', quality: 65, timeout: 2000 });
+            if (this.active !== active) return response.writeHead(503).end();
             const panel = page.locator('#permit-walkthrough-companion');
-            const { step, reset } = await panel.evaluate(element => ({
-                step: element.dataset.step, reset: element.dataset.reset,
-            }), undefined, { timeout: 1000 });
+            const { step, reset } = active.transition ? { step: 'transition', reset: 'false' }
+                : await panel.evaluate(element => ({
+                    step: element.dataset.step, reset: element.dataset.reset,
+                }), undefined, { timeout: 1000 });
             response.setHeader('X-Walkthrough-Step', step);
             response.setHeader('X-Walkthrough-Reset', reset || 'false');
+            if (active.transition) response.setHeader('X-Walkthrough-Transition', encodeURIComponent(active.transition));
             response.setHeader('Content-Type', 'image/jpeg');
             return response.end(picture);
         }
@@ -50,7 +54,7 @@ class BrowserCompanionBridge {
             body += chunk.toString();
             if (body.length > 70000) return response.writeHead(413).end();
         }
-        if (this.page !== page) return response.writeHead(409).end();
+        if (this.active !== active || active.transition) return response.writeHead(409).end();
         const input = JSON.parse(body);
         await this.interact(page, input);
         response.writeHead(204).end();

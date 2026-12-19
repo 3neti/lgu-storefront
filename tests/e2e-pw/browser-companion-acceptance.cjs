@@ -41,6 +41,13 @@ const Companion = require('./walkthrough-companion.cjs');
         for (const step of steps) {
             await page.locator('[role="status"][data-step="' + step.id + '"]').waitFor({ timeout: 90000 });
             if (step.id !== 'finished') await page.getByRole('button', { name: 'Next', exact: true }).click();
+            if (step.id === 'welcome') {
+                await page.getByRole('status').getByText('Blank Bagisto catalogue', { exact: true }).waitFor();
+                assert.equal(await page.getByRole('button', { name: 'Next', exact: true }).isEnabled(), false);
+            }
+            if (step.id === 'staffing') {
+                await page.getByRole('status').getByText('Municipal services storefront', { exact: true }).waitFor();
+            }
         }
         const [run] = await readdir(evidence);
         const receipt = path.join(evidence, run, 'Staff workflow receipt.pdf');

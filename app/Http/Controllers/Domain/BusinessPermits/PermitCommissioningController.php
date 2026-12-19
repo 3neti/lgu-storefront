@@ -158,6 +158,7 @@ class PermitCommissioningController
                 'X-Content-Type-Options' => 'nosniff',
                 'X-Walkthrough-Step' => $upstream->header('X-Walkthrough-Step'),
                 'X-Walkthrough-Reset' => $upstream->header('X-Walkthrough-Reset'),
+                'X-Walkthrough-Transition' => $upstream->header('X-Walkthrough-Transition'),
             ]);
         }
 

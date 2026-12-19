@@ -267,6 +267,7 @@ async function verifyMeasuredInvoice({ owner, id }, scenario, directory) {
         await preparer.goto(base + '/admin/catalog/products');
         await preparer.locator('#app[data-v-app]').waitFor({state:'attached'});
         await preparer.screenshot({path: output + '/00 Blank Bagisto catalogue.png'});
+        await companion.preview(preparer, 'Blank Bagisto catalogue');
         await preparer.goto(base + '/admin/settings/data-transfer/imports/create');
         await preparer.locator('#app[data-v-app]').waitFor({state:'attached'});
         await preparer.locator('select[name="type"]').selectOption('products');
@@ -281,6 +282,7 @@ async function verifyMeasuredInvoice({ owner, id }, scenario, directory) {
         await preparer.waitForURL('**/data-transfer/imports/import/*');
         try { await preparer.getByText('Congratulations! Your import was successful.').waitFor({timeout:60000}); } catch(e) { await preparer.screenshot({path:output + '/Import diagnostic.png'}); throw new Error(preparer.url() + '\n' + (await preparer.locator('body').innerText()).slice(0,5000), {cause:e}); }
         await preparer.screenshot({path: output + '/00b Product catalogue imported.png'});
+        await companion.preview(preparer, 'Catalogue import completed');
 
         await preparer.goto(base + '/admin/permit-workflow/starters');
         await preparer.locator('#app[data-v-app]').waitFor({state:'attached'});
@@ -289,6 +291,7 @@ async function verifyMeasuredInvoice({ owner, id }, scenario, directory) {
         await advance(preparer, 'starter-roles', () => button(preparer, 'Confirm starter import').click());
         await preparer.waitForLoadState();
         await preparer.screenshot({path: output + '/00bb Starter offices and roles.png'});
+        await companion.preview(preparer, 'Starter offices and roles imported');
 
         if (handoff) {
             await preparer.goto(base + '/admin/permit-workflow/guide');
@@ -395,6 +398,7 @@ async function verifyMeasuredInvoice({ owner, id }, scenario, directory) {
         await selectedInputs.getByText(templateName + ' · Version #', { exact: false }).waitFor();
         await preparer.getByText('Live pilot inactive', { exact: true }).waitFor();
         await preparer.screenshot({ path: output + '/Commissioning guide before publishing.png' });
+        await companion.preview(preparer, 'Review the selected workflow, fee revision, and template');
         await link(preparer, 'Open workflow review').click();
         await advance(preparer, 'staffing', () => button(preparer, 'Publish for new applications').click());
         await status(preparer, /settings published for new applications/);
@@ -417,6 +421,7 @@ async function verifyMeasuredInvoice({ owner, id }, scenario, directory) {
         async function submitApplicant(email, businessName, record, area = null, captureDirectory = output) {
             const owner = await openPage(browser, record);
             await owner.goto(base);
+            await companion.preview(owner, 'Municipal services storefront');
             await link(owner, 'New Business Permit').click();
             await owner.locator('#app[data-v-app]').waitFor({ state: 'attached' });
             const choices = owner.locator('input[name="classifications[]"]');
@@ -464,6 +469,7 @@ async function verifyMeasuredInvoice({ owner, id }, scenario, directory) {
             if (record) await owner.screenshot({ path: captureDirectory + '/03b Sign the paper application.png' });
             await advance(owner, 'submit', () => button(owner, /Sign and submit/).click());
             await status(owner, 'Your application has been submitted for review.');
+            await companion.preview(owner, 'Application submitted for staff review');
             if (record) await owner.screenshot({ path: captureDirectory + '/04 Application submitted.png' });
             await owner.goto(base + '/business-permits');
             await button(owner, 'Sign out').click();
@@ -486,6 +492,7 @@ async function verifyMeasuredInvoice({ owner, id }, scenario, directory) {
             assert.deepEqual((await state()).tasks, []);
             await staff(browser, 'preparer', true, preparer);
             await preparer.screenshot({path: captureDirectory + '/04b Review notification.png'});
+            await companion.preview(preparer, 'Staff sees the application review notification');
             await link(preparer, /Applications awaiting review/).click();
             await assessmentRow(preparer, businessName).getByRole('link', {name:'Review', exact:true}).click();
             await button(preparer, 'Start review').click();
@@ -504,6 +511,7 @@ async function verifyMeasuredInvoice({ owner, id }, scenario, directory) {
 
             const verifier = await staff(browser, 'verifier', true);
             await verifier.screenshot({path: captureDirectory + '/05b Verification notification.png'});
+            await companion.preview(verifier, 'Verification officer sees the assessment notification');
             await openAssessmentQueue(verifier, /Assessments awaiting verification/, businessName);
             await advance(verifier, 'verification', () => button(verifier, 'Verify snapshot').click());
             await verifier.getByText(/Verified · Awaiting approval/).waitFor();
@@ -512,6 +520,7 @@ async function verifyMeasuredInvoice({ owner, id }, scenario, directory) {
             await staffSignOut(verifier);
             const approver = await staff(browser, 'approver', true);
             await approver.screenshot({path: captureDirectory + '/06b Approval notification.png'});
+            await companion.preview(approver, 'Approver sees the verified assessment notification');
             await openAssessmentQueue(approver, /Assessments awaiting approval/, businessName);
             await advance(approver, 'approval', () => button(approver, 'Approve assessment').click());
             await approver.getByText(/Approved assessment/).first().waitFor();
@@ -526,6 +535,7 @@ async function verifyMeasuredInvoice({ owner, id }, scenario, directory) {
             await customerSignIn(owner, email, applicantPassword);
             await inbox(owner, 1);
             await owner.screenshot({path: captureDirectory + '/07b Inbox assessment ready.png'});
+            await companion.preview(owner, 'Applicant inbox shows the approved assessment');
             const inboxOpen = await button(owner, 'Open assessment').locator('xpath=ancestor::form').getAttribute('action');
             await button(owner, 'Open assessment').click();
             await owner.locator('.civic-fee-card__amount').getByText(amount, { exact: true }).waitFor();
@@ -604,6 +614,7 @@ async function verifyMeasuredInvoice({ owner, id }, scenario, directory) {
         await owner.goto(application);
         await owner.getByText('Waiting for municipal authorization.', { exact: true }).waitFor();
         await owner.screenshot({ path: output + '/10 Receipt available before permit.png' });
+        await companion.preview(owner, 'Official receipt available while the permit is pending');
         await inbox(owner, 1);
         await owner.screenshot({path:output + '/10b Inbox receipt available.png'});
         await advance(owner, 'receipt-download', () => download(owner, 'Download official receipt', 'Staff workflow receipt.pdf', 'button'));
@@ -665,6 +676,7 @@ async function verifyMeasuredInvoice({ owner, id }, scenario, directory) {
         await link(preparer, /View public verification/).click();
         await preparer.getByText('Permit number: ' + permitNumber, { exact: false }).waitFor();
         await preparer.screenshot({ path: output + '/11 Public verification.png' });
+        await companion.preview(preparer, 'Public permit verification');
         const released = await state();
         assert.ok(released.workflow.completed_at && released.workflow.released_at);
         assert.deepEqual(released.tasks, ['review', 'draft_assessment', 'verify', 'approve', 'payment', 'collection', 'receipt', 'authorization', 'issue', 'release']);

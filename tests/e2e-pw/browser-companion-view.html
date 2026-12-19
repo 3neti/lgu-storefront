@@ -93,6 +93,13 @@
             context.drawImage(picture, 0, 0);
             picture.close();
             const current = response.headers.get('X-Walkthrough-Step');
+            if (current === 'transition') {
+                submitting = next.disabled = true;
+                restart.hidden = true;
+                delete status.dataset.step;
+                status.textContent = decodeURIComponent(response.headers.get('X-Walkthrough-Transition') || 'Opening the next step…');
+                return;
+            }
             if (current !== step) submitting = false;
             step = current;
             next.textContent = step === 'finished' ? 'Finish' : 'Next';

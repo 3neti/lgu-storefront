@@ -44,6 +44,14 @@ class Companion {
         assert.equal(this.index, this.steps.length, 'The walkthrough must consume every configured step.');
     }
 
+    async preview(page, caption) {
+        if (!this.browserView?.server) return;
+        await page.waitForLoadState('domcontentloaded');
+        await this.browserView.show(page, caption);
+        // Give the presenter time to see the intermediate page in the browser viewer.
+        await new Promise(resolve => setTimeout(resolve, 750));
+    }
+
     async advance(page, id, action = async () => {}) {
         if (!this.mode) return action();
         const step = this.steps[this.index];
@@ -201,6 +209,7 @@ class Companion {
             return state;
         });
         if (choice === 'restart') throw new Restart();
+        await this.browserView.show(page, 'Continuing to the next step…');
         this.index++;
         return action();
     }
