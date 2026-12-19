@@ -4,7 +4,7 @@
 
 Ship one Composer release for multiple independently operated LGU instances. The default target is a local instance on the DevOps workstation for commissioning and a principal walkthrough. The local workstation uses `composer create-project` followed by `composer lgu:bootstrap`. For Laravel Cloud, a controller deploys the exact same release and invokes the same bootstrap on the target. Both paths return the Admin URL, the release identity, and the next action for the operator. [Operator cheat sheet](GETTING-STARTED.md)
 
-The published Composer package and local bootstrap are available. The Cloud controller validates and previews fresh MySQL and PostgreSQL deployments using `x-deploy`. Cloud resource provisioning, remote bootstrap, and automated municipal imports remain pending. Guided Commissioning handles municipal setup in the local principal walkthrough.
+The published Composer package and local bootstrap are available. The Cloud controller uses `x-deploy` to validate and preview MySQL and PostgreSQL deployments. Explicit apply provisions and deploys with resumable local state. Optional commissioning runs remote bootstrap after exact-release verification. Guided Commissioning handles municipal imports and publication in Bagisto Admin.
 
 ## Ownership
 

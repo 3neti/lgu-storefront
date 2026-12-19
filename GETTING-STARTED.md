@@ -136,7 +136,24 @@ bin/lgu-deploy continuous \
 
 The preview uses `x-deploy` to inspect the tagged release's Composer lockfile and records its commit and SHA-256 digest. It shows the proposed application, database cluster type, deployment commands, and Admin URL. It needs no Cloud credentials and makes no Cloud requests. Keep the plan, evidence, and reviewer ZIP local. Local installation still uses `composer lgu:bootstrap`.
 
-Cloud apply and remote commissioning are pending. The preview lists the remaining checks, including confirming that the Cloud source branch resolves to the exact release before deployment and verifying the deployed revision before bootstrap. The example branch is `main`, which may have moved beyond the selected tag. The command rejects `--apply` and `--commission`.
+### Apply and resume a cloud deployment
+
+Authenticate the Laravel Cloud CLI to the intended organization. Set `LARAVEL_CLOUD_TOKEN` in the process environment if the CLI has credentials for several organizations. Use a fresh application name and set `cloud.branch` to a GitHub branch whose tip matches the published tag. The example branch is `main`, which may have moved beyond the selected release. Apply checks both refs before provisioning and checks the active Cloud deployment and its runtime Composer lockfile before bootstrap. [Laravel Cloud CLI](https://github.com/laravel/cloud-cli)
+
+Choose a private local state file and keep it for retries. To include remote bootstrap, put `LGU_BOOTSTRAP_ADMIN_EMAIL` and `LGU_BOOTSTRAP_ADMIN_PASSWORD` in a separate env file with permissions `0600`. The controller passes the password through Cloud's secret store and keeps it out of deployment state, evidence, and command arguments. Use `--cloud-url` to commission on the generated Cloud HTTPS URL. An explicit manifest URL must match the Cloud environment URL when that option is omitted.
+
+```sh
+bin/lgu-deploy continuous \
+  --adapter=laravel-cloud --apply --commission --cloud-url \
+  --instance="$INSTANCE" --state="$STATE" --secrets="$SECRETS" \
+  --evidence="$EVIDENCE"
+```
+
+Apply provisions the application, environment, and dedicated database, then builds and deploys the pinned release with PHP 8.4 and Node 22. It disables push-to-deploy and keeps the Cloud-managed URL private during installation. A static asset serves as a temporary startup probe because Bagisto redirects `/up` to the installer on an empty database. `--commission` verifies the release, runs bootstrap, restores `/up` health probes, enables the URL, and returns the Admin URL for Guided Commissioning. For PostgreSQL, use the provider's direct database connection for bootstrap. The live pilot stays inactive and the payment provider stays disabled in the new environment.
+
+Resume with the same manifest and state. Use a new evidence filename if the previous file exists. The controller reuses recorded resource and deployment IDs. If Cloud returned an ambiguous result and the resource cannot be matched, it stops for operator inspection. Use a temporary exact-release branch for disposable rehearsals and retire the test Cloud resources and branch when finished.
+
+The PostgreSQL Cloud rehearsal deployed `v0.1.3`, matched the active deployment commit and runtime Composer lockfile to the published release, and completed bootstrap. A rerun kept the same resources and deployment, reported no pending migrations, and returned HTTP 200 for `/up` and `/admin/login`.
 
 ## 4. Finish in Bagisto Admin
 

@@ -2,10 +2,12 @@
 
 namespace App\Console\Commands;
 
+use App\Deployment\LaravelCloudApply;
 use Illuminate\Console\Command;
 use Illuminate\Support\Facades\Validator;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
+use JsonException;
 use LBHurtado\XDeploy\Contracts\DeploymentCompatibilityCheckerContract;
 use LBHurtado\XDeploy\Contracts\DeploymentManifestResolverContract;
 use RuntimeException;
@@ -20,24 +22,31 @@ final class DeployLgu extends Command
         {--instance= : Path to the instance YAML}
         {--compiled= : Write the preview plan to a new local JSON file}
         {--evidence= : Write the verification result to a new local JSON file}
+        {--state= : Private local deployment state file for apply and resume}
+        {--secrets= : Private env file containing the initial Admin credentials}
+        {--cloud-url : Use the Cloud-managed environment URL for bootstrap}
         {--dry-run : Preview the deployment without executing it}
-        {--apply : Reserved for cloud execution}
-        {--commission : Reserved for remote commissioning}';
+        {--apply : Provision and deploy on Laravel Cloud}
+        {--commission : Run remote bootstrap after exact-release verification}';
 
     protected $description = 'Validate an LGU deployment and preview its exact release and resource configuration';
 
-    public function handle(): int
+    public function handle(LaravelCloudApply $cloudApply): int
     {
-        if ($this->argument('action') !== 'continuous' || $this->option('apply') || $this->option('commission')) {
-            $this->error('This command supports continuous deployment previews only. Run composer lgu:bootstrap for local installation.');
-
-            return self::FAILURE;
-        }
-
         try {
             $adapter = $this->option('adapter');
+            $apply = $this->option('apply');
+            $commission = $this->option('commission');
+            if ($this->argument('action') !== 'continuous' || ($apply && ($adapter !== 'laravel-cloud' || $this->option('dry-run')))
+                || (! $apply && ($commission || $this->option('state') || $this->option('secrets') || $this->option('cloud-url')))) {
+                throw new RuntimeException('Use --apply with the laravel-cloud adapter for provisioning, or composer lgu:bootstrap for a local install.');
+            }
             $instance = $this->instance($adapter);
+            $this->checkOutputPaths();
             $plan = $this->plan($instance, $adapter);
+            if ($apply) {
+                $plan = $cloudApply->run($plan, $this->option('state'), $this->option('secrets'), $commission, $this->option('cloud-url'));
+            }
             foreach (['compiled' => $plan, 'evidence' => $plan['verification']] as $option => $data) {
                 if ($path = $this->option($option)) {
                     $this->write($path, $data);
@@ -50,11 +59,31 @@ final class DeployLgu extends Command
             $this->error(implode(' ', $exception->validator->errors()->all()));
         } catch (ParseException) {
             $this->error('The instance manifest is not valid YAML.');
+        } catch (JsonException) {
+            $this->error('The release metadata or deployment state is not valid JSON.');
         } catch (RuntimeException $exception) {
             $this->error($exception->getMessage());
         }
 
         return self::FAILURE;
+    }
+
+    private function checkOutputPaths(): void
+    {
+        $paths = [];
+        foreach (['state', 'compiled', 'evidence'] as $option) {
+            if (! $path = $this->option($option)) {
+                continue;
+            }
+            $directory = realpath(dirname($path));
+            if (! $directory || ! is_writable($directory) || ($option !== 'state' && (file_exists($path) || is_link($path)))) {
+                throw new RuntimeException('Use a new output file in an existing writable directory, or the existing state file when resuming.');
+            }
+            $paths[] = $directory.'/'.basename($path);
+        }
+        if (count(array_unique($paths)) !== count($paths)) {
+            throw new RuntimeException('Use separate state, compiled plan, and evidence files.');
+        }
     }
 
     private function instance(string $adapter): array
@@ -180,6 +209,8 @@ final class DeployLgu extends Command
             'region' => $cloud['region'],
             'environment' => $cloud['environment'],
             'source_branch' => $cloud['branch'],
+            'php_version' => '8.4',
+            'node_version' => '22',
             'database_cluster' => ['name' => $name, 'type' => $databaseType],
             'document_root' => 'public',
             'build_command' => $build,
