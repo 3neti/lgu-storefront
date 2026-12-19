@@ -9,6 +9,7 @@ const { spawn } = require('node:child_process');
 const view = fs.readFileSync(path.join(__dirname, 'browser-companion-view.html'));
 const privateDirectory = fs.mkdtempSync(path.join(os.tmpdir(), 'lgu-companion-view.'));
 const socketPath = path.join(privateDirectory, 'view.sock');
+const discoveryFile = process.env.PERMIT_COMPANION_DISCOVERY_FILE;
 const rehearsalPort = net.createServer();
 let child;
 
@@ -29,6 +30,7 @@ function start(port) {
         if (request.headers.host !== host) return response.writeHead(403).end();
         if (request.method === 'GET' && request.url === prefix + '/') {
             response.setHeader('Content-Type', 'text/html;charset=utf-8');
+            response.setHeader('X-LGU-Walkthrough-Viewer', '1');
             return response.end(view);
         }
         const endpoint = request.url.slice(prefix.length);
@@ -52,7 +54,13 @@ function start(port) {
     });
 
     server.listen(0, '127.0.0.1', () => {
-        console.log('Open the Walkthrough Companion at http://127.0.0.1:' + server.address().port + prefix + '/');
+        const url = 'http://127.0.0.1:' + server.address().port + prefix + '/';
+        if (discoveryFile) {
+            const temporary = discoveryFile + '.' + process.pid;
+            fs.writeFileSync(temporary, url, { mode: 0o600, flag: 'wx' });
+            fs.renameSync(temporary, discoveryFile);
+        }
+        console.log('Open the Walkthrough Companion at ' + url);
         child = spawn('bin/lgu-permit-walkthrough', ['manual'], {
             stdio: 'inherit', detached: true,
             env: { ...process.env, PERMIT_RECORDING_HOST: '127.0.0.1', PERMIT_RECORDING_PORT: String(port), PERMIT_COMPANION_VIEW_SOCKET: socketPath },
@@ -60,6 +68,9 @@ function start(port) {
         child.once('exit', code => {
             server.closeAllConnections();
             server.close();
+            if (discoveryFile && fs.existsSync(discoveryFile) && fs.readFileSync(discoveryFile, 'utf8') === url) {
+                fs.rmSync(discoveryFile, { force: true });
+            }
             fs.rmSync(privateDirectory, { recursive: true, force: true });
             process.exitCode = code ?? 1;
         });

@@ -99,6 +99,9 @@ Route::prefix(config('app.admin_url'))->middleware(['admin', NoCacheMiddleware::
     Route::get('/permit-workflow', [PermitCommissioningController::class, 'show'])->name('admin.permit-commissioning.show');
     Route::get('/permit-workflow/guide', [PermitCommissioningController::class, 'guide'])->name('admin.permit-commissioning.guide');
     Route::post('/permit-workflow/guide/walkthrough', [PermitCommissioningController::class, 'launchWalkthrough'])->middleware('throttle:3,1')->name('admin.permit-commissioning.guide.walkthrough');
+    Route::get('/permit-workflow/guide/walkthrough/view', [PermitCommissioningController::class, 'showWalkthrough'])->name('admin.permit-commissioning.guide.walkthrough.view');
+    Route::get('/permit-workflow/guide/walkthrough/frame', [PermitCommissioningController::class, 'walkthroughFrame'])->name('admin.permit-commissioning.guide.walkthrough.frame');
+    Route::post('/permit-workflow/guide/walkthrough/input', [PermitCommissioningController::class, 'walkthroughInput'])->name('admin.permit-commissioning.guide.walkthrough.input');
     Route::post('/permit-workflow/pilot/{activation}/deactivate', [PermitCommissioningController::class, 'deactivatePilot'])->whereNumber('activation')->name('admin.permit-commissioning.pilot.deactivate');
     Route::post('/permit-workflow/pilot/activate', [PermitCommissioningController::class, 'activatePilot'])->name('admin.permit-commissioning.pilot.activate');
     Route::get('/permit-workflow/templates', [PermitPdfTemplateController::class, 'index'])->name('admin.permit-commissioning.templates.index');

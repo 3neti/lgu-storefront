@@ -1,6 +1,7 @@
 <!doctype html>
 <html lang="en">
 <meta charset="utf-8">
+<!-- walkthrough-csrf -->
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Local Walkthrough Companion</title>
 <style>
@@ -24,6 +25,8 @@
     <canvas width="1280" height="800" tabindex="0" aria-label="Interactive rehearsal browser"></canvas>
 </main>
 <script>
+    const csrf = document.querySelector('meta[name=csrf-token]')?.content;
+    const inputHeaders = csrf ? { 'X-CSRF-TOKEN': csrf } : {};
     const canvas = document.querySelector('canvas');
     const status = document.querySelector('#status');
     const context = canvas.getContext('2d');
@@ -49,7 +52,20 @@
 
     async function frame() {
         try {
-            const response = await fetch('frame');
+            const response = await fetch('frame', { redirect: 'manual' });
+            if (response.type === 'opaqueredirect' || response.status === 403) {
+                status.textContent = 'Open Guided Commissioning and sign in to continue.';
+                next.disabled = true;
+                restart.hidden = true;
+                return;
+            }
+            if (response.status === 410) {
+                status.textContent = 'The rehearsal has ended. Launch a new one from Guided Commissioning.';
+                next.disabled = true;
+                restart.hidden = true;
+                delete status.dataset.step;
+                return;
+            }
             if (!response.ok) {
                 status.textContent = 'Preparing the next rehearsal screen…';
                 next.disabled = true;
@@ -80,7 +96,7 @@
     }
 
     function send(input) {
-        busy = busy.then(() => fetch('input', { method: 'POST', body: JSON.stringify(input) })).catch(() => {});
+        busy = busy.then(() => fetch('input', { method: 'POST', headers: inputHeaders, body: JSON.stringify(input) })).catch(() => {});
     }
     function pointer(event, action) {
         const box = canvas.getBoundingClientRect();

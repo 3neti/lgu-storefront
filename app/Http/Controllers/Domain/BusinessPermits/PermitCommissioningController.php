@@ -16,9 +16,12 @@ use App\Domain\BusinessPermits\PermitQuestionRevisions;
 use App\Domain\BusinessPermits\PermitRenewals;
 use App\Domain\BusinessPermits\PermitWalkthroughActions;
 use App\Domain\BusinessPermits\PilotActivation;
+use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Http\Response;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Process;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
@@ -77,16 +80,119 @@ class PermitCommissioningController
     {
         abort_unless($this->canLaunchWalkthrough($request, (bool) $pilot->current()), 403);
 
+        if ($this->viewerIsRunning()) {
+            return redirect()->route('admin.permit-commissioning.guide.walkthrough.view');
+        }
+
         $result = Process::timeout(10)->run([
-            '/usr/bin/open', '-a', '/System/Applications/Utilities/Terminal.app',
+            '/usr/bin/open', '-g', '-a', '/System/Applications/Utilities/Terminal.app',
             base_path('bin/launch-permit-walkthrough.command'),
         ]);
 
-        $guide = redirect()->route('admin.permit-commissioning.guide');
+        if ($result->successful()) {
+            // The viewer listens before the disposable store starts bootstrapping.
+            $deadline = microtime(true) + 8;
+            do {
+                if ($this->viewerIsRunning()) {
+                    return redirect()->route('admin.permit-commissioning.guide.walkthrough.view');
+                }
+                usleep(150_000);
+            } while (microtime(true) < $deadline);
+        }
 
-        return $result->successful()
-            ? $guide->with('walkthrough_status', 'Walkthrough launch requested. Terminal will prepare the disposable store, then Chromium will open.')
-            : $guide->withErrors(['walkthrough' => 'Terminal could not open the walkthrough. Run bin/lgu-permit-walkthrough from Terminal.']);
+        return redirect()->route('admin.permit-commissioning.guide')->withErrors([
+            'walkthrough' => 'The local viewer did not start. Run bin/lgu-permit-walkthrough browser from Terminal to see the startup output.',
+        ]);
+    }
+
+    public function showWalkthrough(Request $request, PilotActivation $pilot): Response
+    {
+        abort_unless($this->canLaunchWalkthrough($request, (bool) $pilot->current()), 403);
+
+        $template = file_get_contents(base_path('tests/e2e-pw/browser-companion-view.html'));
+        $html = str_replace('<!-- walkthrough-csrf -->', '<meta name="csrf-token" content="'.e(csrf_token()).'">', $template);
+
+        return response($html, 200, [
+            'Content-Type' => 'text/html; charset=UTF-8',
+            'Cache-Control' => 'private, no-store',
+            'Referrer-Policy' => 'no-referrer',
+            'X-Content-Type-Options' => 'nosniff',
+            'Content-Security-Policy' => "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'",
+        ]);
+    }
+
+    public function walkthroughFrame(Request $request, PilotActivation $pilot): Response
+    {
+        return $this->relayWalkthrough($request, $pilot, 'frame');
+    }
+
+    public function walkthroughInput(Request $request, PilotActivation $pilot): Response
+    {
+        return $this->relayWalkthrough($request, $pilot, 'input');
+    }
+
+    private function relayWalkthrough(Request $request, PilotActivation $pilot, string $endpoint): Response
+    {
+        abort_unless($this->canLaunchWalkthrough($request, (bool) $pilot->current()), 403);
+
+        if (! $url = $this->viewerUrl()) {
+            return response('', 410, ['Cache-Control' => 'private, no-store']);
+        }
+
+        abort_if(strlen($request->getContent()) > 70_000, 413);
+
+        try {
+            $client = Http::withoutRedirecting()->connectTimeout(1)->timeout(5);
+            $upstream = $endpoint === 'input'
+                ? $client->withHeaders(['Origin' => 'http://127.0.0.1:'.parse_url($url, PHP_URL_PORT)])
+                    ->withBody($request->getContent(), 'application/json')->post($url.'input')
+                : $client->get($url.'frame');
+        } catch (ConnectionException) {
+            return response('', 503, ['Cache-Control' => 'private, no-store']);
+        }
+
+        if ($endpoint === 'frame' && $upstream->ok() && $upstream->header('Content-Type') === 'image/jpeg') {
+            return response($upstream->body(), 200, [
+                'Content-Type' => 'image/jpeg',
+                'Cache-Control' => 'private, no-store',
+                'X-Content-Type-Options' => 'nosniff',
+                'X-Walkthrough-Step' => $upstream->header('X-Walkthrough-Step'),
+                'X-Walkthrough-Reset' => $upstream->header('X-Walkthrough-Reset'),
+            ]);
+        }
+
+        return response('', $endpoint === 'input' && $upstream->status() === 204 ? 204 : 503, ['Cache-Control' => 'private, no-store']);
+    }
+
+    private function viewerUrl(): ?string
+    {
+        $discovery = storage_path('app/private/walkthrough-viewer-url');
+        if (! is_file($discovery) || is_link($discovery)) {
+            return null;
+        }
+
+        $url = @file_get_contents($discovery, length: 100);
+        if (! is_string($url) || ! preg_match('#\Ahttp://127\.0\.0\.1:[1-9][0-9]{0,4}/[a-f0-9]{48}/\z#D', $url)
+            || parse_url($url, PHP_URL_PORT) > 65535) {
+            return null;
+        }
+
+        return $url;
+    }
+
+    private function viewerIsRunning(): bool
+    {
+        if (! $url = $this->viewerUrl()) {
+            return false;
+        }
+
+        try {
+            $response = Http::withoutRedirecting()->connectTimeout(0.3)->timeout(0.5)->get($url);
+
+            return $response->ok() && $response->header('X-LGU-Walkthrough-Viewer') === '1';
+        } catch (ConnectionException) {
+            return false;
+        }
     }
 
     private function canLaunchWalkthrough(Request $request, bool $activePilot): bool

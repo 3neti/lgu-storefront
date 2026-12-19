@@ -5,14 +5,11 @@
     </div>
     @if (config('permit-walkthrough.preview'))
         @if ($canLaunchWalkthrough)
-            @if (session('walkthrough_status'))
-                <p role="status" class="permit-admin__notice permit-admin__notice--success">{{ session('walkthrough_status') }}</p>
-            @endif
             @error('walkthrough')
                 <p role="alert" class="permit-admin__notice permit-admin__notice--error">{{ $message }}</p>
             @enderror
-            <p>Open a separate blank store with simulated payments.</p>
-            <form method="POST" action="{{ route('admin.permit-commissioning.guide.walkthrough') }}">
+            <p>Open the rehearsal in a new tab. It uses a separate store and simulated payments.</p>
+            <form method="POST" target="_blank" rel="noopener noreferrer" action="{{ route('admin.permit-commissioning.guide.walkthrough') }}">
                 @csrf
                 <button type="submit" class="primary-button whitespace-nowrap">Launch Walkthrough Companion</button>
             </form>
