@@ -1,6 +1,6 @@
 # Getting started with an LGU instance
 
-**Operator cheat sheet.** Start with the verified Composer release below. Use a controller checkout for the Laravel Cloud dry run. See the [deployment implementation plan](DEPLOYMENT-PLAN.md) for acceptance checks.
+**Operator cheat sheet.** Start with the verified Composer release and local bootstrap below. Laravel Cloud is optional. See the [deployment implementation plan](DEPLOYMENT-PLAN.md) for acceptance checks.
 
 Install one instance per LGU from an exact Composer release. Give each instance its own HTTPS domain, database, application key, private storage, backups, staff accounts, and settlement credentials. LGU-specific settings are commissioned on that instance.
 
@@ -10,7 +10,7 @@ Start with SQLite for a local demo with simulated QR Ph. Use the target cloud da
 
 | Input | What to prepare |
 |---|---|
-| Release | The published GitHub tag. This guide uses `v0.1.3`. |
+| Release | The published GitHub tag. This guide uses `v0.1.4`. |
 | Instance manifest | An absolute path in `INSTANCE` to the LGU's instance YAML. Include the instance key, URL, and the SQLite path or server database name. Supply commissioning files separately in Admin. Resolve relative file paths from the manifest directory. |
 | Runtime secrets | An absolute path in `SECRETS` to a restricted environment file outside the installation directory. Supply the database credentials and other secrets required for the selected target. |
 | Commissioning files | Bagisto catalogue, Lines of Business and question workbooks, workflow and fee YAML, and permit artwork. Include prior permits, receipt stock, and other inputs where applicable. |
@@ -18,12 +18,12 @@ Start with SQLite for a local demo with simulated QR Ph. Use the target cloud da
 
 ## 2. Install and commission locally (default)
 
-From the parent directory where you want the instance, install Composer version `0.1.3` into a fresh `acme` directory. Use the same package and version with a different directory name for another LGU. The published release was verified on PHP 8.4.22. [GitHub release](https://github.com/3neti/lgu-storefront/releases/tag/v0.1.3)
+From the parent directory where you want the instance, install Composer version `0.1.4` into a fresh `acme` directory. Use the same package and version with a different directory name for another LGU. The published release was verified on PHP 8.4.22. [GitHub release](https://github.com/3neti/lgu-storefront/releases/tag/v0.1.4)
 
 ```sh
 composer create-project --no-interaction --prefer-dist \
   --repository='{"type":"vcs","url":"https://github.com/3neti/lgu-storefront.git"}' \
-  3neti/lgu-storefront acme 0.1.3
+  3neti/lgu-storefront acme 0.1.4
 cd acme
 ```
 
@@ -76,7 +76,7 @@ The recovery profile resumes with the original manifest, issues a permit using s
 
 For a local PostgreSQL instance, install `pdo_pgsql`. Set `DB_CONNECTION=pgsql`, configure credentials for an empty dedicated database in `SECRETS`, and set `database` in the manifest to that database name. Use the `public` schema and the same build and bootstrap commands. Bootstrap needs a direct PostgreSQL connection to hold its advisory lock for the session.
 
-From the fresh `v0.1.3` install, build the frontend assets as above. Run the PostgreSQL blank-store profile with the same browser and PDF tools as the SQLite walkthrough. Supply `DB_HOST`, `DB_PORT`, `DB_USERNAME`, `DB_PASSWORD`, and the applicable `DB_SSLMODE` through the process environment for a local account that can create and drop disposable databases. `PERMIT_RECORDING_PG_MAINTENANCE_DATABASE` defaults to `postgres`.
+From the installed release, build the frontend assets as above. Run the PostgreSQL blank-store profile with the same browser and PDF tools as the SQLite walkthrough. Supply `DB_HOST`, `DB_PORT`, `DB_USERNAME`, `DB_PASSWORD`, and the applicable `DB_SSLMODE` through the process environment for a local account that can create and drop disposable databases. `PERMIT_RECORDING_PG_MAINTENANCE_DATABASE` defaults to `postgres`.
 
 ```sh
 PERMIT_RECORDING_DB_DRIVER=pgsql PERMIT_RECORDING_FRESH_BOOTSTRAP=1 \
@@ -123,7 +123,16 @@ Start new LGU instances with a fresh database and commission them with the LGU's
 
 ### Preview a fresh cloud deployment
 
-From the Git checkout of this repository, install Composer dependencies and fetch the release tags. Use the [PostgreSQL example](ops/deployment/examples/cloud-postgresql.yaml) or the [MySQL example](ops/deployment/examples/cloud-mysql.yaml) as the instance manifest. The cloud manifest adds the exact release tag, database driver, region, environment, and source branch. Supply paths to new local JSON files for the compiled plan and evidence.
+Run the controller from a Git checkout with Composer dependencies and the release tag available. The `v0.1.4` rehearsal ran from the fresh Composer-installed ACME directory after fetching the tag there. If you are using a fresh Composer install without Git metadata, prepare it as follows. Local bootstrap does not need this step.
+
+```sh
+git init -b main
+git remote add origin https://github.com/3neti/lgu-storefront.git
+git fetch --depth=1 origin refs/tags/v0.1.4:refs/tags/v0.1.4
+git reset --mixed 'v0.1.4^{}'
+```
+
+Copy the [PostgreSQL example](ops/deployment/examples/cloud-postgresql.yaml) or the [MySQL example](ops/deployment/examples/cloud-mysql.yaml) to your instance manifest. Set `release: v0.1.4` and choose the instance key, database name, region, environment, and source branch. Supply paths to new local JSON files for the compiled plan and evidence.
 
 ```sh
 bin/lgu-deploy continuous \
@@ -151,9 +160,24 @@ bin/lgu-deploy continuous \
 
 Apply provisions the application, environment, and dedicated database, then builds and deploys the pinned release with PHP 8.4 and Node 22. It disables push-to-deploy and keeps the Cloud-managed URL private during installation. A static asset serves as a temporary startup probe because Bagisto redirects `/up` to the installer on an empty database. `--commission` verifies the release, runs bootstrap, restores `/up` health probes, enables the URL, and returns the Admin URL for Guided Commissioning. For PostgreSQL, use the provider's direct database connection for bootstrap. The live pilot stays inactive and the payment provider stays disabled in the new environment.
 
-Resume with the same manifest and state. Use a new evidence filename if the previous file exists. The controller reuses recorded resource and deployment IDs. If Cloud returned an ambiguous result and the resource cannot be matched, it stops for operator inspection. Use a temporary exact-release branch for disposable rehearsals and retire the test Cloud resources and branch when finished.
+### Resume and verify remote PostgreSQL bootstrap
 
-The PostgreSQL Cloud rehearsal deployed `v0.1.3`, matched the active deployment commit and runtime Composer lockfile to the published release, and completed bootstrap. A rerun kept the same resources and deployment, reported no pending migrations, and returned HTTP 200 for `/up` and `/admin/login`.
+Use the same manifest, state, and credentials with a fresh local `RESUME_EVIDENCE` filename. The controller reuses recorded resource and deployment IDs. If Cloud returned an ambiguous result and the resource cannot be matched, it stops for operator inspection.
+
+```sh
+bin/lgu-deploy continuous \
+  --adapter=laravel-cloud --apply --commission --cloud-url \
+  --instance="$INSTANCE" --state="$STATE" --secrets="$SECRETS" \
+  --evidence="$RESUME_EVIDENCE"
+```
+
+The published `v0.1.4` PostgreSQL rehearsal verified these results:
+
+- The active Cloud deployment matched release commit `79afd57`, and the remote Composer lockfile SHA-256 matched the tag.
+- Remote bootstrap reported **Ready for Admin review. Live pilot inactive.** The rerun reused the same app, environment, database, and deployment IDs and reported **Nothing to migrate**.
+- Once bootstrap opened the Cloud URL, `/up` and `/admin/login` both returned HTTP 200.
+
+For a disposable rehearsal, retire the test Cloud resources and temporary exact-release branch when finished. Keep the verification evidence and reviewer ZIP local and leave the live pilot inactive.
 
 ## 4. Finish in Bagisto Admin
 
