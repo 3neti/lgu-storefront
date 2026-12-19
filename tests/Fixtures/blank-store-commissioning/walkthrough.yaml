@@ -1,0 +1,17 @@
+# Omitted actions are visible. Use false to hide a shortcut.
+actions:
+  catalogue: true
+  classifications: true
+  offices: true
+  staff: true
+  questions: true
+  fees: true
+  template: true
+  definitions: true
+  staffing: true
+  storefront: true
+  review: true
+  assessment: true
+  inbox: true
+  treasury: true
+  release: true

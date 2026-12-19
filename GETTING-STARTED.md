@@ -62,6 +62,18 @@ Bootstrap creates the SQLite file if needed and writes the local `.env` or uses 
 
 For an interrupted first install, rerun bootstrap with the same manifest and application key. It rejects a populated database that it did not initialize.
 
+### Lead the Business Permit walkthrough in Chromium
+
+Run `bin/lgu-permit-walkthrough` from a checkout with Composer dependencies, built workflow editor assets, Playwright Chromium, `pdftotext`, `pdftoppm`, and `zbarimg`. It opens a headed Chromium window on Guided Commissioning in a disposable SQLite store and builds a local upload ZIP. The [Companion YAML](tests/Fixtures/blank-store-commissioning/companion.yaml) lists the fixture references, tasks, and actors.
+
+Use **Next** to advance through the prefilled forms and staff handoffs. Expand **All tasks** to see your place in the walkthrough. To rehearse a different amount, edit the fee draft's `minor: 30000` to `minor: 32500` before choosing Next on the fee draft step. The normal Admin review and publish steps apply before the applicant starts.
+
+Choose **Start over** from the opening or completion panel and confirm to open a fresh blank SQLite store. The prior run's evidence remains in its own folder. Choose **Finish** or press Ctrl-C to close the rehearsal and remove its disposable database. The live pilot and live QR Ph stay off.
+
+Use `bin/lgu-permit-walkthrough verify` to drive the same Companion controls in headless Chromium. It runs ₱300.00, confirms Start over, then edits the fee to ₱325.00 in the next store. Look in the printed evidence folder for both PDFs, recordings, and the step log for each run.
+
+Set `PERMIT_WALKTHROUGH_ACTIONS` to a copy of the [Guided Commissioning shortcuts YAML](tests/Fixtures/blank-store-commissioning/walkthrough.yaml) to hide named shortcuts. Omitted actions are visible. Normal permissions, forms, and workflow transitions still apply.
+
 ### Run the ₱300.00 SQLite walkthrough in Chromium
 
 From the installed `acme` directory, run the blank-store profile with Playwright Chromium and `pdftotext`, `pdftoppm`, and `zbarimg` available. The one-command install already builds the frontend assets. The profile creates a separate SQLite file and removes it after the run.

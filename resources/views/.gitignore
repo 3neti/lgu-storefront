@@ -28,6 +28,7 @@ business-permits/assessments/*
 
 !business-permits/commissioning.blade.php
 !business-permits/commissioning-guide.blade.php
+!business-permits/commissioning-walkthrough.blade.php
 !business-permits/commissioning-renewal-readiness.blade.php
 !business-permits/commissioning-selected-inputs.blade.php
 !business-permits/admin-nav.blade.php

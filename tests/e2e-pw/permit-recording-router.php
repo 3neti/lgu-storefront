@@ -44,6 +44,21 @@ $app->make(Kernel::class)->bootstrap();
 if (DB::connection()->getDriverName() !== $driver || DB::connection()->getDatabaseName() !== $database) {
     throw new RuntimeException('The recording server is not connected to the disposable database.');
 }
+if (getenv('PERMIT_WALKTHROUGH_MODE')) {
+    if ($driver !== 'sqlite' || getenv('PERMIT_RECORDING_PROFILE') !== 'blank-store'
+        || config('services.x_change_qr.enabled') || app(PilotActivation::class)->current()
+        || ($_SERVER['REQUEST_METHOD'] === 'POST'
+            && $path === '/'.trim(config('app.admin_url'), '/').'/permit-workflow/pilot/activate')) {
+        http_response_code(403);
+
+        return true;
+    }
+
+    config([
+        'permit-walkthrough.actions' => \App\Domain\BusinessPermits\PermitWalkthroughActions::load(getenv('PERMIT_WALKTHROUGH_ACTIONS') ?: null),
+        'permit-walkthrough.step' => DB::table('permit_workflow_runs')->latest('application_id')->value('step'),
+    ]);
+}
 $app->singleton(XChangePartnerClient::class, fn () => new class extends XChangePartnerClient
 {
     public function enabled(): bool

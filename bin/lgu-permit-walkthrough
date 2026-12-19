@@ -1,0 +1,36 @@
+#!/bin/bash
+set -euo pipefail
+
+cd "$(dirname "$0")/.."
+export PERMIT_RECORDING_PROFILE=blank-store
+export PERMIT_RECORDING_DB_DRIVER=sqlite
+export PERMIT_RECORDING_FRESH_BOOTSTRAP=1
+export PERMIT_WALKTHROUGH_MODE="${1:-manual}"
+if [[ "$PERMIT_WALKTHROUGH_MODE" != manual && "$PERMIT_WALKTHROUGH_MODE" != verify ]]; then
+    echo 'Usage: bin/lgu-permit-walkthrough [manual|verify]' >&2
+    exit 2
+fi
+root="${PERMIT_RECORDING_DIR:-$(mktemp -d "${TMPDIR:-/tmp}/lgu-permit-companion.XXXXXXXX")}"
+mkdir -p "$root"
+echo "Walkthrough evidence: $root"
+run() {
+    local evidence
+    evidence="$(mktemp -d "$root/$1.XXXXXXXX")"
+    PERMIT_RECORDING_DIR="$evidence" PERMIT_COMPANION_EDIT_FEE="$2" PERMIT_COMPANION_RESTART="$3" \
+        bash tests/e2e-pw/record-permit-scenario.sh
+}
+if [[ "$PERMIT_WALKTHROUGH_MODE" == verify ]]; then
+    result=0
+    run default-300 0 1 || result=$?
+    if [[ "$result" != 75 ]]; then
+        echo "Expected confirmed Start over after the default walkthrough, got $result." >&2
+        exit 1
+    fi
+    run edited-325 1 0
+else
+    while true; do
+        result=0
+        run manual 0 0 || result=$?
+        [[ "$result" == 75 ]] || exit "$result"
+    done
+fi

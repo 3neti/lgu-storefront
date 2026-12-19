@@ -5,6 +5,9 @@ const crypto = require('node:crypto');
 const {execFileSync} = require('node:child_process');
 const fs = require('node:fs/promises');
 const path = require('node:path');
+const Companion = require('./walkthrough-companion.cjs');
+const companion = new Companion(process.env.PERMIT_WALKTHROUGH_MODE);
+const advance = companion.advance.bind(companion);
 const publishWorkflow = require('./workflow-publication.cjs');
 const profile = process.env.PERMIT_RECORDING_PROFILE;
 const handoff = profile === 'operator-handoff';
@@ -15,6 +18,7 @@ if (measured && !paired) assert.ok(['ipil', 'riverglen'].includes(measuredLgu), 
 const riverglen = handoff || profile === 'riverglen';
 const manifest = {
     ...require('../Fixtures/blank-store-commissioning/manifest.json'),
+    ...companion.inputs,
     ...(riverglen ? require('../Fixtures/blank-store-commissioning/riverglen/manifest.json') : {}),
     ...(handoff ? require('../Fixtures/blank-store-commissioning/operator-handoff/manifest.json') : {}),
     ...(measured && !paired ? require('../Fixtures/blank-store-commissioning/measured-fees/manifest.json') : {}),
@@ -33,7 +37,7 @@ const input = key => path.resolve(__dirname, '../..', manifest[key]);
 const base = process.env.PERMIT_RECORDING_URL;
 const output = process.env.PERMIT_RECORDING_DIR;
 const pesos = minor => new Intl.NumberFormat('en-PH', { style: 'currency', currency: 'PHP' }).format(minor / 100);
-const amount = pesos(manifest.amountMinor);
+let amount = pesos(manifest.amountMinor);
 const password = 'RecordingOnly2026!';
 const button = (page, name) => page.getByRole('button', { name });
 const link = (page, name) => page.getByRole('link', { name });
@@ -53,14 +57,15 @@ async function openPage(browser, record = false) {
 async function staff(browser, role, record = false, page = null) {
     page ??= await openPage(browser, record);
     await page.goto(base + '/admin/login');
-    await fill(page, 'email', role + '@recording.test');
+    await fill(page, 'email', companion.actors?.[role] ?? role + '@recording.test');
     await fill(page, 'password', password);
     await button(page, /Sign In/).first().click();
     await page.waitForURL(url => !url.pathname.endsWith('/login'));
     return page;
 }
 
-async function customer(page, email) {
+async function customer(page, email, walkthrough = false) {
+    let applicantPassword = password;
     await page.goto(base + '/customer/register');
     await page.locator('#app[data-v-app]').waitFor({ state: 'attached' });
     await fill(page, 'first_name', 'Scenario');
@@ -68,16 +73,23 @@ async function customer(page, email) {
     await fill(page, 'email', email);
     await fill(page, 'password', password);
     await fill(page, 'password_confirmation', password);
-    await button(page, /Register/).first().click();
+    const register = async () => {
+        email = await page.locator('[name="email"]').inputValue();
+        applicantPassword = await page.locator('[name="password"]').inputValue();
+        await button(page, /Register/).first().click();
+    };
+    if (walkthrough) await advance(page, 'register', register);
+    else await register();
     await page.waitForURL('**/customer/login**');
-    await customerSignIn(page, email);
+    await customerSignIn(page, email, applicantPassword);
+    return { email, applicantPassword };
 }
 
-async function customerSignIn(page, email) {
+async function customerSignIn(page, email, applicantPassword = password) {
     await page.goto(base + '/customer/login');
     await page.locator('#app[data-v-app]').waitFor({ state: 'attached' });
     await fill(page, 'email', email);
-    await fill(page, 'password', password);
+    await fill(page, 'password', applicantPassword);
     await button(page, /Sign In/).first().click();
     await page.waitForURL(url => !url.pathname.endsWith('/login'));
 }
@@ -87,7 +99,7 @@ async function staffSignOut(page) {
     await page.waitForURL('**/admin/login');
 }
 
-const applicationRow = page => page.getByRole('row', { name: /TEST ONLY Staff-reviewed Permit/ });
+const applicationRow = (page, businessName) => page.getByRole('row', { name: businessName });
 
 const assessmentRow = (page, businessName) => page.getByRole('row').filter({ hasText: businessName });
 
@@ -117,12 +129,24 @@ async function publishFeeRevision(page, fixture, name, captureDirectory) {
     await page.getByText('Import a fee draft', { exact: true }).click();
     await fill(page, 'draft_name', name);
     await fill(page, 'draft_yaml', await fs.readFile(fixture, 'utf8'));
-    await button(page, 'Save for preview').click();
+    await advance(page, 'fee-draft', async () => {
+        if (companion.mode) {
+            const draft = Companion.parse(await page.locator('[name="draft_yaml"]').inputValue());
+            const category = draft.skus[manifest.sku].category;
+            manifest.amountMinor = draft.categories[category].components['mayors-permit'].minor;
+            assert.ok(Number.isSafeInteger(manifest.amountMinor) && manifest.amountMinor > 0, 'Enter a positive whole number of centavos in the fee YAML.');
+            if (companion.mode === 'verify') {
+                assert.equal(manifest.amountMinor, process.env.PERMIT_COMPANION_EDIT_FEE === '1' ? 32500 : 30000);
+            }
+            amount = pesos(manifest.amountMinor);
+        }
+        await button(page, 'Save for preview').click();
+    });
     await page.getByText('Saved for preview.', { exact: true }).waitFor({ timeout: 8000 });
     await link(page, /Review draft.*fixed-fee publication/).click();
     if (captureDirectory) await page.screenshot({ path: path.join(captureDirectory, '00c Fee schedule prepared.png') });
     if (measured) await page.getByText(/Measured fees use signed answers from/).waitFor();
-    await button(page, /Publish (fixed|measured)-fee revision/).click();
+    await advance(page, 'fee-publish', () => button(page, /Publish (fixed|measured)-fee revision/).click());
     const published = page.getByText(/Published fixed-fee revision #\d+\./);
     const revision = (await published.textContent()).match(/#(\d+)/)[1];
     const selection = page.locator('select[name="revision"]');
@@ -214,15 +238,22 @@ async function verifyMeasuredInvoice({ owner, id }, scenario, directory) {
     const publishedV3 = await fs.readFile(input('workflow'), 'utf8');
     assert.equal(crypto.createHash('sha256').update(publishedV3).digest('hex'), manifest.workflowSha256);
     await fs.mkdir(output, { recursive: true });
-    const browser = await chromium.launch({ slowMo: measured ? 65 : 130 });
+    const browser = await chromium.launch({ headless: companion.mode !== 'manual', slowMo: measured ? 65 : 130 });
     try {
         const preparer = await staff(browser, 'preparer', true);
         await preparer.goto(base + '/admin/permit-workflow/guide');
         await preparer.getByText('Live pilot inactive', { exact: true }).waitFor();
+        if (process.env.PERMIT_WALKTHROUGH_MODE === 'verify') {
+            const walkthrough = preparer.getByRole('region', { name: 'New Business Permit walkthrough' });
+            await walkthrough.getByRole('link', { name: 'Open New Business Permit' }).waitFor();
+            if (process.env.PERMIT_WALKTHROUGH_EXPECT_HIDDEN === 'treasury') {
+                assert.equal(await walkthrough.getByRole('link', { name: 'Open Treasury queue' }).count(), 0);
+            }
+        }
         await preparer.getByText('Import the service catalogue into Bagisto.', { exact: true }).waitFor();
         await preparer.getByText('No question revision selected.', { exact: true }).waitFor();
         await preparer.screenshot({ path: output + '/Commissioning guide before setup.png' });
-        const publication = await publishWorkflow(preparer, base, 'Staff review · Ipil rehearsal', 'staff_permit', 2, output, () => publishedV3.replaceAll('\r\n', '\n'), municipality);
+        await advance(preparer, 'welcome');
         preparer.on('response', async response => {
             if (response.status() < 400 || !response.url().includes('data-transfer')) return;
             const error = await response.json().catch(() => ({}));
@@ -241,7 +272,7 @@ async function verifyMeasuredInvoice({ owner, id }, scenario, directory) {
         await preparer.locator('select[name="validation_strategy"]').selectOption('stop-on-errors');
         await fill(preparer, 'allowed_errors', '0');
         await fill(preparer, 'field_separator', ',');
-        await button(preparer, 'Import').click();
+        await advance(preparer, 'catalogue', () => button(preparer, 'Import').click());
         await button(preparer, /^Agree$/).click();
         await preparer.waitForURL('**/data-transfer/imports/import/*');
         try { await preparer.getByText('Congratulations! Your import was successful.').waitFor({timeout:60000}); } catch(e) { await preparer.screenshot({path:output + '/Import diagnostic.png'}); throw new Error(preparer.url() + '\n' + (await preparer.locator('body').innerText()).slice(0,5000), {cause:e}); }
@@ -251,7 +282,7 @@ async function verifyMeasuredInvoice({ owner, id }, scenario, directory) {
         await preparer.locator('#app[data-v-app]').waitFor({state:'attached'});
         await fill(preparer, 'municipality', municipality);
         await button(preparer, 'Preview starter import').click();
-        await button(preparer, 'Confirm starter import').click();
+        await advance(preparer, 'starter-roles', () => button(preparer, 'Confirm starter import').click());
         await preparer.waitForLoadState();
         await preparer.screenshot({path: output + '/00bb Starter offices and roles.png'});
 
@@ -280,8 +311,9 @@ async function verifyMeasuredInvoice({ owner, id }, scenario, directory) {
             assert.equal(await row.count(), 1);
         }
         await preparer.screenshot({path:output + '/00bc Classification import preview.png'});
-        await button(preparer, 'Apply reviewed import').click();
+        await advance(preparer, 'classifications', () => button(preparer, 'Apply reviewed import').click());
         await preparer.getByText('Reviewed classifications imported.', {exact:true}).waitFor();
+        const publication = await publishWorkflow(preparer, base, 'Staff review · Ipil rehearsal', 'staff_permit', 2, output, () => publishedV3.replaceAll('\r\n', '\n'), municipality, advance);
 
         if (!measured) await publishFeeRevision(preparer, input('feeRules'), municipality + ' · Micro industry', output);
 
@@ -312,7 +344,7 @@ async function verifyMeasuredInvoice({ owner, id }, scenario, directory) {
         await fs.writeFile(path.join(output, riverglen ? 'Riverglen template specimen.pdf' : 'Ipil design specimen.pdf'), await preview.body());
         await preparer.locator('#app[data-v-app]').waitFor({state:'attached'});
         await preparer.locator('[name="reviewed"]').check();
-        await button(preparer, /^Publish$/).click();
+        await advance(preparer, 'template', () => button(preparer, /^Publish$/).click());
         if (handoff) {
             await templateRow.getByRole('cell', { name: 'Published', exact: true }).waitFor();
             await preparer.getByText('Issuance uses the built-in permit layout.', { exact: true }).waitFor();
@@ -333,7 +365,7 @@ async function verifyMeasuredInvoice({ owner, id }, scenario, directory) {
         if (handoff) await questionRow.getByText('Draft', { exact: true }).waitFor();
         await preparer.locator('[name="reviewed"]').check();
         await preparer.screenshot({ path: output + '/01b Review imported application questions.png' });
-        await button(preparer, 'Publish question revision').click();
+        await advance(preparer, 'questions', () => button(preparer, 'Publish question revision').click());
         if (handoff) {
             await questionRow.getByText('Published', { exact: true }).waitFor();
             await preparer.getByText('Choose a published revision to display questions on the storefront.', { exact: true }).waitFor();
@@ -360,7 +392,7 @@ async function verifyMeasuredInvoice({ owner, id }, scenario, directory) {
         await preparer.getByText('Live pilot inactive', { exact: true }).waitFor();
         await preparer.screenshot({ path: output + '/Commissioning guide before publishing.png' });
         await link(preparer, 'Open workflow review').click();
-        await button(preparer, 'Publish for new applications').click();
+        await advance(preparer, 'staffing', () => button(preparer, 'Publish for new applications').click());
         await status(preparer, /settings published for new applications/);
         await preparer.screenshot({ path: output + '/01 Published workflow.png' });
         if (handoff) {
@@ -390,16 +422,16 @@ async function verifyMeasuredInvoice({ owner, id }, scenario, directory) {
             }
             await button(owner, 'Continue to questions').click();
             await owner.locator('#app[data-v-app]').waitFor({ state: 'attached' });
-            await fill(owner, 'answers[employee_count]', manifest.employeeCount ?? '3');
+            await fill(owner, 'answers[employee_count]', manifest.employeeCount ?? companion.prefills?.employee_count ?? '3');
             if (area) {
                 assert.equal(await owner.locator('[name="answers[employee_count]"]').count(), 1);
                 assert.equal(await owner.locator('[name="answers[floor_area_m2]"]').count(), 1);
                 await fill(owner, 'answers[floor_area_m2]', area);
             }
             if (record) await owner.screenshot({ path: captureDirectory + '/02 Browse a permit classification.png' });
-            await button(owner, /Continue application/).click();
+            await advance(owner, 'answers', () => button(owner, /Continue application/).click());
             await owner.waitForURL('**/customer/login**');
-            await customer(owner, email);
+            const account = await customer(owner, email, true);
             await owner.waitForURL('**/business-permits');
             await link(owner, /Untitled application/).first().click();
             await owner.locator('#app[data-v-app]').waitFor({state:'attached'});
@@ -410,7 +442,10 @@ async function verifyMeasuredInvoice({ owner, id }, scenario, directory) {
             const id = owner.url().match(/business-permits\/(\d+)\/edit/)[1];
             const application = owner.url();
             if (record) await owner.screenshot({ path: captureDirectory + '/03 Complete application details.png' });
-            await button(owner, /Save draft/).click();
+            await advance(owner, 'application', async () => {
+                businessName = await owner.locator('[name="business_name"]').inputValue();
+                await button(owner, /Save draft/).click();
+            });
             await owner.getByText(/Your draft has been saved/).waitFor();
             await button(owner, /Review and sign/).click();
             await owner.locator('[name="undertaking"]').check();
@@ -423,16 +458,16 @@ async function verifyMeasuredInvoice({ owner, id }, scenario, directory) {
             await owner.mouse.move(box.x + 130, box.y + 30, { steps: 8 });
             await owner.mouse.up();
             if (record) await owner.screenshot({ path: captureDirectory + '/03b Sign the paper application.png' });
-            await button(owner, /Sign and submit/).click();
+            await advance(owner, 'submit', () => button(owner, /Sign and submit/).click());
             await status(owner, 'Your application has been submitted for review.');
             if (record) await owner.screenshot({ path: captureDirectory + '/04 Application submitted.png' });
             await owner.goto(base + '/business-permits');
             await button(owner, 'Sign out').click();
             await owner.waitForURL(url => !url.pathname.startsWith('/business-permits'));
-            return { owner, id, application };
+            return { owner, id, application, ...account, businessName };
         }
 
-        async function reviewAndPay({ owner, id }, email, businessName, totalMinor, captureDirectory, area = null) {
+        async function reviewAndPay({ owner, id, email, applicantPassword, businessName }, totalMinor, captureDirectory, area = null) {
             const amount = pesos(totalMinor);
             const state = async () => {
                 const response = await owner.context().request.get(base + '/__staff_state/' + id);
@@ -450,7 +485,7 @@ async function verifyMeasuredInvoice({ owner, id }, scenario, directory) {
             await link(preparer, /Applications awaiting review/).click();
             await assessmentRow(preparer, businessName).getByRole('link', {name:'Review', exact:true}).click();
             await button(preparer, 'Start review').click();
-            await button(preparer, 'Complete review').click();
+            await advance(preparer, 'review', () => button(preparer, 'Complete review').click());
             await status(preparer, 'Application status updated.');
             assert.deepEqual((await state()).tasks, ['review']);
 
@@ -458,7 +493,7 @@ async function verifyMeasuredInvoice({ owner, id }, scenario, directory) {
             await assessmentRow(preparer, businessName).getByRole('button', { name: 'Start assessment' }).click();
             await preparer.getByText(`Draft total: ${amount}`, { exact: false }).waitFor();
             if (area) await preparer.getByText(area + ' m²', { exact: true }).waitFor();
-            await button(preparer, 'Submit and lock').click();
+            await advance(preparer, 'assessment', () => button(preparer, 'Submit and lock').click());
             await preparer.getByText('Submitted for verification', { exact: false }).first().waitFor();
             await preparer.screenshot({ path: captureDirectory + '/05 Assessment prepared.png' });
             await staffSignOut(preparer);
@@ -466,7 +501,7 @@ async function verifyMeasuredInvoice({ owner, id }, scenario, directory) {
             const verifier = await staff(browser, 'verifier', true);
             await verifier.screenshot({path: captureDirectory + '/05b Verification notification.png'});
             await openAssessmentQueue(verifier, /Assessments awaiting verification/, businessName);
-            await button(verifier, 'Verify snapshot').click();
+            await advance(verifier, 'verification', () => button(verifier, 'Verify snapshot').click());
             await verifier.getByText(/Verified · Awaiting approval/).waitFor();
             await verifier.screenshot({ path: captureDirectory + '/06 Independent verification.png' });
             assert.equal(await button(verifier, 'Prepare payment request').count(), 0);
@@ -474,7 +509,7 @@ async function verifyMeasuredInvoice({ owner, id }, scenario, directory) {
             const approver = await staff(browser, 'approver', true);
             await approver.screenshot({path: captureDirectory + '/06b Approval notification.png'});
             await openAssessmentQueue(approver, /Assessments awaiting approval/, businessName);
-            await button(approver, 'Approve assessment').click();
+            await advance(approver, 'approval', () => button(approver, 'Approve assessment').click());
             await approver.getByText(/Approved assessment/).first().waitFor();
             await approver.screenshot({ path: captureDirectory + '/07 Independent approval.png' });
             const assessed = await state();
@@ -484,16 +519,16 @@ async function verifyMeasuredInvoice({ owner, id }, scenario, directory) {
             await button(approver, 'Prepare payment request').click();
             await status(approver, /Payment request prepared/);
             await staffSignOut(approver);
-            await customerSignIn(owner, email);
+            await customerSignIn(owner, email, applicantPassword);
             await inbox(owner, 1);
             await owner.screenshot({path: captureDirectory + '/07b Inbox assessment ready.png'});
             const inboxOpen = await button(owner, 'Open assessment').locator('xpath=ancestor::form').getAttribute('action');
             await button(owner, 'Open assessment').click();
             await owner.locator('.civic-fee-card__amount').getByText(amount, { exact: true }).waitFor();
-            await button(owner, /Generate QR Ph/).click();
+            await advance(owner, 'qr', () => button(owner, /Generate QR Ph/).click());
             await owner.getByRole('img', { name: 'QR Ph payment instructions' }).waitFor();
             await owner.screenshot({ path: captureDirectory + '/08 Simulated QR Ph.png' });
-            await button(owner, /Check payment status/).click();
+            await advance(owner, 'payment', () => button(owner, /Check payment status/).click());
             await owner.getByText('Payment confirmed by the provider', { exact: false }).waitFor();
 
             return { state, approver, verifier, inboxOpen };
@@ -506,7 +541,7 @@ async function verifyMeasuredInvoice({ owner, id }, scenario, directory) {
                 const email = `applicant-${scenario.area}@recording.test`;
                 const businessName = `TEST ONLY Staff-reviewed Permit · ${scenario.area}`;
                 const applicant = await submitApplicant(email, businessName, true, scenario.area, directory);
-                const { verifier, approver } = await reviewAndPay(applicant, email, businessName, scenario.totalMinor, directory, scenario.area);
+                const { verifier, approver } = await reviewAndPay(applicant, scenario.totalMinor, directory, scenario.area);
                 await verifyMeasuredInvoice(applicant, scenario, directory);
                 await saveRecording(applicant.owner, directory, 'Applicant walkthrough');
                 await saveRecording(verifier, directory, 'Verification officer');
@@ -522,7 +557,7 @@ async function verifyMeasuredInvoice({ owner, id }, scenario, directory) {
         const applicant = await submitApplicant(email, businessName, true);
         const { owner, id, application } = applicant;
         const revisionProof = riverglen ? await verifyReplacementRevision(preparer, browser, id, submitApplicant) : null;
-        const { state, approver, verifier, inboxOpen } = await reviewAndPay(applicant, email, businessName, manifest.amountMinor, output);
+        const { state, approver, verifier, inboxOpen } = await reviewAndPay(applicant, manifest.amountMinor, output);
         const invoiceProof=execFileSync('php',[path.join(__dirname, 'blank-store-invoice-proof.php'), id, String(manifest.amountMinor)],{
             encoding:'utf8',env:{...process.env,APP_ENV:'testing',DB_CONNECTION:recordingDriver,DB_URL:'',DB_DATABASE:process.env.LGU_RECORDING_DB,CACHE_STORE:'array'}
         });
@@ -530,10 +565,11 @@ async function verifyMeasuredInvoice({ owner, id }, scenario, directory) {
 
         await staff(browser, 'preparer', true, preparer);
         await preparer.goto(base + '/admin/permit-treasury');
-        await preparer.getByRole('row', { name: /TEST ONLY Staff-reviewed Permit/ }).getByRole('link', { name: 'View', exact: true }).click();
-        await button(preparer, 'Record collection').click();
+        await preparer.getByRole('row', { name: applicant.businessName }).getByRole('link', { name: 'View', exact: true }).click();
+        await advance(preparer, 'collection', () => button(preparer, 'Record collection').click());
         const today = new Date().toISOString().slice(0, 10);
-        for (const [group, number] of [['general', 'TEST-OR-MICRO']]) {
+        let receiptNumber = 'TEST-OR-MICRO';
+        for (const [group, number] of [['general', receiptNumber]]) {
             if (recordingDriver === 'pgsql') {
                 const retryProof = execFileSync('php', [path.join(__dirname, 'postgres-receipt-retries.php'), id, number, today], {
                     encoding: 'utf8',
@@ -545,14 +581,17 @@ async function verifyMeasuredInvoice({ owner, id }, scenario, directory) {
                 const receiptForm = preparer.locator('form').filter({has:preparer.locator('[name="receipt_group"][value="' + group + '"]')});
                 await fill(receiptForm, 'receipt_number', number);
                 await fill(receiptForm, 'receipt_date', today);
-                await button(receiptForm, 'Record receipt details').click();
+                await advance(preparer, 'receipt', async () => {
+                    receiptNumber = await receiptForm.locator('[name="receipt_number"]').inputValue();
+                    await button(receiptForm, 'Record receipt details').click();
+                });
             }
-            await preparer.getByText('Receipt ' + number, {exact:false}).waitFor();
+            await preparer.getByText('Receipt ' + receiptNumber, {exact:false}).waitFor();
         }
         await preparer.screenshot({ path: output + '/09 Treasury records official receipt.png' });
         const receipted = await state();
         assert.equal(Number(receipted.workflow.provider_collected_minor), manifest.amountMinor);
-        assert.equal(receipted.workflow.receipt_number, 'TEST-OR-MICRO');
+        assert.equal(receipted.workflow.receipt_number, receiptNumber);
         assert.equal(receipted.workflow.completed_at, null);
         assert.deepEqual(receipted.tasks, ['review', 'draft_assessment', 'verify', 'approve', 'payment', 'collection', 'receipt']);
 
@@ -561,7 +600,7 @@ async function verifyMeasuredInvoice({ owner, id }, scenario, directory) {
         await owner.screenshot({ path: output + '/10 Receipt available before permit.png' });
         await inbox(owner, 1);
         await owner.screenshot({path:output + '/10b Inbox receipt available.png'});
-        await download(owner, 'Download official receipt', 'Staff workflow receipt.pdf', 'button');
+        await advance(owner, 'receipt-download', () => download(owner, 'Download official receipt', 'Staff workflow receipt.pdf', 'button'));
         await owner.reload();
         await owner.getByText('0 unread updates', {exact:true}).waitFor();
         const receipt = { url: base + '/business-permits/' + id + '/receipt' };
@@ -569,11 +608,17 @@ async function verifyMeasuredInvoice({ owner, id }, scenario, directory) {
         assert.equal(await link(owner, 'Download permit PDF').count(), 0);
 
         await preparer.goto(base + '/admin/permit-release');
-        await applicationRow(preparer).getByRole('link', { name: 'View', exact: true }).click();
+        await applicationRow(preparer, applicant.businessName).getByRole('link', { name: 'View', exact: true }).click();
+        await preparer.locator('#app[data-v-app]').waitFor({ state: 'attached' });
         await fill(preparer, 'authorization_reference', 'TEST-STAFF-APPROVAL');
         await preparer.locator('[name="requirements_confirmed"]').check();
-        await button(preparer, 'Record authorization').click();
-        await status(preparer, 'Permit authorization recorded.');
+        await advance(preparer, 'authorization', () => button(preparer, 'Record authorization').click());
+        try {
+            await status(preparer, 'Permit authorization recorded.');
+        } catch (error) {
+            await preparer.screenshot({ path: output + '/Authorization diagnostic.png' });
+            throw new Error((await preparer.getByRole('alert').allTextContents()).join(' ') || error.message, { cause: error });
+        }
         await preparer.locator('#app[data-v-app]').waitFor({ state: 'attached' });
         await owner.goto(application);
         await owner.getByText('Waiting for the permitting office to issue the permit.', { exact: true }).waitFor();
@@ -590,6 +635,8 @@ async function verifyMeasuredInvoice({ owner, id }, scenario, directory) {
             .filter(field => !field.validity.valid)
             .map(field => ({ field: field.name, message: field.validationMessage, value: field.value })));
         assert.deepEqual(invalid, [], 'The issuance form is incomplete.');
+        await advance(preparer, 'issue');
+        const permitNumber = await preparer.locator('[name="permit_number"]').inputValue();
         const [issueResponse] = await Promise.all([
             preparer.waitForResponse(response => response.request().method() === 'POST' && response.url().endsWith('/issue'), { timeout: 10000 }),
             issue.click(),
@@ -607,10 +654,10 @@ async function verifyMeasuredInvoice({ owner, id }, scenario, directory) {
 
         await fill(preparer, 'released_to', 'Scenario Applicant');
         await preparer.locator('[name="handover_confirmed"]').check();
-        await button(preparer, 'Record release').click();
+        await advance(preparer, 'release', () => button(preparer, 'Record release').click());
         await status(preparer, 'Permit release recorded.');
         await link(preparer, /View public verification/).click();
-        await preparer.getByText(/Permit number:.*TEST-STAFF-PERMIT/).waitFor();
+        await preparer.getByText('Permit number: ' + permitNumber, { exact: false }).waitFor();
         await preparer.screenshot({ path: output + '/11 Public verification.png' });
         const released = await state();
         assert.ok(released.workflow.completed_at && released.workflow.released_at);
@@ -621,6 +668,7 @@ async function verifyMeasuredInvoice({ owner, id }, scenario, directory) {
         await owner.screenshot({ path: output + '/12 Permit available in account.png' });
         await inbox(owner, 1);
         await owner.screenshot({path:output + '/12b Inbox permit released.png'});
+        await advance(owner, 'permit-download');
         const [opened] = await Promise.all([
             owner.waitForResponse(response => response.request().method() === 'POST' && response.url().includes('/business-permits/inbox/permit/')),
             button(owner, 'Open business permit').click(),
@@ -646,7 +694,7 @@ async function verifyMeasuredInvoice({ owner, id }, scenario, directory) {
         } else {
             assert.match(issuedText, /Owner or operator/);
         }
-        for (const number of ['TEST-OR-MICRO']) {
+        for (const number of [receiptNumber]) {
             assert.ok(issuedText.includes(number));
             assert.ok(receiptText.includes(number));
         }
@@ -657,7 +705,7 @@ async function verifyMeasuredInvoice({ owner, id }, scenario, directory) {
         assert.match(verification.pathname, /^\/permits\/verify\/[a-f0-9]{32}$/);
         const anonymous = await openPage(browser);
         await anonymous.goto(qr);
-        await anonymous.getByText(/Permit number:.*TEST-STAFF-PERMIT/).waitFor();
+        await anonymous.getByText('Permit number: ' + permitNumber, { exact: false }).waitFor();
         await anonymous.screenshot({path:output + '/13 Ipil permit QR verification.png'});
         await anonymous.context().close();
 
@@ -678,6 +726,14 @@ async function verifyMeasuredInvoice({ owner, id }, scenario, directory) {
             assert.equal(response.status(), 404);
         }
 
+        if (process.env.PERMIT_WALKTHROUGH_MODE === 'verify') {
+            await preparer.goto(base + '/admin/permit-workflow/guide');
+            const walkthrough = preparer.getByRole('region', { name: 'New Business Permit walkthrough' });
+            await walkthrough.getByText(/Current stage Permit released/).waitFor();
+            await preparer.getByText('Live pilot inactive', { exact: true }).waitFor();
+            await preparer.screenshot({ path: output + '/14 Guided walkthrough completed.png' });
+        }
+
         for (const [page, name] of [[owner, 'Applicant walkthrough'], [preparer, 'Staff walkthrough'], [verifier, 'Verification officer'], [approver, 'Approval officer']]) {
             await saveRecording(page, output, name);
         }
@@ -685,7 +741,13 @@ async function verifyMeasuredInvoice({ owner, id }, scenario, directory) {
         console.log(`PASS: Three independent assessment actors, ${amount} confirmed, receipt and permit downloads, public verification, and cross-account denial.`);
         console.log('VIDEO=' + output + '/Applicant walkthrough.webm');
         console.log('Recordings, published YAML and test PDFs saved in ' + output);
+        if (companion.mode) {
+            const guide = await staff(browser, 'preparer');
+            await guide.goto(base + '/admin/permit-workflow/guide');
+            await advance(guide, 'finished');
+            companion.complete();
+        }
     } finally {
         await browser.close();
     }
-})().catch(error => { console.error(error); process.exitCode = 1; });
+})().catch(error => { if (!(error instanceof Companion.Restart)) console.error(error); process.exitCode = error instanceof Companion.Restart ? 75 : 1; });

@@ -13,6 +13,15 @@
         </div>
 
         @php
+            $walkthroughActions = config('permit-walkthrough.actions');
+            $showAction = fn (string $key) => $walkthroughActions[$key] ?? true;
+        @endphp
+        @if (is_array($walkthroughActions))
+            @include('business-permits.commissioning-walkthrough')
+        @endif
+
+        @php
+            $stepActions = ['catalogue', 'classifications', 'offices', 'questions', 'fees', 'template', 'definitions'];
             $steps = [
                 ['Service catalogue', $productCount > 0, $productCount." products in Bagisto. Check the New Business Permit entry after import.", 'Import the service catalogue into Bagisto.', 'Catalogue imports', 'admin.settings.data_transfer.imports.index', 'settings.data_transfer.imports'],
                 ['Lines of business', count($activeClassifications) > 0, count($activeClassifications)." active classifications.", 'Preview and apply a classification workbook.', 'Lines of Business', 'admin.permit-classifications.index', null],
@@ -35,10 +44,10 @@
                                 <span class="permit-admin__pill {{ $configured ? 'permit-admin__pill--success' : 'permit-admin__pill--warning' }}">{{ $configured ? 'Configured' : 'Review needed' }}</span>
                             </div>
                             <p>{{ $configured ? $done : $missing }}</p>
-                            @if (! $permission || bouncer()->hasPermission($permission))
+                            @if ($showAction($stepActions[$loop->index]) && (! $permission || bouncer()->hasPermission($permission)))
                                 <a class="permit-admin__master" href="{{ route($route) }}">{{ $label }}</a>
                             @endif
-                            @if ($route === 'admin.permit-starters.show' && bouncer()->hasPermission('permit-maintenance'))
+                            @if ($route === 'admin.permit-starters.show' && $showAction('staff') && bouncer()->hasPermission('permit-maintenance'))
                                 <a class="permit-admin__master" href="{{ route('admin.permit-maintenance.assignments') }}">Staff assignments</a>
                                 <p class="permit-admin__muted">{{ $staffReady ? 'Three active accounts can cover independent assessment.' : 'Independent assessment staff are missing for the staff-reviewed path.' }}</p>
                             @endif
@@ -95,7 +104,9 @@
                     </details>
                 @endif
                 <div>
-                    <a class="secondary-button" href="{{ route('admin.permit-commissioning.show') }}#{{ $draft ? 'review-workflow-settings' : 'staffing-settings' }}">{{ $draft ? 'Open workflow review' : 'Edit staffing settings' }}</a>
+                    @if ($showAction('staffing'))
+                        <a class="secondary-button" href="{{ route('admin.permit-commissioning.show') }}#{{ $draft ? 'review-workflow-settings' : 'staffing-settings' }}">{{ $draft ? 'Open workflow review' : 'Edit staffing settings' }}</a>
+                    @endif
                 </div>
             </section>
         </div>

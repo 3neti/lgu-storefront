@@ -1,6 +1,6 @@
 const assert = require('node:assert/strict');
 
-async function publishWorkflow(admin, base, templateName, workflow, templateVersion, recordingDir, edit = yaml => yaml, municipality = 'browser-test') {
+async function publishWorkflow(admin, base, templateName, workflow, templateVersion, recordingDir, edit = yaml => yaml, municipality = 'browser-test', advance = (_page, _id, action) => action()) {
     await admin.goto(base + '/admin/permit-workflow/definitions');
     await admin.getByRole('link', { name: 'Create YAML draft', exact: true }).click();
     await admin.getByRole('link', { name: templateName, exact: true }).click();
@@ -33,7 +33,8 @@ async function publishWorkflow(admin, base, templateName, workflow, templateVers
     assert.ok(Number.isInteger(definition) && definition > 0);
     if (recordingDir) await admin.screenshot({ path: recordingDir + '/' + workflow + ' YAML review.png' });
 
-    await admin.getByRole('button', { name: 'Publish workflow definition', exact: true }).click();
+    await advance(admin, 'workflow', () =>
+        admin.getByRole('button', { name: 'Publish workflow definition', exact: true }).click());
     await admin.getByRole('status').getByText(/Workflow published/).waitFor();
     await admin.getByRole('link', { name: 'Open Permit Workflow', exact: true }).click();
     const published = admin.locator('select[name="default[definition_id]"]').locator('option[value="' + definition + '"]');

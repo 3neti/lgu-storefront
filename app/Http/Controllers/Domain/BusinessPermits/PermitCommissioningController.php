@@ -14,6 +14,7 @@ use App\Domain\BusinessPermits\PermitPdfTemplates;
 use App\Domain\BusinessPermits\PermitPricingCalculator;
 use App\Domain\BusinessPermits\PermitQuestionRevisions;
 use App\Domain\BusinessPermits\PermitRenewals;
+use App\Domain\BusinessPermits\PermitWalkthroughActions;
 use App\Domain\BusinessPermits\PilotActivation;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -45,6 +46,13 @@ class PermitCommissioningController
         $staffReady = $commissioning->hasIndependentAssessmentActors();
         $readiness = $draft || $published ? $commissioning->readiness($draft ?? $published) : [];
         $activePilot = $pilot->current();
+        if (app()->environment('local') && config('permit-workflow.walkthrough_preview')
+            && $request->getHost() === 'lgu.test' && ! $activePilot && ! config('services.x_change_qr.enabled')) {
+            config([
+                'permit-walkthrough.actions' => PermitWalkthroughActions::load(config('permit-workflow.walkthrough_actions_file')),
+                'permit-walkthrough.preview' => true,
+            ]);
+        }
 
         $renewal = app()->environment('local', 'testing')
             ? $this->renewalReadiness($request, $activeClassifications)

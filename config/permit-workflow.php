@@ -4,6 +4,8 @@ return [
     // For an authorized fixed-fee SKU, select the published instant-permit.v2.yaml
     // definition and set system_actor to municipal-permit-system in its policy.
     'instant' => [],
+    'walkthrough_preview' => env('PERMIT_WALKTHROUGH_PREVIEW', false),
+    'walkthrough_actions_file' => env('PERMIT_WALKTHROUGH_ACTIONS'),
     'simulation' => [
         'enabled' => env('PERMIT_LOCAL_SIMULATION', false),
         'revision_id' => env('PERMIT_LOCAL_SIMULATION_REVISION'),

@@ -1,0 +1,109 @@
+version: 1
+inputs:
+  catalogueSource: resources/catalog/mayor-permit-fees.xlsx
+  catalogue: tests/Fixtures/blank-store-commissioning/catalogue.csv
+  classifications: tests/Fixtures/blank-store-commissioning/classifications.xlsx
+  classificationCount: 60
+  officeAndRoleTemplates: app/Domain/BusinessPermits/Definitions/commissioning-starters.v1.yaml
+  questions: resources/catalog/permit-questions-all-60-classifications.xlsx
+  feeRules: tests/Fixtures/blank-store-commissioning/fee-rules.yaml
+  sku: MAYOR-MANUFACTURER-1
+  amountMinor: 30000
+  workflow: app/Domain/BusinessPermits/Definitions/staff-permit.v3.yaml
+  workflowSha256: 8ae96d842a245b660e845b895f248feefc385142a83e95dcdea756d06a88cfba
+  permitArtwork: resources/reference/permit-designs/ipil-reference-artwork.pdf
+  permitFieldMap: app/Domain/BusinessPermits/IpilPermitMailMerge.php
+actors:
+  preparer: preparer@recording.test
+  verifier: verifier@recording.test
+  approver: approver@recording.test
+prefills:
+  employee_count: '3'
+steps:
+  - id: welcome
+    title: Review Guided Commissioning in a blank store
+    actor: Commissioning operator
+    start_over: true
+  - id: catalogue
+    title: Import the service catalogue
+    actor: Commissioning operator
+  - id: starter-roles
+    title: Import starter offices and roles
+    actor: Commissioning operator
+  - id: classifications
+    title: Import lines of business
+    actor: Commissioning operator
+  - id: workflow
+    title: Review and publish the staff workflow YAML
+    actor: Commissioning operator
+  - id: fee-draft
+    title: Preview the editable fee rules YAML
+    actor: Commissioning operator
+    instruction: Edit the amount in centavos in the Fee rules YAML field. The default is 30000.
+  - id: fee-publish
+    title: Publish the reviewed fee rules
+    actor: Commissioning operator
+  - id: template
+    title: Publish the permit template and signature
+    actor: Commissioning operator
+  - id: questions
+    title: Publish the application questions
+    actor: Commissioning operator
+  - id: staffing
+    title: Publish the reviewed commissioning settings
+    actor: Commissioning operator
+  - id: answers
+    title: Check the prefilled answers
+    actor: Applicant
+  - id: register
+    title: Create the applicant account
+    actor: Applicant
+  - id: application
+    title: Save the paper application
+    actor: Applicant
+  - id: submit
+    title: Sign and submit the application
+    actor: Applicant
+  - id: review
+    title: Complete application review
+    actor: Assessment preparer
+  - id: assessment
+    title: Submit and lock the assessment
+    actor: Assessment preparer
+  - id: verification
+    title: Verify the approved inputs and amounts
+    actor: Assessment verifier
+  - id: approval
+    title: Approve the assessment
+    actor: Assessment approver
+  - id: qr
+    title: Generate the simulated QR Ph
+    actor: Applicant
+  - id: payment
+    title: Check the simulated payment
+    actor: Applicant
+  - id: collection
+    title: Record the reconciled collection
+    actor: Treasury
+  - id: receipt
+    title: Record the official receipt details
+    actor: Treasury
+  - id: receipt-download
+    title: Open the inbox and download the official receipt
+    actor: Applicant
+  - id: authorization
+    title: Authorize the permit
+    actor: Permit officer
+  - id: issue
+    title: Issue the official permit PDF
+    actor: Permit officer
+  - id: release
+    title: Release the permit
+    actor: Permit officer
+  - id: permit-download
+    title: Open the released permit from the inbox
+    actor: Applicant
+  - id: finished
+    title: Review the completed walkthrough
+    actor: Commissioning operator
+    start_over: true
