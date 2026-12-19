@@ -149,13 +149,15 @@
     },
     "scripts": {
         "lgu:bootstrap": "@php bin/lgu-bootstrap.php",
+        "lgu:setup-local": "@php bin/lgu-setup-local.php",
         "post-autoload-dump": [
             "Illuminate\\Foundation\\ComposerScripts::postAutoloadDump",
             "@php artisan package:discover --ansi"
         ],
         "post-create-project-cmd": [
             "@php -r \"file_exists('.env') || copy('.env.example', '.env');\"",
-            "@php artisan key:generate --ansi"
+            "@php artisan key:generate --ansi",
+            "@php bin/lgu-setup-local.php --after-create"
         ]
     },
     "extra": {

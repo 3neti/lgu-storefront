@@ -18,16 +18,29 @@ Start with SQLite for a local demo with simulated QR Ph. Use the target cloud da
 
 ## 2. Install and commission locally (default)
 
-From the parent directory where you want the instance, install Composer version `0.1.4` into a fresh `acme` directory. Use the same package and version with a different directory name for another LGU. The published release was verified on PHP 8.4.22. [GitHub release](https://github.com/3neti/lgu-storefront/releases/tag/v0.1.4)
+From the parent directory, install version `0.1.5` into a fresh `acme` directory and bootstrap a local SQLite store in one command.
 
 ```sh
-composer create-project --no-interaction --prefer-dist \
+LGU_LOCAL_SETUP=1 composer create-project --prefer-dist \
   --repository='{"type":"vcs","url":"https://github.com/3neti/lgu-storefront.git"}' \
-  3neti/lgu-storefront acme 0.1.4
-cd acme
+  3neti/lgu-storefront acme 0.1.5
 ```
 
-### Bootstrap a fresh SQLite instance
+The directory name supplies the default URL, `http://acme.test`. Set `LGU_LOCAL_SETUP_URL` to override it. The hook installs the locked frontend dependencies, builds the workflow editor, and runs the SQLite bootstrap. On first setup, enter a password of at least 12 characters for `admin@acme.test`. For unattended setup, supply `LGU_BOOTSTRAP_ADMIN_PASSWORD` in the process environment and optionally set `LGU_BOOTSTRAP_ADMIN_EMAIL`.
+
+When setup reports **Ready for Admin review. Live pilot inactive.**, open the storefront or Bagisto Admin at `/admin/login`. Live QR Ph stays disabled.
+
+### Bootstrap or resume from an existing checkout
+
+Run this from the ACME directory when local setup was skipped or interrupted.
+
+```sh
+composer lgu:setup-local -- --url=http://acme.test
+```
+
+A rerun preserves the database, app key, and Admin account. Releases through `v0.1.4` use the manual setup below.
+
+### Configure SQLite manually or from an earlier release
 
 Prepare the file at `SECRETS` based on `.env.example`. Use `pdo_sqlite` with SQLite 3.44 or newer. Set `APP_ENV=local`, `APP_CURRENCY=PHP`, the local URL, `DB_CONNECTION=sqlite`, and `DB_DATABASE` to an absolute `.sqlite` file path in an existing private directory outside `public/`. Leave `DB_URL` unset. Supply the first Admin email and a unique password of at least 12 characters through `LGU_BOOTSTRAP_ADMIN_EMAIL` and `LGU_BOOTSTRAP_ADMIN_PASSWORD`. These credentials are required for initial seeding. [SQLite 3.44 release notes](https://sqlite.org/releaselog/3_44_0.html)
 
