@@ -194,6 +194,18 @@ The published `v0.1.4` PostgreSQL rehearsal verified these results:
 
 For a disposable rehearsal, retire the test Cloud resources and temporary exact-release branch when finished. Keep the verification evidence and reviewer ZIP local and leave the live pilot inactive.
 
+### ACME Laravel Cloud MySQL demo
+
+The `acme-storefront` application runs the published `v0.1.5` release in Laravel Cloud staging in `us-east-1`. It uses a dedicated private MySQL 8.4 cluster and the `acme_storefront` database. The deployment source branch, `codex/acme-storefront-v0.1.5`, is pinned to the release commit. Remote bootstrap verified the commit and Composer lockfile before exposing the HTTPS storefront. [ACME storefront](https://acme-storefront-staging-lzhb9w.laravel.cloud) · [Bagisto Admin](https://acme-storefront-staging-lzhb9w.laravel.cloud/admin/login)
+
+For a separate demo, use the MySQL manifest and apply commands above with a fresh app, private database, and local state file. The controller normally prefixes the app name with `lgu-`. ACME used a deployment-local name override to create `acme-storefront`. The Cloud CLI's default MySQL size was rejected, so the dedicated cluster was created through the Cloud API with the supported `mysql-flex-512mb` size and provisioning resumed with the same state file.
+
+In Guided Commissioning, import the service catalogue, classification register, and question workbook. ACME has 60 active classifications, published question revision #1, the selected ₱300.00 Micro Industry fee revision #1, and the published `staff_permit` v3 definition selected in **Multiple officers** mode. The BPLO reviewer has a BPLO membership. Separate Treasury accounts prepare, verify, and approve the assessment. The verifier and approver have assessment queue access and distinct decision permissions. Keep Admin and staff credentials in private storage.
+
+Desktop Chromium verified ACME application #1 from signing through permit release. The approved assessment, confirmed simulated QR Ph payment, Bagisto order, Treasury collection, and single paid invoice all reconciled at **₱300.00**. The applicant downloaded receipt `DEMO-ACME-OR-0001` while the permit was pending. The released permit `DEMO-ACME-PERMIT-0001` carried that receipt number, and its QR opened public verification after the standard build was restored.
+
+The temporary simulator required a private rehearsal key and could only process the approved ₱300.00 assessment for application #1. The deployed demo now uses the standard build. The live pilot and live QR Ph stayed off throughout. Keep screenshots, PDFs, and audit output local.
+
 ## 4. Finish in Bagisto Admin
 
 Open the Admin URL printed by the command. **Ready for Admin review** means the report identifies the items to finish in **Permit Workflow → Commissioning guide**. **Commissioned** means the selected services passed the technical and commissioning checks. Live QR Ph activation is a separate operation.
