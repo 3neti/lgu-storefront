@@ -1,6 +1,6 @@
 # Getting started with an LGU instance
 
-**Operator cheat sheet.** Use a [tagged Composer release](README.md#install-a-tagged-release) or a repository checkout for local bootstrap. The Laravel Cloud controller is planned. See the [deployment implementation plan](DEPLOYMENT-PLAN.md) for acceptance checks.
+**Operator cheat sheet.** Start with the verified Composer release below. The Laravel Cloud controller is planned. See the [deployment implementation plan](DEPLOYMENT-PLAN.md) for acceptance checks.
 
 Install one instance per LGU from an exact Composer release. Give each instance its own HTTPS domain, database, application key, private storage, backups, staff accounts, and settlement credentials. LGU-specific settings are commissioned on that instance.
 
@@ -10,7 +10,7 @@ The default is a local rehearsal on the DevOps workstation. Stand up a fresh sto
 
 | Input | What to prepare |
 |---|---|
-| Release | The exact published Composer version in `LGU_VERSION`. |
+| Release | The published GitHub tag. This guide uses `v0.1.1`. |
 | Instance manifest | An absolute path in `INSTANCE` to the LGU's instance YAML. For the current local bootstrap, include the instance key, URL, and expected database name. Supply commissioning files separately in Admin. Resolve relative file paths from the manifest directory. |
 | Runtime secrets | An absolute path in `SECRETS` to a restricted environment file outside the installation directory. Supply the database credentials and other secrets required for the selected target. |
 | Commissioning files | Bagisto catalogue, Lines of Business and question workbooks, workflow and fee YAML, and permit artwork. Include prior permits, receipt stock, and other inputs where applicable. |
@@ -18,10 +18,18 @@ The default is a local rehearsal on the DevOps workstation. Stand up a fresh sto
 
 ## 2. Install and commission locally (default)
 
-From the LGU checkout, prepare a complete local environment file based on `.env.example`. Set `APP_ENV=local`, `APP_CURRENCY=PHP`, the local URL, and the empty MySQL database credentials. Supply the first Admin email and a unique password of at least 12 characters through the process environment. The password is required for initial seeding only.
+From the parent directory where you want the instance, install Composer version `0.1.1` into a fresh `acme` directory. Use the same package and version with a different directory name for another LGU. The release was verified on PHP 8.4.22. [GitHub release](https://github.com/3neti/lgu-storefront/releases/tag/v0.1.1)
 
 ```sh
-composer install
+composer create-project --no-interaction --prefer-dist \
+  --repository='{"type":"vcs","url":"https://github.com/3neti/lgu-storefront.git"}' \
+  3neti/lgu-storefront acme 0.1.1
+cd acme
+```
+
+Prepare a complete local environment file based on `.env.example`. Set `APP_ENV=local`, `APP_CURRENCY=PHP`, the local URL, and the empty MySQL database credentials. Supply the first Admin email and a unique password of at least 12 characters through the process environment. The password is required for initial seeding only.
+
+```sh
 npm ci
 npm run build:workflow-editor
 composer lgu:bootstrap -- --manifest="$INSTANCE" --env-file="$SECRETS" --no-interaction
@@ -44,11 +52,30 @@ PERMIT_RECORDING_FRESH_BOOTSTRAP=1 PERMIT_RECORDING_PROFILE=blank-store \
   bash tests/e2e-pw/record-permit-scenario.sh
 ```
 
-The published release will replace the initial checkout and dependency preparation with the proposed `composer create-project 3neti/lgu-storefront riverglen "$LGU_VERSION"` entry point.
-
 ### Walk the principals through the local instance
 
 Open the local Admin and storefront URLs printed by the bootstrap. Show Guided Commissioning and the published inputs, then apply as a citizen and follow the assessment, simulated payment, receipt, and permit release. Show the inbox, both PDF downloads, and public QR verification from the local browser. Keep the live pilot inactive and keep any recordings and captures local.
+
+### Upgrade an existing local instance from `v0.1.0`
+
+Back up the existing database, `.env`, and instance storage. Pause the local web server and queue worker for the dependency swap. Install `v0.1.1` into a separate directory using the command above, then set `RELEASE_DIR` to its absolute path and open the existing `v0.1.0` instance directory. This release changes only the two Composer files, so use those files from the fresh release. Keep the installed `.env`, app key, database, storage, and original manifest. Do not rerun Composer's project creation or generate a new key in the existing instance.
+
+```sh
+cp "$RELEASE_DIR/composer.json" "$RELEASE_DIR/composer.lock" .
+composer install --no-interaction --prefer-dist
+composer lgu:bootstrap -- --manifest="$INSTANCE" --no-interaction
+```
+
+The verified upgrade used the existing configured `.env` and reported `Nothing to migrate`. Restart the local server and worker, verify Admin access and the selected revisions, and open an existing permit's public verification URL. The upgrade rehearsal preserved the pinned assessment, invoice, receipt, and issued PDF. Keep the live pilot inactive.
+
+### Audit the release dependencies
+
+Run both commands from the instance directory after installing or upgrading. The first checks the entire lockfile, including development packages. The second scopes the check to production dependencies. Both returned zero advisories when the published `v0.1.1` package was verified.
+
+```sh
+composer audit --locked
+composer audit --locked --no-dev
+```
 
 ## 3. Deploy and commission on Laravel Cloud (optional)
 
