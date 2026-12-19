@@ -10,7 +10,7 @@ Start with SQLite for a local demo with simulated QR Ph. Use the target cloud da
 
 | Input | What to prepare |
 |---|---|
-| Release | The published GitHub tag. This guide uses `v0.1.2`. |
+| Release | The published GitHub tag. This guide uses `v0.1.3`. |
 | Instance manifest | An absolute path in `INSTANCE` to the LGU's instance YAML. Include the instance key, URL, and the SQLite path or server database name. Supply commissioning files separately in Admin. Resolve relative file paths from the manifest directory. |
 | Runtime secrets | An absolute path in `SECRETS` to a restricted environment file outside the installation directory. Supply the database credentials and other secrets required for the selected target. |
 | Commissioning files | Bagisto catalogue, Lines of Business and question workbooks, workflow and fee YAML, and permit artwork. Include prior permits, receipt stock, and other inputs where applicable. |
@@ -18,12 +18,12 @@ Start with SQLite for a local demo with simulated QR Ph. Use the target cloud da
 
 ## 2. Install and commission locally (default)
 
-From the parent directory where you want the instance, install Composer version `0.1.2` into a fresh `acme` directory. Use the same package and version with a different directory name for another LGU. The published release was verified on PHP 8.4.22. [GitHub release](https://github.com/3neti/lgu-storefront/releases/tag/v0.1.2)
+From the parent directory where you want the instance, install Composer version `0.1.3` into a fresh `acme` directory. Use the same package and version with a different directory name for another LGU. The published release was verified on PHP 8.4.22. [GitHub release](https://github.com/3neti/lgu-storefront/releases/tag/v0.1.3)
 
 ```sh
 composer create-project --no-interaction --prefer-dist \
   --repository='{"type":"vcs","url":"https://github.com/3neti/lgu-storefront.git"}' \
-  3neti/lgu-storefront acme 0.1.2
+  3neti/lgu-storefront acme 0.1.3
 cd acme
 ```
 
@@ -51,14 +51,14 @@ For an interrupted first install, rerun bootstrap with the same manifest and app
 
 ### Run the ₱300.00 SQLite walkthrough in Chromium
 
-From the fresh `v0.1.2` install, build the frontend assets as above. With Playwright Chromium and `pdftotext`, `pdftoppm`, and `zbarimg` available, run the blank-store profile. It creates its own SQLite file and removes it after the run.
+Build the frontend assets as above. With Playwright Chromium and `pdftotext`, `pdftoppm`, and `zbarimg` available, run the blank-store profile. It creates its own SQLite file and removes it after the run.
 
 ```sh
 PERMIT_RECORDING_DB_DRIVER=sqlite PERMIT_RECORDING_FRESH_BOOTSTRAP=1 \
   PERMIT_RECORDING_PROFILE=blank-store bash tests/e2e-pw/record-permit-scenario.sh
 ```
 
-The published release passed commissioning, staff review, approval, ₱300.00 simulated QR Ph, and reconciliation to a single paid Bagisto invoice. Both PDFs downloaded, the permit QR opened public verification, and a second customer was denied access. The runner prints the local evidence directory. Keep the captures, PDFs, and reviewer ZIP local and the live pilot inactive.
+The published `v0.1.2` release passed commissioning, staff review, approval, ₱300.00 simulated QR Ph, and reconciliation to a single paid Bagisto invoice. Both PDFs downloaded, the permit QR opened public verification, and a second customer was denied access. The runner prints the local evidence directory. Keep the captures, PDFs, and reviewer ZIP local and the live pilot inactive.
 
 ### Rehearse with MySQL before cloud deployment
 
@@ -72,18 +72,18 @@ PERMIT_RECORDING_DB_DRIVER=mysql PERMIT_RECORDING_FRESH_BOOTSTRAP=1 \
 
 The recovery profile resumes with the original manifest, issues a permit using simulated QR Ph, and applies a test-only forward migration. It compares the Admin account, app key, selected revisions, and issued permit before and after the migration.
 
-### Rehearse with PostgreSQL before cloud deployment
+### Run the ₱300.00 PostgreSQL walkthrough in Chromium
 
-In a checkout with PostgreSQL bootstrap support, install `pdo_pgsql`. Set `DB_CONNECTION=pgsql`, configure credentials for an empty dedicated database in `SECRETS`, and set `database` in the manifest to that database name. Use the `public` schema and the same build and bootstrap commands. Bootstrap needs a direct PostgreSQL connection to hold its advisory lock for the session.
+For a local PostgreSQL instance, install `pdo_pgsql`. Set `DB_CONNECTION=pgsql`, configure credentials for an empty dedicated database in `SECRETS`, and set `database` in the manifest to that database name. Use the `public` schema and the same build and bootstrap commands. Bootstrap needs a direct PostgreSQL connection to hold its advisory lock for the session.
 
-Run the PostgreSQL blank-store profile with local connection settings in the process environment and an account that can create and drop disposable databases. `PERMIT_RECORDING_PG_MAINTENANCE_DATABASE` defaults to `postgres`.
+From the fresh `v0.1.3` install, build the frontend assets as above. Run the PostgreSQL blank-store profile with the same browser and PDF tools as the SQLite walkthrough. Supply `DB_HOST`, `DB_PORT`, `DB_USERNAME`, `DB_PASSWORD`, and the applicable `DB_SSLMODE` through the process environment for a local account that can create and drop disposable databases. `PERMIT_RECORDING_PG_MAINTENANCE_DATABASE` defaults to `postgres`.
 
 ```sh
 PERMIT_RECORDING_DB_DRIVER=pgsql PERMIT_RECORDING_FRESH_BOOTSTRAP=1 \
   PERMIT_RECORDING_PROFILE=blank-store bash tests/e2e-pw/record-permit-scenario.sh
 ```
 
-The rehearsal checks fresh bootstrap and rerun, the ₱300.00 simulated checkout and paid invoice, and both PDFs. Two separate PostgreSQL sessions retry receipting while contending for the same payment row. Both must return the same receipt ID, with a single ₱300.00 receipt persisted.
+The published `v0.1.3` release passed fresh bootstrap and a safe rerun on PostgreSQL 17. The approved assessment, simulated QR Ph payment, Bagisto order, and single paid invoice reconciled at ₱300.00. Two independent PostgreSQL sessions waited for the same payment row lock, then returned the same receipt ID. Exactly one ₱300.00 receipt was stored. Both PDFs downloaded, the released permit QR opened public verification, and a second customer was denied access. The runner removes its database and prints the local evidence directory. Keep the live pilot inactive.
 
 ### Walk the principals through the local instance
 
@@ -112,7 +112,14 @@ composer audit --locked --no-dev
 
 ## 3. Deploy and commission on Laravel Cloud (optional)
 
-Provision a dedicated database for each cloud LGU. Set `DB_CONNECTION=mysql` for MySQL or `DB_CONNECTION=pgsql` for PostgreSQL, with the selected instance's connection settings. For PostgreSQL, use the provider's TLS settings (`DB_SSLMODE`) and a direct connection for bootstrap. Start with a fresh database and commission it with the LGU's imports, selected revisions, and templates. Transfers between database engines are a separate migration. [Laravel Cloud database options](https://laravel.com/cloud/deploy-a-laravel-app)
+Provision a dedicated database for each cloud LGU. Choose the engine that the deployment team can operate and restore, and use the same engine for staging checks.
+
+| Cloud database | When to choose it | Connection |
+|---|---|---|
+| MySQL | Continue with MySQL for an existing LGU instance or a team with established MySQL hosting, backups, and monitoring. | Set `DB_CONNECTION=mysql` and supply the instance connection settings. |
+| PostgreSQL | Choose PostgreSQL for a new instance when managed Postgres fits the deployment or the team already operates PostgreSQL. | Set `DB_CONNECTION=pgsql` and the provider's TLS settings (`DB_SSLMODE`). Use a direct connection for bootstrap. |
+
+Start new LGU instances with a fresh database and commission them with the LGU's imports, selected revisions, and templates. Transfers between engines are a separate migration. [Laravel Cloud database options](https://laravel.com/cloud/deploy-a-laravel-app)
 
 For the planned Cloud path, from a prepared controller checkout with its dependencies installed, supply the same LGU inputs plus writable paths for the compiled configuration, deployment state, and evidence. The controller deploys the exact release and invokes the same bootstrap on the target.
 
