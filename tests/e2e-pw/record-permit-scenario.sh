@@ -44,10 +44,11 @@ if [[ "${PERMIT_RECORDING_PROFILE:-}" =~ ^(building|excavation|demolition)-treas
 fi
 database="lgu_recording_$(php -r 'echo bin2hex(random_bytes(6));')"
 recording_driver="${PERMIT_RECORDING_DB_DRIVER:-mysql}"
-if [[ "$recording_driver" != mysql ]] && [[ "$recording_driver" != sqlite || "${PERMIT_RECORDING_PROFILE:-}" != blank-store || "${PERMIT_RECORDING_FRESH_BOOTSTRAP:-0}" != 1 || "${PERMIT_RECORDING_BOOTSTRAP_RECOVERY:-0}" != 0 ]]; then
-    echo 'SQLite requires the fresh blank-store bootstrap profile.' >&2
+if [[ "$recording_driver" != mysql ]] && [[ ! "$recording_driver" =~ ^(sqlite|pgsql)$ || "${PERMIT_RECORDING_PROFILE:-}" != blank-store || "${PERMIT_RECORDING_FRESH_BOOTSTRAP:-0}" != 1 || "${PERMIT_RECORDING_BOOTSTRAP_RECOVERY:-0}" != 0 ]]; then
+    echo 'SQLite and PostgreSQL require the fresh blank-store bootstrap profile.' >&2
     exit 1
 fi
+export PERMIT_RECORDING_DB_DRIVER="$recording_driver"
 server_pid=''
 worker_pid=''
 queue_connection=sync
@@ -71,6 +72,14 @@ case "${PERMIT_RECORDING_PROFILE:-}" in
 esac
 export PERMIT_RECORDING_URL="http://${PERMIT_RECORDING_HOST:-127.0.0.1}:8765"
 created=0
+recording_database() {
+    if [[ "$recording_driver" == pgsql ]]; then
+        APP_ENV=local DB_CONNECTION=pgsql DB_URL='' DB_DATABASE="${PERMIT_RECORDING_PG_MAINTENANCE_DATABASE:-postgres}" \
+            php tests/e2e-pw/permit-recording-db.php "$@"
+    else
+        php tests/e2e-pw/permit-recording-db.php "$@"
+    fi
+}
 cleanup() {
     if [[ -n "$worker_pid" ]]; then
         kill "$worker_pid" 2>/dev/null || true
@@ -82,7 +91,7 @@ cleanup() {
     fi
     if [[ -n "${manifest:-}" ]]; then rm -f "$manifest"; fi
     if [[ "$created" = 1 ]]; then
-        php tests/e2e-pw/permit-recording-db.php drop "$database"
+        recording_database drop "$database"
     fi
     if [[ -n "${sqlite_directory:-}" ]]; then
         rm -f "$database" "$database-journal" "$database-wal" "$database-shm" "$database.bootstrap.lock"
@@ -107,13 +116,13 @@ if [[ "$fresh_bootstrap" == 1 ]]; then
     if [[ "$recording_driver" == sqlite ]]; then
         sqlite_directory="$(mktemp -d /tmp/lgu-sqlite-recording.XXXXXXXX)"
         database="$sqlite_directory/$database.sqlite"
-        export LGU_RECORDING_DB="$database" PERMIT_RECORDING_DB_DRIVER=sqlite
+        export LGU_RECORDING_DB="$database"
     else
-        php tests/e2e-pw/permit-recording-db.php empty "$database"
+        recording_database empty "$database"
         created=1
     fi
 else
-    php tests/e2e-pw/permit-recording-db.php create "$database"
+    recording_database create "$database"
     created=1
 fi
 

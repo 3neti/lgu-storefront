@@ -240,7 +240,7 @@ final class FixedBusinessFees
 
     public function published(): Builder
     {
-        return DB::table('permit_rule_revisions')->where('rules->kind', 'fixed_business_fees');
+        return DB::table('permit_rule_revisions')->whereRaw(db_grammar()->jsonExtractText('rules', '$.kind').' = ?', ['fixed_business_fees']);
     }
 
     public function selectedId(): ?int

@@ -12,7 +12,8 @@ final class PermitReconciliationReport
     {
         $paidInvoice = DB::table('order_items')
             ->join('invoices', 'invoices.order_id', '=', 'order_items.order_id')
-            ->whereColumn('order_items.additional->permit_assessment_id', 'assessments.id')
+            ->whereRaw(db_grammar()->jsonExtractText('order_items.additional', '$.permit_assessment_id')
+                .' = '.db_grammar()->castToString('assessments.id'))
             ->whereColumn('order_items.additional->permit_assessment_hash', 'assessments.approved_hash')
             ->whereColumn('invoices.grand_total', 'assessments.submitted_total')->where('invoices.state', 'paid');
         $expectedInvoice = fn ($query) => $query->whereJsonContainsKey('pins.effective_rules->building')

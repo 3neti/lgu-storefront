@@ -534,10 +534,19 @@ async function verifyMeasuredInvoice({ owner, id }, scenario, directory) {
         await button(preparer, 'Record collection').click();
         const today = new Date().toISOString().slice(0, 10);
         for (const [group, number] of [['general', 'TEST-OR-MICRO']]) {
-            const receiptForm = preparer.locator('form').filter({has:preparer.locator('[name="receipt_group"][value="' + group + '"]')});
-            await fill(receiptForm, 'receipt_number', number);
-            await fill(receiptForm, 'receipt_date', today);
-            await button(receiptForm, 'Record receipt details').click();
+            if (recordingDriver === 'pgsql') {
+                const retryProof = execFileSync('php', [path.join(__dirname, 'postgres-receipt-retries.php'), id, number, today], {
+                    encoding: 'utf8',
+                    env: { ...process.env, APP_ENV: 'testing', DB_CONNECTION: recordingDriver, DB_URL: '', DB_DATABASE: process.env.LGU_RECORDING_DB, CACHE_STORE: 'array' },
+                });
+                console.log(retryProof.trim());
+                await preparer.reload();
+            } else {
+                const receiptForm = preparer.locator('form').filter({has:preparer.locator('[name="receipt_group"][value="' + group + '"]')});
+                await fill(receiptForm, 'receipt_number', number);
+                await fill(receiptForm, 'receipt_date', today);
+                await button(receiptForm, 'Record receipt details').click();
+            }
             await preparer.getByText('Receipt ' + number, {exact:false}).waitFor();
         }
         await preparer.screenshot({ path: output + '/09 Treasury records official receipt.png' });

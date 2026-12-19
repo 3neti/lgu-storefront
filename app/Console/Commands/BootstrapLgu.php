@@ -41,12 +41,13 @@ final class BootstrapLgu extends Command
         $driver = $db->getDriverName();
         $actual = match ($driver) {
             'mysql' => $db->selectOne('select database() as name', [], false)->name,
+            'pgsql' => $db->selectOne('select current_database() as name', [], false)->name,
             'sqlite' => $db->getDatabaseName(),
             default => null,
         };
         if ($actual !== $manifest['database'] || $url !== rtrim($manifest['url'], '/') || ! $key || config('app.currency') !== 'PHP'
             || $db->getTablePrefix() !== '') {
-            $this->error('The MySQL database name or SQLite path and app URL must match the manifest. Set an application key and APP_CURRENCY=PHP, and leave the table prefix empty.');
+            $this->error('The connected database and app URL must match the manifest. Set an application key and APP_CURRENCY=PHP, and leave the table prefix empty.');
 
             return self::FAILURE;
         }
@@ -75,9 +76,13 @@ final class BootstrapLgu extends Command
         }
 
         if (! preg_match('/\A[a-zA-Z0-9_]{1,64}\z/', $actual)) {
-            $this->error('Supply a valid MySQL database name.');
+            $this->error('Supply a valid database name.');
 
             return self::FAILURE;
+        }
+
+        if ($driver === 'pgsql') {
+            return $this->installPostgres($manifest, $url, hash('sha256', $key));
         }
 
         $lock = 'lgu-bootstrap:'.substr(hash('sha256', $actual), 0, 40);
@@ -91,6 +96,29 @@ final class BootstrapLgu extends Command
             return $this->install($manifest, $url, hash('sha256', $key));
         } finally {
             $db->selectOne('select release_lock(?)', [$lock], false);
+        }
+    }
+
+    private function installPostgres(array $manifest, string $url, string $keyHash): int
+    {
+        $db = DB::connection();
+        if ($db->selectOne('select current_schema() as name', [], false)->name !== 'public') {
+            $this->error('Use the public schema of a dedicated PostgreSQL database for bootstrap.');
+
+            return self::FAILURE;
+        }
+
+        $lock = 'lgu-bootstrap:public';
+        if (! $db->selectOne('select pg_try_advisory_lock(hashtextextended(?, 0)) as acquired', [$lock], false)->acquired) {
+            $this->error('Another bootstrap is already running for this database.');
+
+            return self::FAILURE;
+        }
+
+        try {
+            return $this->install($manifest, $url, $keyHash);
+        } finally {
+            $db->selectOne('select pg_advisory_unlock(hashtextextended(?, 0))', [$lock], false);
         }
     }
 
@@ -161,7 +189,11 @@ final class BootstrapLgu extends Command
 
     private function install(array $manifest, string $url, string $keyHash): int
     {
-        $schema = DB::connection()->getDriverName() === 'sqlite' ? 'main' : $manifest['database'];
+        $schema = match (DB::connection()->getDriverName()) {
+            'sqlite' => 'main',
+            'pgsql' => 'public',
+            default => $manifest['database'],
+        };
         $tables = Schema::getTableListing($schema, false);
         $owned = in_array(self::STATE, $tables, true);
         $state = $owned ? DB::table(self::STATE)->where('id', 1)->first() : null;

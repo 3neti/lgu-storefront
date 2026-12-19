@@ -4,17 +4,17 @@
 
 Install one instance per LGU from an exact Composer release. Give each instance its own HTTPS domain, database, application key, private storage, backups, staff accounts, and settlement credentials. LGU-specific settings are commissioned on that instance.
 
-Start with SQLite for a local demo with simulated QR Ph. Use MySQL for local checks that need cloud database behavior, such as concurrent payment reconciliation and receipt allocation. Use a dedicated MySQL database per LGU for cloud deployment.
+Start with SQLite for a local demo with simulated QR Ph. Use the target cloud database engine for local checks that exercise concurrent payment reconciliation and receipt allocation. Choose a dedicated MySQL or PostgreSQL database per LGU for cloud deployment.
 
 ## 1. Prepare the instance inputs
 
 | Input | What to prepare |
 |---|---|
 | Release | The published GitHub tag. This guide uses `v0.1.2`. |
-| Instance manifest | An absolute path in `INSTANCE` to the LGU's instance YAML. Include the instance key, URL, and the SQLite path or MySQL database name. Supply commissioning files separately in Admin. Resolve relative file paths from the manifest directory. |
+| Instance manifest | An absolute path in `INSTANCE` to the LGU's instance YAML. Include the instance key, URL, and the SQLite path or server database name. Supply commissioning files separately in Admin. Resolve relative file paths from the manifest directory. |
 | Runtime secrets | An absolute path in `SECRETS` to a restricted environment file outside the installation directory. Supply the database credentials and other secrets required for the selected target. |
 | Commissioning files | Bagisto catalogue, Lines of Business and question workbooks, workflow and fee YAML, and permit artwork. Include prior permits, receipt stock, and other inputs where applicable. |
-| Local workstation | PHP, Composer, private storage, and a local web server such as Herd. Use a private SQLite file with `pdo_sqlite` or an empty local MySQL database. The Composer dependency list still requires `pdo_mysql`. Serve Laravel from `public/`. Run a worker and scheduler when the walkthrough exercises queued imports or automatic reconciliation. |
+| Local workstation | PHP, Composer, private storage, and a local web server such as Herd. Use a private SQLite file with `pdo_sqlite`, an empty local MySQL database, or an empty local PostgreSQL database with `pdo_pgsql`. The Composer dependency list still requires `pdo_mysql`. Serve Laravel from `public/`. Run a worker and scheduler when the walkthrough exercises queued imports or automatic reconciliation. |
 
 ## 2. Install and commission locally (default)
 
@@ -72,6 +72,19 @@ PERMIT_RECORDING_DB_DRIVER=mysql PERMIT_RECORDING_FRESH_BOOTSTRAP=1 \
 
 The recovery profile resumes with the original manifest, issues a permit using simulated QR Ph, and applies a test-only forward migration. It compares the Admin account, app key, selected revisions, and issued permit before and after the migration.
 
+### Rehearse with PostgreSQL before cloud deployment
+
+In a checkout with PostgreSQL bootstrap support, install `pdo_pgsql`. Set `DB_CONNECTION=pgsql`, configure credentials for an empty dedicated database in `SECRETS`, and set `database` in the manifest to that database name. Use the `public` schema and the same build and bootstrap commands. Bootstrap needs a direct PostgreSQL connection to hold its advisory lock for the session.
+
+Run the PostgreSQL blank-store profile with local connection settings in the process environment and an account that can create and drop disposable databases. `PERMIT_RECORDING_PG_MAINTENANCE_DATABASE` defaults to `postgres`.
+
+```sh
+PERMIT_RECORDING_DB_DRIVER=pgsql PERMIT_RECORDING_FRESH_BOOTSTRAP=1 \
+  PERMIT_RECORDING_PROFILE=blank-store bash tests/e2e-pw/record-permit-scenario.sh
+```
+
+The rehearsal checks fresh bootstrap and rerun, the ₱300.00 simulated checkout and paid invoice, and both PDFs. Two separate PostgreSQL sessions retry receipting while contending for the same payment row. Both must return the same receipt ID, with a single ₱300.00 receipt persisted.
+
 ### Walk the principals through the local instance
 
 Open the local Admin and storefront URLs printed by the bootstrap. Show Guided Commissioning and the published inputs, then apply as a citizen and follow the assessment, simulated payment, receipt, and permit release. Show the inbox, both PDF downloads, and public QR verification from the local browser. Keep the live pilot inactive and keep any recordings and captures local.
@@ -99,7 +112,7 @@ composer audit --locked --no-dev
 
 ## 3. Deploy and commission on Laravel Cloud (optional)
 
-Provision a dedicated MySQL database for the cloud LGU instance and set `DB_CONNECTION=mysql` with that instance's credentials. Commission the cloud instance using its own imports, selected revisions, and templates. Start with a fresh MySQL database for a new LGU. Transferring records from a local SQLite demo is a separate migration.
+Provision a dedicated database for each cloud LGU. Set `DB_CONNECTION=mysql` for MySQL or `DB_CONNECTION=pgsql` for PostgreSQL, with the selected instance's connection settings. For PostgreSQL, use the provider's TLS settings (`DB_SSLMODE`) and a direct connection for bootstrap. Start with a fresh database and commission it with the LGU's imports, selected revisions, and templates. Transfers between database engines are a separate migration. [Laravel Cloud database options](https://laravel.com/cloud/deploy-a-laravel-app)
 
 For the planned Cloud path, from a prepared controller checkout with its dependencies installed, supply the same LGU inputs plus writable paths for the compiled configuration, deployment state, and evidence. The controller deploys the exact release and invokes the same bootstrap on the target.
 

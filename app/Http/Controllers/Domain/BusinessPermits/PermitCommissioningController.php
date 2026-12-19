@@ -152,8 +152,9 @@ class PermitCommissioningController
             ->orderBy('municipality_key')->orderBy('workflow')->orderByDesc('version')->get(['id', 'municipality_key', 'workflow', 'version']);
         $modes = PermitCommissioning::MODES;
 
+        $kind = db_grammar()->jsonExtractText('rules', '$.kind');
         $revisions = DB::table('permit_rule_revisions')
-            ->where(fn ($query) => $query->whereNull('rules->kind')->orWhere('rules->kind', '!=', 'renewal_development'))
+            ->where(fn ($query) => $query->whereRaw($kind.' is null')->orWhereRaw($kind.' != ?', ['renewal_development']))
             ->latest('id')->get(['id', 'municipality_key', 'published_at']);
         $activePilot = $pilot->current();
         $pilotSelection = $request->validate([
