@@ -2,6 +2,7 @@
 
 namespace App\Domain\BusinessPermits;
 
+use Brick\Math\BigDecimal;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Crypt;
@@ -20,7 +21,7 @@ class PaymentWorkflow
             $assessment = DB::table('business_permit_assessments')->where('id', $assessmentId)->lockForUpdate()->first();
             abort_unless($assessment, 404);
             $this->assessments->assertApprovedSnapshot($assessment);
-            if ($assessment->currency !== 'PHP' || ! preg_match('/\A([0-9]+)\.([0-9]{2})\z/', $assessment->submitted_total, $parts)) {
+            if ($assessment->currency !== 'PHP' || ! preg_match('/\A([0-9]+)\.([0-9]{2})\z/', (string) BigDecimal::of($assessment->submitted_total)->toScale(2), $parts)) {
                 throw ValidationException::withMessages(['payment' => 'The approved amount is invalid.']);
             }
             $amount = (int) $parts[1] * 100 + (int) $parts[2];
@@ -270,7 +271,8 @@ class PaymentWorkflow
     private function ensureMatches(object $payment, object $assessment): void
     {
         if (! hash_equals($payment->assessment_hash, $assessment->approved_hash ?? '') || $payment->currency !== $assessment->currency
-            || ! preg_match('/\A([0-9]+)\.([0-9]{2})\z/', $assessment->submitted_total ?? '', $parts)
+            || $assessment->submitted_total === null
+            || ! preg_match('/\A([0-9]+)\.([0-9]{2})\z/', (string) BigDecimal::of($assessment->submitted_total)->toScale(2), $parts)
             || (int) $payment->amount_minor !== ((int) $parts[1] * 100 + (int) $parts[2])) {
             throw ValidationException::withMessages(['payment' => 'The payment request no longer matches the approved assessment.']);
         }

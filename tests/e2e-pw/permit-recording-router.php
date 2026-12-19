@@ -15,7 +15,11 @@ use Illuminate\Support\Facades\Http;
 use SimpleSoftwareIO\QrCode\Generator;
 use Webkul\Sales\Repositories\InvoiceRepository;
 
-if (php_sapi_name() !== 'cli-server' || getenv('APP_ENV') !== 'testing' || ! preg_match('/\Algu_recording_[a-f0-9]{12}\z/', getenv('DB_DATABASE') ?: '')) {
+require_once __DIR__.'/permit-recording-database-guard.php';
+
+$driver = getenv('DB_CONNECTION') ?: 'mysql';
+$database = getenv('DB_DATABASE') ?: '';
+if (php_sapi_name() !== 'cli-server' || getenv('APP_ENV') !== 'testing' || ! isPermitRecordingDatabase($driver, $database)) {
     http_response_code(403);
     exit('This router is restricted to a disposable local recording database.');
 }
@@ -37,7 +41,7 @@ if ($path !== '/' && $file && str_starts_with($file, $public.DIRECTORY_SEPARATOR
 require __DIR__.'/../../vendor/autoload.php';
 $app = require __DIR__.'/../../bootstrap/app.php';
 $app->make(Kernel::class)->bootstrap();
-if (config('database.default') !== 'mysql' || config('database.connections.mysql.database') !== getenv('DB_DATABASE')) {
+if (DB::connection()->getDriverName() !== $driver || DB::connection()->getDatabaseName() !== $database) {
     throw new RuntimeException('The recording server is not connected to the disposable database.');
 }
 $app->singleton(XChangePartnerClient::class, fn () => new class extends XChangePartnerClient

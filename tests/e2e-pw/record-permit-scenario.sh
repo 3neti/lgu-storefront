@@ -43,6 +43,11 @@ if [[ "${PERMIT_RECORDING_PROFILE:-}" =~ ^(building|excavation|demolition)-treas
     exit 0
 fi
 database="lgu_recording_$(php -r 'echo bin2hex(random_bytes(6));')"
+recording_driver="${PERMIT_RECORDING_DB_DRIVER:-mysql}"
+if [[ "$recording_driver" != mysql ]] && [[ "$recording_driver" != sqlite || "${PERMIT_RECORDING_PROFILE:-}" != blank-store || "${PERMIT_RECORDING_FRESH_BOOTSTRAP:-0}" != 1 || "${PERMIT_RECORDING_BOOTSTRAP_RECOVERY:-0}" != 0 ]]; then
+    echo 'SQLite requires the fresh blank-store bootstrap profile.' >&2
+    exit 1
+fi
 server_pid=''
 worker_pid=''
 queue_connection=sync
@@ -79,6 +84,10 @@ cleanup() {
     if [[ "$created" = 1 ]]; then
         php tests/e2e-pw/permit-recording-db.php drop "$database"
     fi
+    if [[ -n "${sqlite_directory:-}" ]]; then
+        rm -f "$database" "$database-journal" "$database-wal" "$database-shm" "$database.bootstrap.lock"
+        rmdir "$sqlite_directory"
+    fi
 }
 trap cleanup EXIT
 trap 'exit 130' INT
@@ -95,11 +104,18 @@ if [[ "$fresh_bootstrap" == 1 ]]; then
         echo 'Use the blank-store profile for a fresh bootstrap.' >&2
         exit 1
     fi
-    php tests/e2e-pw/permit-recording-db.php empty "$database"
+    if [[ "$recording_driver" == sqlite ]]; then
+        sqlite_directory="$(mktemp -d /tmp/lgu-sqlite-recording.XXXXXXXX)"
+        database="$sqlite_directory/$database.sqlite"
+        export LGU_RECORDING_DB="$database" PERMIT_RECORDING_DB_DRIVER=sqlite
+    else
+        php tests/e2e-pw/permit-recording-db.php empty "$database"
+        created=1
+    fi
 else
     php tests/e2e-pw/permit-recording-db.php create "$database"
+    created=1
 fi
-created=1
 
 if [[ "$fresh_bootstrap" == 1 ]]; then
     export APP_KEY="$(php -r 'echo "base64:".base64_encode(random_bytes(32));')"
@@ -112,7 +128,7 @@ if [[ "$fresh_bootstrap" == 1 ]]; then
             CACHE_STORE=array MAIL_MAILER=array php tests/e2e-pw/permit-bootstrap-recovery.php "$1" "$manifest"
     }
     run_bootstrap() {
-        APP_ENV=testing APP_URL="$PERMIT_RECORDING_URL" APP_CURRENCY=PHP DB_CONNECTION=mysql DB_URL='' DB_DATABASE="$database" \
+        APP_ENV=testing APP_URL="$PERMIT_RECORDING_URL" APP_CURRENCY=PHP DB_CONNECTION="$recording_driver" DB_URL='' DB_DATABASE="$database" \
             CACHE_STORE=array MAIL_MAILER=array composer lgu:bootstrap -- --manifest="$manifest" --no-interaction
     }
     if [[ "$bootstrap_recovery" == 1 ]]; then
@@ -127,7 +143,7 @@ if [[ "$fresh_bootstrap" == 1 ]]; then
     fi
     LGU_BOOTSTRAP_ADMIN_EMAIL=preparer@recording.test LGU_BOOTSTRAP_ADMIN_PASSWORD='RecordingOnly2026!' run_bootstrap
     run_bootstrap
-    APP_ENV=testing APP_URL="$PERMIT_RECORDING_URL" DB_CONNECTION=mysql DB_URL='' DB_DATABASE="$database" \
+    APP_ENV=testing APP_URL="$PERMIT_RECORDING_URL" DB_CONNECTION="$recording_driver" DB_URL='' DB_DATABASE="$database" \
         php tests/e2e-pw/permit-bootstrap-recording-staff.php
 fi
 if [[ "${PERMIT_RECORDING_PROFILE:-}" == building-permit ]]; then
@@ -159,7 +175,7 @@ case "${PERMIT_RECORDING_PROFILE:-}" in
         export PERMIT_DEVELOPMENT_RENEWAL_REVISION_ID="$renewal_revision"
         ;;
 esac
-APP_ENV=testing APP_DEBUG=false APP_URL="$PERMIT_RECORDING_URL" DB_CONNECTION=mysql DB_URL='' DB_DATABASE="$database" SESSION_DRIVER=database CACHE_STORE=array RESPONSE_CACHE_DRIVER=array MAIL_MAILER=log QUEUE_CONNECTION="$queue_connection" \
+APP_ENV=testing APP_DEBUG=false APP_URL="$PERMIT_RECORDING_URL" DB_CONNECTION="$recording_driver" DB_URL='' DB_DATABASE="$database" SESSION_DRIVER=database CACHE_STORE=array RESPONSE_CACHE_DRIVER=array MAIL_MAILER=log QUEUE_CONNECTION="$queue_connection" \
     php -S 127.0.0.1:8765 -t public tests/e2e-pw/permit-recording-router.php > /private/tmp/lgu-permit-recording-server.log 2>&1 &
 server_pid=$!
 ready=0
@@ -182,7 +198,7 @@ case "${PERMIT_RECORDING_PROFILE:-}" in
         echo "Building Permit captures saved in $PERMIT_RECORDING_DIR"
         ;;
     blank-store|riverglen|operator-handoff|measured-fees|paired-measured-fees)
-        APP_ENV=testing APP_URL="$PERMIT_RECORDING_URL" DB_CONNECTION=mysql DB_URL='' DB_DATABASE="$database" QUEUE_CONNECTION=database CACHE_STORE=array MAIL_MAILER=array \
+        APP_ENV=testing APP_URL="$PERMIT_RECORDING_URL" DB_CONNECTION="$recording_driver" DB_URL='' DB_DATABASE="$database" QUEUE_CONNECTION=database CACHE_STORE=array MAIL_MAILER=array \
             php artisan queue:work database --sleep=1 --tries=1 --timeout=30 > "$PERMIT_RECORDING_DIR/Import worker.log" 2>&1 &
         worker_pid=$!
         node tests/e2e-pw/blank-store-commissioning.cjs

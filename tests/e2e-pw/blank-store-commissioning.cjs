@@ -1,3 +1,4 @@
+const recordingDriver = process.env.PERMIT_RECORDING_DB_DRIVER || 'mysql';
 const { chromium } = require(process.env.PERMIT_PLAYWRIGHT_MODULE || 'playwright');
 const assert = require('node:assert/strict');
 const crypto = require('node:crypto');
@@ -139,7 +140,7 @@ async function publishFeeRevision(page, fixture, name, captureDirectory) {
 function recordState(id) {
     return JSON.parse(execFileSync('php', [path.join(__dirname, 'blank-store-revision-proof.php'), id], {
         encoding: 'utf8',
-        env: { ...process.env, APP_ENV: 'testing', DB_CONNECTION: 'mysql', DB_URL: '', DB_DATABASE: process.env.LGU_RECORDING_DB, CACHE_STORE: 'array' },
+        env: { ...process.env, APP_ENV: 'testing', DB_CONNECTION: recordingDriver, DB_URL: '', DB_DATABASE: process.env.LGU_RECORDING_DB, CACHE_STORE: 'array' },
     }));
 }
 
@@ -183,7 +184,7 @@ async function verifyMeasuredInvoice({ owner, id }, scenario, directory) {
         }),
     ], {
         encoding: 'utf8',
-        env: { ...process.env, APP_ENV: 'testing', DB_CONNECTION: 'mysql', DB_URL: '', DB_DATABASE: process.env.LGU_RECORDING_DB, CACHE_STORE: 'array' },
+        env: { ...process.env, APP_ENV: 'testing', DB_CONNECTION: recordingDriver, DB_URL: '', DB_DATABASE: process.env.LGU_RECORDING_DB, CACHE_STORE: 'array' },
     }));
     await fs.writeFile(path.join(directory, 'Evidence.json'), JSON.stringify(evidence, null, 2) + '\n');
 
@@ -198,7 +199,10 @@ async function verifyMeasuredInvoice({ owner, id }, scenario, directory) {
 }
 
 (async () => {
-    assert.match(process.env.LGU_RECORDING_DB || '', /^lgu_recording_[a-f0-9]{12}$/);
+    const databasePattern = recordingDriver === 'sqlite'
+        ? /^\/(?:private\/)?tmp\/lgu-sqlite-recording\.[a-zA-Z0-9]{8}\/lgu_recording_[a-f0-9]{12}\.sqlite$/
+        : /^lgu_recording_[a-f0-9]{12}$/;
+    assert.match(process.env.LGU_RECORDING_DB || '', databasePattern);
     assert.match(base || '', /^http:\/\/127\.0\.0\.1:\d+$/);
     const identity = await fetch(base + '/__recording_identity');
     assert.equal(await identity.text(), process.env.LGU_RECORDING_DB);
@@ -520,7 +524,7 @@ async function verifyMeasuredInvoice({ owner, id }, scenario, directory) {
         const revisionProof = riverglen ? await verifyReplacementRevision(preparer, browser, id, submitApplicant) : null;
         const { state, approver, verifier, inboxOpen } = await reviewAndPay(applicant, email, businessName, manifest.amountMinor, output);
         const invoiceProof=execFileSync('php',[path.join(__dirname, 'blank-store-invoice-proof.php'), id, String(manifest.amountMinor)],{
-            encoding:'utf8',env:{...process.env,APP_ENV:'testing',DB_CONNECTION:'mysql',DB_URL:'',DB_DATABASE:process.env.LGU_RECORDING_DB,CACHE_STORE:'array'}
+            encoding:'utf8',env:{...process.env,APP_ENV:'testing',DB_CONNECTION:recordingDriver,DB_URL:'',DB_DATABASE:process.env.LGU_RECORDING_DB,CACHE_STORE:'array'}
         });
         console.log(invoiceProof.trim());
 

@@ -32,16 +32,21 @@ final class BootstrapLgu extends Command
             'instance' => 'required|array:key,url,database',
             'instance.key' => ['required', 'regex:/\A[a-z][a-z0-9-]{0,63}\z/'],
             'instance.url' => 'required|url:http,https|max:255',
-            'instance.database' => ['required', 'regex:/\A[a-zA-Z0-9_]{1,64}\z/'],
+            'instance.database' => 'required|string|max:4096',
         ])->validate()['instance'];
 
         $db = DB::connection();
         $url = rtrim(config('app.url'), '/');
         $key = config('app.key');
-        $actual = $db->getDriverName() === 'mysql' ? $db->selectOne('select database() as name', [], false)->name : null;
+        $driver = $db->getDriverName();
+        $actual = match ($driver) {
+            'mysql' => $db->selectOne('select database() as name', [], false)->name,
+            'sqlite' => $db->getDatabaseName(),
+            default => null,
+        };
         if ($actual !== $manifest['database'] || $url !== rtrim($manifest['url'], '/') || ! $key || config('app.currency') !== 'PHP'
             || $db->getTablePrefix() !== '') {
-            $this->error('The connected MySQL database and app URL must match the manifest. Set an application key and APP_CURRENCY=PHP, and leave the table prefix empty.');
+            $this->error('The MySQL database name or SQLite path and app URL must match the manifest. Set an application key and APP_CURRENCY=PHP, and leave the table prefix empty.');
 
             return self::FAILURE;
         }
@@ -65,6 +70,16 @@ final class BootstrapLgu extends Command
             }
         }
 
+        if ($driver === 'sqlite') {
+            return $this->installSqlite($manifest, $url, hash('sha256', $key));
+        }
+
+        if (! preg_match('/\A[a-zA-Z0-9_]{1,64}\z/', $actual)) {
+            $this->error('Supply a valid MySQL database name.');
+
+            return self::FAILURE;
+        }
+
         $lock = 'lgu-bootstrap:'.substr(hash('sha256', $actual), 0, 40);
         if ((int) $db->selectOne('select get_lock(?, 0) as acquired', [$lock], false)->acquired !== 1) {
             $this->error('Another bootstrap is already running for this database.');
@@ -79,9 +94,75 @@ final class BootstrapLgu extends Command
         }
     }
 
+    private function installSqlite(array $manifest, string $url, string $keyHash): int
+    {
+        $path = $manifest['database'];
+        if (! extension_loaded('pdo_sqlite') || ! str_starts_with($path, '/') || str_contains($path, "\0")
+            || ! is_dir(dirname($path)) || ! str_ends_with($path, '.sqlite') || is_link($path)
+            || (file_exists($path) && ! is_file($path))) {
+            $this->error('SQLite requires pdo_sqlite and an absolute .sqlite file path in an existing directory.');
+
+            return self::FAILURE;
+        }
+
+        $lockPath = $path.'.bootstrap.lock';
+        if (is_link($lockPath) || (file_exists($lockPath) && ! is_file($lockPath))) {
+            $this->error('The SQLite bootstrap lock path must be a regular file.');
+
+            return self::FAILURE;
+        }
+
+        $previousMask = umask(0077);
+        try {
+            $lock = @fopen($lockPath, 'c+b');
+        } finally {
+            umask($previousMask);
+        }
+        if (! $lock) {
+            $this->error('Could not open the SQLite bootstrap lock file.');
+
+            return self::FAILURE;
+        }
+
+        try {
+            if (! flock($lock, LOCK_EX | LOCK_NB)) {
+                $this->error('Another bootstrap is already running for this database.');
+
+                return self::FAILURE;
+            }
+
+            if (! is_file($path)) {
+                $previousMask = umask(0077);
+                try {
+                    $file = @fopen($path, 'x+b');
+                } finally {
+                    umask($previousMask);
+                }
+                if (! $file) {
+                    $this->error('Could not create the local SQLite database file.');
+
+                    return self::FAILURE;
+                }
+                fclose($file);
+            }
+
+            $version = DB::selectOne('select sqlite_version() as version')->version;
+            if (version_compare($version, '3.44.0', '<')) {
+                $this->error('SQLite 3.44 or newer is required by the local catalog and reporting queries.');
+
+                return self::FAILURE;
+            }
+
+            return $this->install($manifest, $url, $keyHash);
+        } finally {
+            fclose($lock);
+        }
+    }
+
     private function install(array $manifest, string $url, string $keyHash): int
     {
-        $tables = array_map(fn ($row) => array_values((array) $row)[0], DB::select('show full tables'));
+        $schema = DB::connection()->getDriverName() === 'sqlite' ? 'main' : $manifest['database'];
+        $tables = Schema::getTableListing($schema, false);
         $owned = in_array(self::STATE, $tables, true);
         $state = $owned ? DB::table(self::STATE)->where('id', 1)->first() : null;
         if ((! $state && array_diff($tables, [self::STATE]))

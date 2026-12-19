@@ -14,7 +14,7 @@ The default is a local rehearsal on the DevOps workstation. Stand up a fresh sto
 | Instance manifest | An absolute path in `INSTANCE` to the LGU's instance YAML. For the current local bootstrap, include the instance key, URL, and expected database name. Supply commissioning files separately in Admin. Resolve relative file paths from the manifest directory. |
 | Runtime secrets | An absolute path in `SECRETS` to a restricted environment file outside the installation directory. Supply the database credentials and other secrets required for the selected target. |
 | Commissioning files | Bagisto catalogue, Lines of Business and question workbooks, workflow and fee YAML, and permit artwork. Include prior permits, receipt stock, and other inputs where applicable. |
-| Local workstation | PHP, Composer, an empty local MySQL database, private storage, and a local web server such as Herd. Serve Laravel from `public/`. Run a worker and scheduler when the walkthrough exercises queued imports or automatic reconciliation. |
+| Local workstation | PHP, Composer, private storage, and a local web server such as Herd. Use a private SQLite file with `pdo_sqlite` or an empty local MySQL database. The Composer dependency list still requires `pdo_mysql`. Serve Laravel from `public/`. Run a worker and scheduler when the walkthrough exercises queued imports or automatic reconciliation. |
 
 ## 2. Install and commission locally (default)
 
@@ -53,6 +53,19 @@ PERMIT_RECORDING_FRESH_BOOTSTRAP=1 PERMIT_RECORDING_PROFILE=blank-store \
 ```
 
 Add `PERMIT_RECORDING_BOOTSTRAP_RECOVERY=1` to rehearse ACME recovery and upgrade. The run interrupts bootstrap after the database claim, resumes with the same manifest, and commissions and issues a permit using simulated QR Ph. It then applies a test-only forward migration and compares the Admin account, application key, selected revisions, and issued permit before and after. The audit and recordings stay in the local rehearsal output.
+
+### Use SQLite for a fresh local demo
+
+In a checkout with SQLite bootstrap support, use SQLite 3.44 or newer and set `DB_CONNECTION=sqlite` in the local environment file. Set `DB_DATABASE` to an absolute `.sqlite` path in an existing private directory, outside `public/`, and use that exact path as `database` in the manifest. Leave `DB_URL` unset. Bootstrap creates the file if needed and keeps the original instance identity on reruns. Use the same build and bootstrap commands above. [SQLite 3.44 release notes](https://sqlite.org/releaselog/3_44_0.html)
+
+For the disposable Chromium run, use:
+
+```sh
+PERMIT_RECORDING_DB_DRIVER=sqlite PERMIT_RECORDING_FRESH_BOOTSTRAP=1 \
+  PERMIT_RECORDING_PROFILE=blank-store bash tests/e2e-pw/record-permit-scenario.sh
+```
+
+The runner removes the SQLite database after the walkthrough. Use MySQL for the cloud instance and for release checks that exercise production database concurrency.
 
 ### Walk the principals through the local instance
 

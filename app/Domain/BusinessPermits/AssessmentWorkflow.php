@@ -2,6 +2,7 @@
 
 namespace App\Domain\BusinessPermits;
 
+use Brick\Math\BigDecimal;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Validator;
 use Illuminate\Validation\ValidationException;
@@ -123,7 +124,11 @@ class AssessmentWorkflow
             if (! $lines->exists()) {
                 throw ValidationException::withMessages(['assessment' => 'Add at least one line before submitting for verification.']);
             }
-            $total = (clone $lines)->selectRaw('SUM(amount) as total')->value('total');
+            $total = BigDecimal::zero();
+            foreach ($lines->pluck('amount') as $amount) {
+                $total = $total->plus(BigDecimal::of($amount)->toScale(2));
+            }
+            $total = (string) $total->toScale(2);
             $pin = app(PermitRulePin::class)->find((int) $assessment->application_id);
             $pinnedLines = $pin['fixed_business_lines'] ?? $pin['renewal_lines'] ?? null;
             if ($pinnedLines !== null) {
@@ -142,7 +147,7 @@ class AssessmentWorkflow
                         $expected['Commissioned rule #'.$pin['revision_id'].' / '.$office] = sprintf('%d.%02d', intdiv($minor, 100), $minor % 100);
                     }
                 }
-                $actual = $lines->pluck('amount', 'source_reference')->all();
+                $actual = $lines->pluck('amount', 'source_reference')->map(fn ($amount) => (string) BigDecimal::of($amount)->toScale(2))->all();
                 ksort($expected);
                 ksort($actual);
                 if ($actual !== $expected || $lines->count() !== count($expected)) {
@@ -259,9 +264,9 @@ class AssessmentWorkflow
             'business_name' => $application->business_name, 'owner_name' => $application->owner_name, 'business_address' => $application->business_address,
             'nature_of_business' => $application->nature_of_business, 'contact_number' => $application->contact_number,
             'fee_sku' => $application->fee_sku, 'fee_name' => $application->fee_name,
-            'currency' => $assessment->currency, 'total' => $total,
+            'currency' => $assessment->currency, 'total' => (string) BigDecimal::of($total)->toScale(2),
             'lines' => $lines->map(fn ($line) => [
-                'id' => (string) $line->id, 'description' => $line->description, 'amount' => $line->amount,
+                'id' => (string) $line->id, 'description' => $line->description, 'amount' => (string) BigDecimal::of($line->amount)->toScale(2),
                 'source_reference' => $line->source_reference, 'added_by' => (string) $line->added_by,
             ] + ($line->receipt_group === null ? [] : ['receipt_group' => $line->receipt_group]))->all(),
         ];

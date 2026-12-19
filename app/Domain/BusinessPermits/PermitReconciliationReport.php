@@ -18,6 +18,7 @@ final class PermitReconciliationReport
         $expectedInvoice = fn ($query) => $query->whereJsonContainsKey('pins.effective_rules->building')
             ->orWhereJsonContainsKey('pins.effective_rules->renewal_lines')
             ->orWhereJsonContainsKey('pins.effective_rules->fixed_business_lines');
+        $invoiceRequirement = DB::query()->selectRaw('1')->where($expectedInvoice);
 
         $rows = DB::table('business_permit_applications as applications')
             ->leftJoin('permit_application_rule_pins as pins', 'pins.application_id', '=', 'applications.id')
@@ -47,7 +48,7 @@ final class PermitReconciliationReport
                 'authorizations.id as authorization_id', 'authorizations.released_at',
                 'issuances.permit_number', 'issuances.id as issuance_id',
             ])->selectRaw('exists ('.$paidInvoice->toSql().') as paid_invoice', $paidInvoice->getBindings())
-            ->selectRaw("case when JSON_CONTAINS_PATH(pins.effective_rules, 'one', '$.building', '$.renewal_lines', '$.fixed_business_lines') then 1 else 0 end as expects_invoice")
+            ->selectRaw('exists ('.$invoiceRequirement->toSql().') as expects_invoice', $invoiceRequirement->getBindings())
             ->orderByDesc('applications.id')->paginate(20);
 
         $assessmentIds = $rows->getCollection()->whereNotNull('approved_hash')->pluck('assessment_id');

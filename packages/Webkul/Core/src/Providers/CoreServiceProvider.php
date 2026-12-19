@@ -22,6 +22,7 @@ use Webkul\Core\Facades\ElasticSearch;
 use Webkul\Core\Filesystem\StorageConfigurator;
 use Webkul\Core\Helpers\Database\Grammar\MySqlGrammar;
 use Webkul\Core\Helpers\Database\Grammar\PgSqlGrammar;
+use Webkul\Core\Helpers\Database\Grammar\SQLiteGrammar;
 use Webkul\Core\View\Compilers\BladeCompiler;
 use Webkul\Theme\ViewRenderEventManager;
 
@@ -169,6 +170,7 @@ class CoreServiceProvider extends ServiceProvider
             DatabaseGrammar::class,
             fn ($app) => match ($app['db']->getDriverName()) {
                 SupportedDatabaseEnum::PGSQL->value => new PgSqlGrammar,
+                'sqlite' => new SQLiteGrammar,
                 SupportedDatabaseEnum::MYSQL->value,
                 SupportedDatabaseEnum::MARIADB->value => new MySqlGrammar,
                 default => new MySqlGrammar,

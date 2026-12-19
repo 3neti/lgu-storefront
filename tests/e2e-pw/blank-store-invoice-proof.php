@@ -6,11 +6,12 @@ use Illuminate\Contracts\Console\Kernel;
 use Illuminate\Support\Facades\DB;
 
 require __DIR__.'/../../vendor/autoload.php';
+require_once __DIR__.'/permit-recording-database-guard.php';
 $app = require __DIR__.'/../../bootstrap/app.php';
 $app->make(Kernel::class)->bootstrap();
 
 if (! $app->environment('testing')
-    || ! preg_match('/\Algu_recording_[a-f0-9]{12}\z/', DB::connection()->getDatabaseName())
+    || ! isPermitRecordingDatabase(DB::connection()->getDriverName(), DB::connection()->getDatabaseName())
     || app(PilotActivation::class)->current()) {
     throw new RuntimeException('Expected the disposable recording database and inactive pilot.');
 }

@@ -5,10 +5,11 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
 
 require __DIR__.'/../../vendor/autoload.php';
+require_once __DIR__.'/permit-recording-database-guard.php';
 $app = require __DIR__.'/../../bootstrap/app.php';
 $app->make(Kernel::class)->bootstrap();
 if (! $app->environment('testing') || DB::connection()->getDatabaseName() !== getenv('LGU_RECORDING_DB')
-    || ! preg_match('/\Algu_recording_[a-f0-9]{12}\z/', DB::connection()->getDatabaseName())) {
+    || ! isPermitRecordingDatabase(DB::connection()->getDriverName(), DB::connection()->getDatabaseName())) {
     throw new RuntimeException('Use a disposable bootstrap recording database.');
 }
 

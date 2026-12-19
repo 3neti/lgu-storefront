@@ -33,8 +33,8 @@ try {
         $installedKey = $existing['APP_KEY'] ?? '';
         $key = $installedKey ?: ($incoming['APP_KEY'] ?? '');
         if (empty($incoming['DB_DATABASE']) || empty($incoming['APP_URL']) || ($incoming['APP_ENV'] ?? '') !== 'local'
-            || ($incoming['DB_CONNECTION'] ?? '') !== 'mysql' || ($incoming['APP_CURRENCY'] ?? '') !== 'PHP') {
-            throw new RuntimeException('The environment file must configure a local app URL, MySQL database and PHP currency.');
+            || ! in_array($incoming['DB_CONNECTION'] ?? '', ['mysql', 'sqlite'], true) || ($incoming['APP_CURRENCY'] ?? '') !== 'PHP') {
+            throw new RuntimeException('The environment file must configure a local app URL, a MySQL or SQLite database and PHP currency.');
         }
         if (! empty($existing['APP_KEY']) && ! empty($incoming['APP_KEY']) && $existing['APP_KEY'] !== $incoming['APP_KEY']) {
             throw new RuntimeException('The supplied application key differs from the installed key.');
