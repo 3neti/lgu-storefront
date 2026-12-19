@@ -64,6 +64,8 @@ For an interrupted first install, rerun bootstrap with the same manifest and app
 
 ### Lead the Business Permit walkthrough in Chromium
 
+On a macOS Herd checkout at `http://lgu.test`, set `PERMIT_WALKTHROUGH_PREVIEW=true` in the local `.env`. With the live pilot and live QR Ph off, sign in as an administrator with full permissions and choose **Launch Walkthrough Companion** in [Guided Commissioning](http://lgu.test/admin/permit-workflow/guide). Terminal starts the disposable rehearsal, then Chromium opens. The existing store stays open in your original browser.
+
 Run `bin/lgu-permit-walkthrough` from a checkout with Composer dependencies, built workflow editor assets, Playwright Chromium, `pdftotext`, `pdftoppm`, and `zbarimg`. It opens a headed Chromium window on Guided Commissioning in a disposable SQLite store and builds a local upload ZIP. The [Companion YAML](tests/Fixtures/blank-store-commissioning/companion.yaml) lists the fixture references, tasks, and actors.
 
 Use **Next** to advance through the prefilled forms and staff handoffs. Expand **All tasks** to see your place in the walkthrough. To rehearse a different amount, edit the fee draft's `minor: 30000` to `minor: 32500` before choosing Next on the fee draft step. The normal Admin review and publish steps apply before the applicant starts.

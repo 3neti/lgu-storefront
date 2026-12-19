@@ -19,6 +19,7 @@ use App\Domain\BusinessPermits\PilotActivation;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Process;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
 use Illuminate\View\View;
@@ -67,7 +68,38 @@ class PermitCommissioningController
         return view('business-permits.commissioning-guide', compact(
             'draft', 'published', 'definitions', 'activeClassifications', 'productCount', 'officeCount',
             'roleCount', 'staffReady', 'readiness', 'activePilot', 'renewal', 'projectServices', 'projectSettings'
-        ) + $this->selectedCommissioningInputs());
+        ) + [
+            'canLaunchWalkthrough' => $this->canLaunchWalkthrough($request, (bool) $activePilot),
+        ] + $this->selectedCommissioningInputs());
+    }
+
+    public function launchWalkthrough(Request $request, PilotActivation $pilot): RedirectResponse
+    {
+        abort_unless($this->canLaunchWalkthrough($request, (bool) $pilot->current()), 403);
+
+        $result = Process::timeout(10)->run([
+            '/usr/bin/open', '-a', '/System/Applications/Utilities/Terminal.app',
+            base_path('bin/launch-permit-walkthrough.command'),
+        ]);
+
+        $guide = redirect()->route('admin.permit-commissioning.guide');
+
+        return $result->successful()
+            ? $guide->with('walkthrough_status', 'Walkthrough launch requested. Terminal will prepare the disposable store, then Chromium will open.')
+            : $guide->withErrors(['walkthrough' => 'Terminal could not open the walkthrough. Run bin/lgu-permit-walkthrough from Terminal.']);
+    }
+
+    private function canLaunchWalkthrough(Request $request, bool $activePilot): bool
+    {
+        return PHP_OS_FAMILY === 'Darwin'
+            && app()->environment('local')
+            && config('permit-workflow.walkthrough_preview')
+            && parse_url(config('app.url'), PHP_URL_HOST) === 'lgu.test'
+            && $request->getHost() === 'lgu.test'
+            && in_array($request->server('REMOTE_ADDR'), ['127.0.0.1', '::1'], true)
+            && auth('admin')->user()?->role?->permission_type === 'all'
+            && ! $activePilot
+            && ! config('services.x_change_qr.enabled');
     }
 
     private function renewalReadiness(Request $request, array $classifications): array

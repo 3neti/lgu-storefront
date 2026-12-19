@@ -80,6 +80,7 @@ class AppServiceProvider extends ServiceProvider
             'route' => [
                 'admin.permit-commissioning.show',
                 'admin.permit-commissioning.guide',
+                'admin.permit-commissioning.guide.walkthrough',
                 'admin.permit-commissioning.building.publish',
                 'admin.permit-commissioning.excavation.publish',
                 'admin.permit-commissioning.service.publish',

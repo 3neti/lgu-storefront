@@ -4,7 +4,21 @@
         <span class="permit-admin__pill">{{ config('permit-walkthrough.preview') ? 'Existing store preview' : 'Local rehearsal · Simulated QR Ph' }}</span>
     </div>
     @if (config('permit-walkthrough.preview'))
-        <p>This preview shows the walkthrough alongside the existing store settings. Run <code>bin/lgu-permit-walkthrough</code> to start with a blank store and simulated payments.</p>
+        @if ($canLaunchWalkthrough)
+            @if (session('walkthrough_status'))
+                <p role="status" class="permit-admin__notice permit-admin__notice--success">{{ session('walkthrough_status') }}</p>
+            @endif
+            @error('walkthrough')
+                <p role="alert" class="permit-admin__notice permit-admin__notice--error">{{ $message }}</p>
+            @enderror
+            <p>Open a separate blank store with simulated payments.</p>
+            <form method="POST" action="{{ route('admin.permit-commissioning.guide.walkthrough') }}">
+                @csrf
+                <button type="submit" class="primary-button whitespace-nowrap">Launch Walkthrough Companion</button>
+            </form>
+        @else
+            <p>This preview shows the walkthrough alongside the existing store settings. Run <code>bin/lgu-permit-walkthrough</code> to start with a blank store and simulated payments.</p>
+        @endif
     @else
     <p>Start with Setup order below. The launcher prints the location of the upload ZIP. Use the published revisions for the Micro Industry application.</p>
     <p><strong>Current stage</strong> {{ match (config('permit-walkthrough.step')) {
