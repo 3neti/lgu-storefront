@@ -147,7 +147,7 @@ git fetch --depth=1 origin refs/tags/v0.1.4:refs/tags/v0.1.4
 git reset --mixed 'v0.1.4^{}'
 ```
 
-Copy the [PostgreSQL example](ops/deployment/examples/cloud-postgresql.yaml) or the [MySQL example](ops/deployment/examples/cloud-mysql.yaml) to your instance manifest. Set `release: v0.1.4` and choose the instance key, database name, region, environment, and source branch. Supply paths to new local JSON files for the compiled plan and evidence.
+Copy the [PostgreSQL example](ops/deployment/examples/cloud-postgresql.yaml) or the [MySQL example](ops/deployment/examples/cloud-mysql.yaml) to your instance manifest. Set `release` to the published tag you intend to deploy, and choose the instance key, database name, region, environment, and source branch. Supply paths to new local JSON files for the compiled plan and evidence.
 
 ```sh
 bin/lgu-deploy continuous \
@@ -175,6 +175,20 @@ bin/lgu-deploy continuous \
 
 Apply provisions the application, environment, and dedicated database, then builds and deploys the pinned release with PHP 8.4 and Node 22. It disables push-to-deploy and keeps the Cloud-managed URL private during installation. A static asset serves as a temporary startup probe because Bagisto redirects `/up` to the installer on an empty database. `--commission` verifies the release, runs bootstrap, restores `/up` health probes, enables the URL, and returns the Admin URL for Guided Commissioning. For PostgreSQL, use the provider's direct database connection for bootstrap. The live pilot stays inactive and the payment provider stays disabled in the new environment.
 
+### Configure MySQL deployment and resume
+
+From a controller checkout that includes configurable Cloud MySQL deployment, set the options in the [MySQL example](ops/deployment/examples/cloud-mysql.yaml), then run the apply command above. The controller provisions the selected private MySQL 8.4 cluster through the Cloud API and attaches a dedicated database. The deployed release remains the exact tag in your manifest.
+
+| Manifest option | Default | What it controls |
+|---|---|---|
+| `cloud.app_name` | `lgu-<instance key>` | The Cloud application name. The cluster name is derived from the instance key. |
+| `cloud.mysql_cluster_size` | `mysql-flex-512mb` | The provider's MySQL size identifier. Choose a size available in the target organization and region. |
+| `cloud.bootstrap_timeout_seconds` | `600` | Time allowed for the remote migration and seed process, from 60 to 900 seconds. Use the same state file when increasing it for a retry. |
+
+After interrupting the local controller, rerun the same apply command with the same manifest and state. Recorded Cloud resources and an in-flight bootstrap command are reused. Use a fresh evidence filename if the previous command already wrote its evidence. Review the provider status if resource creation failed before the controller could record its identity.
+
+The disposable MySQL rehearsal used release `v0.1.5`, an explicit app name, `mysql-flex-512mb`, and a 650-second bootstrap timeout. Interruptions after cluster creation, during deployment, and during bootstrap reused the saved resources, deployment, and remote command. The running commit and Composer lockfile matched the tag, the Admin sign-in page returned HTTP 200, and the live pilot and live QR Ph were off.
+
 ### Resume and verify remote PostgreSQL bootstrap
 
 Use the same manifest, state, and credentials with a fresh local `RESUME_EVIDENCE` filename. The controller reuses recorded resource and deployment IDs. If Cloud returned an ambiguous result and the resource cannot be matched, it stops for operator inspection.
@@ -198,7 +212,7 @@ For a disposable rehearsal, retire the test Cloud resources and temporary exact-
 
 The `acme-storefront` application runs the published `v0.1.5` release in Laravel Cloud staging in `us-east-1`. It uses a dedicated private MySQL 8.4 cluster and the `acme_storefront` database. The deployment source branch, `codex/acme-storefront-v0.1.5`, is pinned to the release commit. Remote bootstrap verified the commit and Composer lockfile before exposing the HTTPS storefront. [ACME storefront](https://acme-storefront-staging-lzhb9w.laravel.cloud) · [Bagisto Admin](https://acme-storefront-staging-lzhb9w.laravel.cloud/admin/login)
 
-For a separate demo, use the MySQL manifest and apply commands above with a fresh app, private database, and local state file. The controller normally prefixes the app name with `lgu-`. ACME used a deployment-local name override to create `acme-storefront`. The Cloud CLI's default MySQL size was rejected, so the dedicated cluster was created through the Cloud API with the supported `mysql-flex-512mb` size and provisioning resumed with the same state file.
+For a separate demo, use the MySQL manifest and apply commands above with a fresh app, private database, and local state file. The original ACME deployment used a deployment-local name override and a separate Cloud API call for cluster creation. The current controller supports both settings in the manifest.
 
 In Guided Commissioning, import the service catalogue, classification register, and question workbook. ACME has 60 active classifications, published question revision #1, the selected ₱300.00 Micro Industry fee revision #1, and the published `staff_permit` v3 definition selected in **Multiple officers** mode. The BPLO reviewer has a BPLO membership. Separate Treasury accounts prepare, verify, and approve the assessment. The verifier and approver have assessment queue access and distinct decision permissions. Keep Admin and staff credentials in private storage.
 

@@ -2,6 +2,7 @@
 
 namespace App\Deployment;
 
+use Closure;
 use Dotenv\Dotenv;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Validator;
@@ -10,6 +11,8 @@ use Symfony\Component\Process\Process;
 
 final class LaravelCloudApply
 {
+    public const DEFAULT_MYSQL_SIZE = 'mysql-flex-512mb';
+
     private const CLOUD_URL = 'https://cloud.laravel.com';
 
     private array $state;
@@ -45,15 +48,19 @@ final class LaravelCloudApply
     {
         $cloud = $plan['cloud'];
         $release = $plan['release'];
-        $target = array_diff_key($cloud, array_flip(['php_version', 'node_version']));
-        $fingerprint = hash('sha256', json_encode([$target, $release, $plan['bootstrap_manifest'], $plan['database'], $useCloudUrl], JSON_THROW_ON_ERROR));
+        $target = array_diff_key($cloud, array_flip(['php_version', 'node_version', 'bootstrap_timeout_seconds']));
+        $fingerprintInputs = [$release, $plan['bootstrap_manifest'], $plan['database'], $useCloudUrl];
+        $fingerprint = $this->fingerprint($target, $fingerprintInputs);
         $this->verifyRemoteRelease($cloud, $release);
         $this->state = is_file($this->statePath)
             ? json_decode(file_get_contents($this->statePath), true, flags: JSON_THROW_ON_ERROR)
             : ['schema' => 'lgu.deployment.state.v1', 'fingerprint' => $fingerprint, 'resources' => [], 'pending' => []];
-        if (($this->state['schema'] ?? null) !== 'lgu.deployment.state.v1' || ($this->state['fingerprint'] ?? null) !== $fingerprint) {
+        $storedFingerprint = $this->state['fingerprint'] ?? null;
+        if (($this->state['schema'] ?? null) !== 'lgu.deployment.state.v1' || ! is_string($storedFingerprint)
+            || ($storedFingerprint !== $fingerprint && $storedFingerprint !== $this->legacyMysqlFingerprint($target, $fingerprintInputs))) {
             throw new RuntimeException('The state file belongs to another deployment plan or release.');
         }
+        $this->state['fingerprint'] = $fingerprint;
         $credentials = $commission ? $this->credentials($secretsPath) : null;
         $this->save($this->state);
 
@@ -78,12 +85,15 @@ final class LaravelCloudApply
         $plan['admin_url'] = $cloudUrl.'/admin/login';
         $this->save(array_replace($this->state, ['bootstrap_url' => $cloudUrl]));
 
-        $cluster = $this->resource('cluster', $cloud['database_cluster']['name'], 'name', 'database-cluster:list', [], 'database-cluster:create', [
-            '--name='.$cloud['database_cluster']['name'], '--type='.$cloud['database_cluster']['type'], '--region='.$cloud['region'],
-        ]);
+        $clusterPlan = $cloud['database_cluster'];
+        $mysql = $clusterPlan['type'] === 'laravel_mysql';
+        $cluster = $this->resource('cluster', $clusterPlan['name'], 'name', 'database-cluster:list', [], 'database-cluster:create', [
+            '--name='.$clusterPlan['name'], '--type='.$clusterPlan['type'], '--region='.$cloud['region'],
+        ], createResource: $mysql ? fn () => $this->createMysqlCluster($clusterPlan, $cloud['region']) : null);
         $clusterDetails = $this->wait('database-cluster:get', $cluster, 'available');
-        if (($clusterDetails['type'] ?? null) !== $cloud['database_cluster']['type'] || ($clusterDetails['region'] ?? null) !== $cloud['region']) {
-            throw new RuntimeException('The Cloud database cluster type or region does not match the deployment.');
+        if (($clusterDetails['type'] ?? null) !== $clusterPlan['type'] || ($clusterDetails['region'] ?? null) !== $cloud['region']
+            || ($mysql && data_get($clusterDetails, 'config.size') !== $clusterPlan['size'])) {
+            throw new RuntimeException('The Cloud database cluster type, region, or size does not match the deployment.');
         }
         $database = $this->resource('database', $plan['database']['name'], 'name', 'database:list', [$cluster], 'database:create', [
             $cluster, '--name='.$plan['database']['name'],
@@ -139,7 +149,7 @@ final class LaravelCloudApply
                     throw new RuntimeException('The installer must remain inaccessible from the public URL before remote bootstrap.');
                 }
             }
-            $payload = $this->remote($environment, $this->bootstrap($plan, $credentials['email'], $secretName), 'bootstrap');
+            $payload = $this->remote($environment, $this->bootstrap($plan, $credentials['email'], $secretName), 'bootstrap', $cloud['bootstrap_timeout_seconds'] + 120);
             if (! str_contains($payload, 'Ready for Admin review. Live pilot inactive.')) {
                 throw new RuntimeException('Remote bootstrap did not report the required readiness and inactive pilot.');
             }
@@ -166,8 +176,30 @@ final class LaravelCloudApply
         $plan['verification']['bootstrap_had_no_pending_migrations'] = $noPendingMigrations;
         $plan['verification']['bootstrap_command_id'] = $this->state['last_bootstrap_command_id'] ?? null;
         $plan['verification']['public_url_enabled'] = $this->state['public_url_enabled'] ?? false;
+        $plan['verification']['admin_url'] = $plan['admin_url'];
 
         return $plan;
+    }
+
+    private function fingerprint(array $target, array $inputs): string
+    {
+        return hash('sha256', json_encode([$target, ...$inputs], JSON_THROW_ON_ERROR));
+    }
+
+    private function legacyMysqlFingerprint(array $target, array $inputs): ?string
+    {
+        if (($target['database_cluster']['size'] ?? null) !== self::DEFAULT_MYSQL_SIZE) {
+            return null;
+        }
+
+        unset($target['database_cluster']['size']);
+        $target['cloud_cli_preview'][0][2] = '--name='.$target['database_cluster']['name'];
+        array_splice($target['cloud_cli_preview'], 2, 0, [[
+            'cloud', 'database-cluster:create', '--name='.$target['database_cluster']['name'],
+            '--type=laravel_mysql', '--region='.$target['region'],
+        ]]);
+
+        return $this->fingerprint($target, $inputs);
     }
 
     private function configureEnvironment(string $environment, array $cloud, string $database): void
@@ -192,6 +224,32 @@ final class LaravelCloudApply
         $this->patch('instances/'.$this->id($web[0]), [
             'probes' => ['startup' => $probe, 'readiness' => $probe, 'liveness' => $probe],
         ]);
+    }
+
+    private function createMysqlCluster(array $cluster, string $region): array
+    {
+        $response = Http::acceptJson()->withToken($this->token)->timeout(30)->withoutRedirecting()
+            ->post(self::CLOUD_URL.'/api/databases/clusters', [
+                'name' => $cluster['name'],
+                'type' => $cluster['type'],
+                'version' => '8.4',
+                'region' => $region,
+                'create_default_database' => false,
+                'config' => [
+                    'size' => $cluster['size'],
+                    'storage' => 5,
+                    'is_public' => false,
+                    'uses_scheduled_snapshots' => false,
+                    'retention_days' => 0,
+                ],
+            ]);
+        if (! $response->successful()) {
+            $fields = array_keys((array) $response->json('errors', []));
+            $detail = $fields ? ' Rejected settings: '.implode(', ', $fields).'.' : '';
+            throw new RuntimeException('Laravel Cloud MySQL cluster creation failed with HTTP '.$response->status().'.'.$detail);
+        }
+
+        return ['id' => $response->json('data.id')];
     }
 
     private function patch(string $resource, array $settings): void
@@ -236,7 +294,7 @@ final class LaravelCloudApply
         }
     }
 
-    private function resource(string $key, string $name, string $field, string $list, array $listArgs, string $create, array $createArgs, ?string $input = null, bool $allowDefault = false): string
+    private function resource(string $key, string $name, string $field, string $list, array $listArgs, string $create, array $createArgs, ?string $input = null, bool $allowDefault = false, ?Closure $createResource = null): string
     {
         $matches = array_values(array_filter($this->cloud($list, $listArgs), fn ($resource) => is_array($resource) && ($resource[$field] ?? null) === $name));
         if (count($matches) > 1) {
@@ -258,7 +316,7 @@ final class LaravelCloudApply
             $next = $this->state;
             $next['pending'][$key] = true;
             $this->save($next);
-            $resource = $this->cloud($create, $createArgs, $input);
+            $resource = $createResource ? $createResource() : $this->cloud($create, $createArgs, $input);
         } else {
             $resource = $matches[0];
         }
@@ -359,7 +417,7 @@ final class LaravelCloudApply
         $program = <<<'PHP'
 require 'vendor/autoload.php';
 Dotenv\Dotenv::createUnsafeImmutable(getcwd())->safeLoad();
-[$manifest, $hash, $driver, $email, $secret] = array_slice($argv, 1);
+[$manifest, $hash, $driver, $email, $secret, $timeout] = array_slice($argv, 1);
 $instance = json_decode($manifest, true, flags: JSON_THROW_ON_ERROR);
 if (!hash_equals($hash, hash_file('sha256', 'composer.lock')) || getenv('XCHANGE_QR_ENABLED') !== 'false'
     || getenv('APP_URL') !== $instance['url'] || getenv('DB_CONNECTION') !== $driver) {
@@ -394,7 +452,7 @@ try {
     }
     $process = new Symfony\Component\Process\Process(
         [PHP_BINARY, 'artisan', 'lgu:bootstrap', '--manifest='.$path, '--no-interaction', '--no-ansi'],
-        env: $env, timeout: 240,
+        env: $env, timeout: (int) $timeout,
     );
     $status = $process->run(static fn ($type, $buffer) => fwrite($type === 'err' ? STDERR : STDOUT, $buffer));
 } finally {
@@ -403,12 +461,12 @@ try {
 exit($status);
 PHP;
         $arguments = [$program, json_encode($plan['bootstrap_manifest'], JSON_THROW_ON_ERROR), $plan['release']['composer_lock_sha256'],
-            $plan['database']['driver'], $email, $secretName];
+            $plan['database']['driver'], $email, $secretName, (string) $plan['cloud']['bootstrap_timeout_seconds']];
 
         return 'php -r '.implode(' ', array_map('escapeshellarg', $arguments));
     }
 
-    private function remote(string $environment, string $command, string $label): string
+    private function remote(string $environment, string $command, string $label, int $timeout = 600): string
     {
         $bootstrap = $label === 'bootstrap';
         $id = $bootstrap ? ($this->state['bootstrap_command'] ?? null) : null;
@@ -425,7 +483,7 @@ PHP;
                 $this->save(array_replace($this->state, ['bootstrap_command' => $id]));
             }
         }
-        $result = $this->wait('command:get', $id, 'command.success');
+        $result = $this->wait('command:get', $id, 'command.success', $timeout);
         if (($result['exitCode'] ?? null) !== 0) {
             throw new RuntimeException("Cloud {$label} did not exit successfully.");
         }
@@ -433,9 +491,10 @@ PHP;
         return (string) ($result['output'] ?? '');
     }
 
-    private function wait(string $operation, string $id, string $desired): array
+    private function wait(string $operation, string $id, string $desired, int $timeout = 600): array
     {
-        for ($attempt = 0; $attempt < 120; $attempt++) {
+        $deadline = hrtime(true) + $timeout * 1_000_000_000;
+        do {
             $result = $this->cloud($operation, [$id]);
             $status = (string) ($result['status'] ?? '');
             if ($status === $desired || ($desired === 'available' && str_ends_with($status, '.available'))) {
@@ -445,7 +504,7 @@ PHP;
                 throw new RuntimeException("Cloud {$operation} failed for {$id}. Inspect the provider output before resuming.");
             }
             sleep(5);
-        }
+        } while (hrtime(true) < $deadline);
 
         throw new RuntimeException("Cloud {$operation} is still pending for {$id}. Resume using the same state file.");
     }

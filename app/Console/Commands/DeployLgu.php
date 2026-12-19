@@ -106,7 +106,10 @@ final class DeployLgu extends Command
             'instance.database' => 'required|array:driver,name',
             'instance.database.driver' => ['required', Rule::in($cloud ? ['mysql', 'pgsql'] : ['sqlite', 'mysql', 'pgsql'])],
             'instance.database.name' => 'required|string|max:4096',
-            'instance.cloud' => $cloud ? 'required|array:region,environment,branch' : 'prohibited',
+            'instance.cloud' => $cloud ? 'required|array:region,environment,branch,app_name,mysql_cluster_size,bootstrap_timeout_seconds' : 'prohibited',
+            'instance.cloud.app_name' => ['sometimes', 'required', 'regex:/\A[a-z][a-z0-9-]{0,47}\z/'],
+            'instance.cloud.mysql_cluster_size' => ['sometimes', 'required', 'regex:/\A[a-z0-9][a-z0-9.-]{0,47}\z/'],
+            'instance.cloud.bootstrap_timeout_seconds' => ['sometimes', 'required', 'integer', 'between:60,900'],
             'instance.cloud.region' => ['required_with:instance.cloud', 'regex:/\A[a-z][a-z0-9-]{1,31}\z/'],
             'instance.cloud.environment' => ['required_with:instance.cloud', 'regex:/\A[a-z][a-z0-9-]{0,31}\z/'],
             'instance.cloud.branch' => ['required_with:instance.cloud', 'regex:#\A[a-zA-Z0-9][a-zA-Z0-9._/-]{0,127}\z#'],
@@ -118,6 +121,10 @@ final class DeployLgu extends Command
             : preg_match('/\A[a-z][a-z0-9_]{0,62}\z/', $database);
         if (! $validDatabase) {
             throw new RuntimeException('Supply a valid server database name or an absolute .sqlite path for local SQLite.');
+        }
+
+        if (isset($input['cloud']['mysql_cluster_size']) && $input['database']['driver'] !== 'mysql') {
+            throw new RuntimeException('Set cloud.mysql_cluster_size only for a MySQL deployment.');
         }
 
         return $input;
@@ -200,24 +207,29 @@ final class DeployLgu extends Command
     {
         $cloud = $instance['cloud'];
         $name = 'lgu-'.$instance['key'];
+        $application = $cloud['app_name'] ?? $name;
         $databaseType = $instance['database']['driver'] === 'pgsql' ? 'neon_serverless_postgres' : 'laravel_mysql';
         $build = 'composer install --no-dev --no-interaction --prefer-dist && npm ci && npm run build:workflow-editor';
 
         return [
             'repository' => '3neti/lgu-storefront',
-            'application' => $name,
+            'application' => $application,
             'region' => $cloud['region'],
             'environment' => $cloud['environment'],
             'source_branch' => $cloud['branch'],
             'php_version' => '8.4',
             'node_version' => '22',
-            'database_cluster' => ['name' => $name, 'type' => $databaseType],
+            'database_cluster' => ['name' => $name, 'type' => $databaseType]
+                + ($databaseType === 'laravel_mysql' ? ['size' => $cloud['mysql_cluster_size'] ?? LaravelCloudApply::DEFAULT_MYSQL_SIZE] : []),
+            'bootstrap_timeout_seconds' => (int) ($cloud['bootstrap_timeout_seconds'] ?? 600),
             'document_root' => 'public',
             'build_command' => $build,
             'cloud_cli_preview' => [
-                ['cloud', 'application:create', '--name='.$name, '--repository=3neti/lgu-storefront', '--source-provider=github', '--region='.$cloud['region']],
+                ['cloud', 'application:create', '--name='.$application, '--repository=3neti/lgu-storefront', '--source-provider=github', '--region='.$cloud['region']],
                 ['cloud', 'environment:create', '<application-id>', '--name='.$cloud['environment'], '--branch='.$cloud['branch']],
-                ['cloud', 'database-cluster:create', '--name='.$name, '--type='.$databaseType, '--region='.$cloud['region']],
+                ...($databaseType === 'laravel_mysql' ? [] : [
+                    ['cloud', 'database-cluster:create', '--name='.$name, '--type='.$databaseType, '--region='.$cloud['region']],
+                ]),
                 ['cloud', 'database:create', '<cluster-id>', '--name='.$instance['database']['name']],
                 ['cloud', 'environment:update', '<environment-id>', '--database-id=<database-id>', '--build-command='.$build],
                 ['cloud', 'deploy', '<application-id>', $cloud['environment']],
