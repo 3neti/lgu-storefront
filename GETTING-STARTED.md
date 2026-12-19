@@ -1,6 +1,6 @@
 # Getting started with an LGU instance
 
-**Operator cheat sheet.** Start with the verified Composer release below. The Laravel Cloud controller is planned. See the [deployment implementation plan](DEPLOYMENT-PLAN.md) for acceptance checks.
+**Operator cheat sheet.** Start with the verified Composer release below. Use a controller checkout for the Laravel Cloud dry run. See the [deployment implementation plan](DEPLOYMENT-PLAN.md) for acceptance checks.
 
 Install one instance per LGU from an exact Composer release. Give each instance its own HTTPS domain, database, application key, private storage, backups, staff accounts, and settlement credentials. LGU-specific settings are commissioned on that instance.
 
@@ -121,21 +121,22 @@ Provision a dedicated database for each cloud LGU. Choose the engine that the de
 
 Start new LGU instances with a fresh database and commission them with the LGU's imports, selected revisions, and templates. Transfers between engines are a separate migration. [Laravel Cloud database options](https://laravel.com/cloud/deploy-a-laravel-app)
 
-For the planned Cloud path, from a prepared controller checkout with its dependencies installed, supply the same LGU inputs plus writable paths for the compiled configuration, deployment state, and evidence. The controller deploys the exact release and invokes the same bootstrap on the target.
+### Preview a fresh cloud deployment
+
+From the Git checkout of this repository, install Composer dependencies and fetch the release tags. Use the [PostgreSQL example](ops/deployment/examples/cloud-postgresql.yaml) or the [MySQL example](ops/deployment/examples/cloud-mysql.yaml) as the instance manifest. The cloud manifest adds the exact release tag, database driver, region, environment, and source branch. Supply paths to new local JSON files for the compiled plan and evidence.
 
 ```sh
 bin/lgu-deploy continuous \
   --instance="$INSTANCE" \
-  --secrets="$SECRETS" \
   --compiled="$COMPILED" \
-  --state="$STATE" \
   --evidence="$EVIDENCE" \
   --adapter=laravel-cloud \
-  --apply \
-  --commission
+  --dry-run
 ```
 
-On retry, use the same instance and state path. Retain the state file with the operator's deployment records. Keep secrets and environment files outside the evidence.
+The preview uses `x-deploy` to inspect the tagged release's Composer lockfile and records its commit and SHA-256 digest. It shows the proposed application, database cluster type, deployment commands, and Admin URL. It needs no Cloud credentials and makes no Cloud requests. Keep the plan, evidence, and reviewer ZIP local. Local installation still uses `composer lgu:bootstrap`.
+
+Cloud apply and remote commissioning are pending. The preview lists the remaining checks, including confirming that the Cloud source branch resolves to the exact release before deployment and verifying the deployed revision before bootstrap. The example branch is `main`, which may have moved beyond the selected tag. The command rejects `--apply` and `--commission`.
 
 ## 4. Finish in Bagisto Admin
 

@@ -17,6 +17,7 @@
         "ext-pdo": "*",
         "ext-pdo_mysql": "*",
         "ext-tokenizer": "*",
+        "3neti/x-deploy": "1.0.0",
         "astrotomic/laravel-translatable": "^11.16",
         "barryvdh/laravel-dompdf": "^2.0.0|^3.0",
         "diglactic/laravel-breadcrumbs": "^10.0",
@@ -165,6 +166,11 @@
         }
     },
     "repositories": [
+        {
+            "name": "x-deploy",
+            "type": "vcs",
+            "url": "https://github.com/3neti/x-deploy.git"
+        },
         {
             "type": "path",
             "url": "packages/*/*",

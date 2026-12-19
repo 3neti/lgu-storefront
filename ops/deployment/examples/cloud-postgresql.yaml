@@ -1,0 +1,11 @@
+schema: lgu.deployment.instance.v1
+key: acme-postgres
+url: https://acme-postgres.example.test
+release: v0.1.3
+database:
+  driver: pgsql
+  name: acme_postgres
+cloud:
+  region: us-east-1
+  environment: staging
+  branch: main
