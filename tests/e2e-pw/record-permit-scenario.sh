@@ -85,6 +85,11 @@ trap 'exit 130' INT
 trap 'exit 143' TERM
 
 fresh_bootstrap="${PERMIT_RECORDING_FRESH_BOOTSTRAP:-0}"
+bootstrap_recovery="${PERMIT_RECORDING_BOOTSTRAP_RECOVERY:-0}"
+if [[ "$bootstrap_recovery" == 1 && "$fresh_bootstrap" != 1 ]]; then
+    echo 'The bootstrap recovery rehearsal requires a fresh bootstrap.' >&2
+    exit 1
+fi
 if [[ "$fresh_bootstrap" == 1 ]]; then
     if [[ "${PERMIT_RECORDING_PROFILE:-}" != blank-store ]]; then
         echo 'Use the blank-store profile for a fresh bootstrap.' >&2
@@ -99,14 +104,29 @@ created=1
 if [[ "$fresh_bootstrap" == 1 ]]; then
     export APP_KEY="$(php -r 'echo "base64:".base64_encode(random_bytes(32));')"
     manifest="$(mktemp "${TMPDIR:-/tmp}/lgu-bootstrap.XXXXXXXX")"
-    printf 'key: principal-walkthrough\nurl: %s\ndatabase: %s\n' "$PERMIT_RECORDING_URL" "$database" > "$manifest"
+    instance_key=principal-walkthrough
+    if [[ "$bootstrap_recovery" == 1 ]]; then instance_key=acme-local; fi
+    printf 'key: %s\nurl: %s\ndatabase: %s\n' "$instance_key" "$PERMIT_RECORDING_URL" "$database" > "$manifest"
+    bootstrap_recovery_step() {
+        APP_ENV=testing APP_URL="$PERMIT_RECORDING_URL" APP_CURRENCY=PHP DB_CONNECTION=mysql DB_URL='' DB_DATABASE="$database" \
+            CACHE_STORE=array MAIL_MAILER=array php tests/e2e-pw/permit-bootstrap-recovery.php "$1" "$manifest"
+    }
     run_bootstrap() {
         APP_ENV=testing APP_URL="$PERMIT_RECORDING_URL" APP_CURRENCY=PHP DB_CONNECTION=mysql DB_URL='' DB_DATABASE="$database" \
             CACHE_STORE=array MAIL_MAILER=array composer lgu:bootstrap -- --manifest="$manifest" --no-interaction
     }
+    if [[ "$bootstrap_recovery" == 1 ]]; then
+        interrupted=0
+        LGU_BOOTSTRAP_ADMIN_EMAIL=preparer@recording.test LGU_BOOTSTRAP_ADMIN_PASSWORD='RecordingOnly2026!' \
+            bootstrap_recovery_step interrupt || interrupted=$?
+        if [[ "$interrupted" != 75 ]]; then
+            echo "Expected ACME bootstrap interruption after the database claim, got $interrupted." >&2
+            exit 1
+        fi
+        bootstrap_recovery_step verify-interrupted
+    fi
     LGU_BOOTSTRAP_ADMIN_EMAIL=preparer@recording.test LGU_BOOTSTRAP_ADMIN_PASSWORD='RecordingOnly2026!' run_bootstrap
     run_bootstrap
-    rm "$manifest"
     APP_ENV=testing APP_URL="$PERMIT_RECORDING_URL" DB_CONNECTION=mysql DB_URL='' DB_DATABASE="$database" \
         php tests/e2e-pw/permit-bootstrap-recording-staff.php
 fi
@@ -166,6 +186,17 @@ case "${PERMIT_RECORDING_PROFILE:-}" in
             php artisan queue:work database --sleep=1 --tries=1 --timeout=30 > "$PERMIT_RECORDING_DIR/Import worker.log" 2>&1 &
         worker_pid=$!
         node tests/e2e-pw/blank-store-commissioning.cjs
+        if [[ "$bootstrap_recovery" == 1 ]]; then
+            bootstrap_recovery_step upgrade
+            verify_url="$(zbarimg --quiet --raw "$PERMIT_RECORDING_DIR/Permit QR check.png")"
+            if [[ "$verify_url" != "$PERMIT_RECORDING_URL"/permits/verify/* ]]; then
+                echo 'Expected the ACME permit verification URL on the disposable server.' >&2
+                exit 1
+            fi
+            curl -fsS "$verify_url" > "$PERMIT_RECORDING_DIR/ACME public verification after upgrade.html"
+            rg 'TEST-STAFF-PERMIT' "$PERMIT_RECORDING_DIR/ACME public verification after upgrade.html" >/dev/null
+            echo "Verified the original permit QR still opens public verification after the upgrade."
+        fi
         ;;
     fresh-fish-renewal|egg-dealer-renewal-band|egg-dealer-renewal-formula|paired-renewal|riverglen-renewal|riverglen-prior-renewal|riverglen-broader-renewal|renewal-fee-editor|renewal-correction|renewal-supplemental-receipt|renewal-issued-qr|renewal-treasury-decrease)
         node tests/e2e-pw/renewal-checkout.cjs

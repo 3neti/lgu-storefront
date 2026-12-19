@@ -52,6 +52,8 @@ PERMIT_RECORDING_FRESH_BOOTSTRAP=1 PERMIT_RECORDING_PROFILE=blank-store \
   bash tests/e2e-pw/record-permit-scenario.sh
 ```
 
+Add `PERMIT_RECORDING_BOOTSTRAP_RECOVERY=1` to rehearse ACME recovery and upgrade. The run interrupts bootstrap after the database claim, resumes with the same manifest, and commissions and issues a permit using simulated QR Ph. It then applies a test-only forward migration and compares the Admin account, application key, selected revisions, and issued permit before and after. The audit and recordings stay in the local rehearsal output.
+
 ### Walk the principals through the local instance
 
 Open the local Admin and storefront URLs printed by the bootstrap. Show Guided Commissioning and the published inputs, then apply as a citizen and follow the assessment, simulated payment, receipt, and permit release. Show the inbox, both PDF downloads, and public QR verification from the local browser. Keep the live pilot inactive and keep any recordings and captures local.

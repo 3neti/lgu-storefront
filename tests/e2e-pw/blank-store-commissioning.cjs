@@ -21,6 +21,10 @@ const manifest = {
     ...(paired ? require('../Fixtures/blank-store-commissioning/paired-measured-fees/manifest.json') : {}),
 };
 const selectedActivities = paired ? Object.keys(manifest.activityChargesMinor) : [manifest.sku];
+if (process.env.PERMIT_RECORDING_BOOTSTRAP_RECOVERY === '1') {
+    manifest.municipalityKey = 'acme-development';
+    manifest.municipalityName = 'ACME Development';
+}
 const municipality = manifest.municipalityKey || 'browser-test';
 const templateName = manifest.templateName || 'Ipil reference design · Reviewer rehearsal';
 const input = key => path.resolve(__dirname, '../..', manifest[key]);
