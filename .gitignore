@@ -28,6 +28,7 @@ Homestead.yaml
 npm-debug.log
 opencode.json
 package-lock.json
+!/package-lock.json
 /playwright-report
 product-data.json
 product-data-*.json

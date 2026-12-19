@@ -6,6 +6,21 @@ The current catalogue focuses on Mayor’s Permit fees organized by business cla
 
 For local Composer bootstrap and per-LGU setup, see [Getting Started](GETTING-STARTED.md) and the [deployment implementation plan](DEPLOYMENT-PLAN.md).
 
+## Install a tagged release
+
+From the parent directory where you want the new instance, run:
+
+```bash
+composer create-project --no-interaction --prefer-dist \
+  --repository='{"type":"vcs","url":"https://github.com/3neti/lgu-storefront.git"}' \
+  3neti/lgu-storefront acme 0.1.0
+cd acme
+npm ci
+npm run build:workflow-editor
+```
+
+Continue with the manifest and database configuration in [Getting Started](GETTING-STARTED.md), then run `composer lgu:bootstrap`. Each LGU needs its own database and commissioning inputs.
+
 ## Business permit workflows
 
 Applicants select a business classification, sign in, and submit business details. The application page shows the next required step and makes the approved assessment, receipt, and released permit available as the workflow progresses.

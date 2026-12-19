@@ -1,6 +1,6 @@
 # Getting started with an LGU instance
 
-**Operator cheat sheet.** The local Composer bootstrap is available from a repository checkout. The published Composer project package and Laravel Cloud controller are planned. See the [deployment implementation plan](DEPLOYMENT-PLAN.md) for acceptance checks.
+**Operator cheat sheet.** Use a [tagged Composer release](README.md#install-a-tagged-release) or a repository checkout for local bootstrap. The Laravel Cloud controller is planned. See the [deployment implementation plan](DEPLOYMENT-PLAN.md) for acceptance checks.
 
 Install one instance per LGU from an exact Composer release. Give each instance its own HTTPS domain, database, application key, private storage, backups, staff accounts, and settlement credentials. LGU-specific settings are commissioned on that instance.
 
