@@ -5,7 +5,7 @@
         <div class="permit-admin__heading">
             <div>
                 <a class="permit-admin__back" href="{{ route('admin.permit-commissioning.show') }}">← Permit Workflow</a>
-                <h1>Fee rules editor</h1>
+                <h1 data-permit-tour-target="fees">Fee rules editor</h1>
                 @if (app()->environment('local', 'testing'))
                     <a class="permit-admin__back" href="{{ route('admin.permit-commissioning.renewal-fees.show') }}">Renewal fee rules →</a>
                 @endif

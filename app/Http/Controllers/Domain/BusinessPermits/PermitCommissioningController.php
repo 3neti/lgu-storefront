@@ -14,6 +14,7 @@ use App\Domain\BusinessPermits\PermitPdfTemplates;
 use App\Domain\BusinessPermits\PermitPricingCalculator;
 use App\Domain\BusinessPermits\PermitQuestionRevisions;
 use App\Domain\BusinessPermits\PermitRenewals;
+use App\Domain\BusinessPermits\PermitWalkthroughAccess;
 use App\Domain\BusinessPermits\PermitWalkthroughActions;
 use App\Domain\BusinessPermits\PilotActivation;
 use Illuminate\Http\Client\ConnectionException;
@@ -72,13 +73,13 @@ class PermitCommissioningController
             'draft', 'published', 'definitions', 'activeClassifications', 'productCount', 'officeCount',
             'roleCount', 'staffReady', 'readiness', 'activePilot', 'renewal', 'projectServices', 'projectSettings'
         ) + [
-            'canLaunchWalkthrough' => $this->canLaunchWalkthrough($request, (bool) $activePilot),
+            'canLaunchWalkthrough' => PermitWalkthroughAccess::allows($request, (bool) $activePilot),
         ] + $this->selectedCommissioningInputs());
     }
 
     public function launchWalkthrough(Request $request, PilotActivation $pilot): RedirectResponse
     {
-        abort_unless($this->canLaunchWalkthrough($request, (bool) $pilot->current()), 403);
+        abort_unless(PermitWalkthroughAccess::allows($request, (bool) $pilot->current()), 403);
 
         if ($this->viewerIsRunning()) {
             return redirect()->route('admin.permit-commissioning.guide.walkthrough.view');
@@ -107,7 +108,7 @@ class PermitCommissioningController
 
     public function showWalkthrough(Request $request, PilotActivation $pilot): Response
     {
-        abort_unless($this->canLaunchWalkthrough($request, (bool) $pilot->current()), 403);
+        abort_unless(PermitWalkthroughAccess::allows($request, (bool) $pilot->current()), 403);
 
         $template = file_get_contents(base_path('tests/e2e-pw/browser-companion-view.html'));
         $html = str_replace('<!-- walkthrough-csrf -->', '<meta name="csrf-token" content="'.e(csrf_token()).'">', $template);
@@ -133,7 +134,7 @@ class PermitCommissioningController
 
     private function relayWalkthrough(Request $request, PilotActivation $pilot, string $endpoint): Response
     {
-        abort_unless($this->canLaunchWalkthrough($request, (bool) $pilot->current()), 403);
+        abort_unless(PermitWalkthroughAccess::allows($request, (bool) $pilot->current()), 403);
 
         if (! $url = $this->viewerUrl()) {
             return response('', 410, ['Cache-Control' => 'private, no-store']);
@@ -194,19 +195,6 @@ class PermitCommissioningController
         } catch (ConnectionException) {
             return false;
         }
-    }
-
-    private function canLaunchWalkthrough(Request $request, bool $activePilot): bool
-    {
-        return PHP_OS_FAMILY === 'Darwin'
-            && app()->environment('local')
-            && config('permit-workflow.walkthrough_preview')
-            && parse_url(config('app.url'), PHP_URL_HOST) === 'lgu.test'
-            && $request->getHost() === 'lgu.test'
-            && in_array($request->server('REMOTE_ADDR'), ['127.0.0.1', '::1'], true)
-            && auth('admin')->user()?->role?->permission_type === 'all'
-            && ! $activePilot
-            && ! config('services.x_change_qr.enabled');
     }
 
     private function renewalReadiness(Request $request, array $classifications): array

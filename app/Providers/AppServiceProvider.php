@@ -45,6 +45,14 @@ class AppServiceProvider extends ServiceProvider
      */
     public function boot(): void
     {
+        Event::listen('bagisto.admin.layout.body.after', function ($views): void {
+            if (request()->boolean('permit_tour') && request()->routeIs(
+                'admin.permit-commissioning.guide', 'admin.catalog.products.index', 'admin.permit-commissioning.fees.edit',
+            )) {
+                $views->addTemplate('business-permits.native-tour');
+            }
+        });
+
         Event::listen('bagisto.admin.dashboard.overall_details.before', function ($views): void {
             if (auth('admin')->check()) {
                 $views->addTemplate('business-permits.staff-queue-alerts');
