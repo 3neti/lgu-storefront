@@ -18,7 +18,7 @@ Start with SQLite for a local demo with simulated QR Ph. Use the target cloud da
 
 ## 2. Install and commission locally (default)
 
-From the parent directory, install version `0.1.5` into a fresh `acme` directory and bootstrap a local SQLite store in one command.
+From the parent directory, install the published `v0.1.5` release into a fresh `acme` directory and bootstrap a local SQLite store in one command. The release was verified with the command below using the documented password environment variable and Composer's `--no-interaction` flag. [GitHub release](https://github.com/3neti/lgu-storefront/releases/tag/v0.1.5)
 
 ```sh
 LGU_LOCAL_SETUP=1 composer create-project --prefer-dist \
@@ -64,14 +64,16 @@ For an interrupted first install, rerun bootstrap with the same manifest and app
 
 ### Run the ₱300.00 SQLite walkthrough in Chromium
 
-Build the frontend assets as above. With Playwright Chromium and `pdftotext`, `pdftoppm`, and `zbarimg` available, run the blank-store profile. It creates its own SQLite file and removes it after the run.
+From the installed `acme` directory, run the blank-store profile with Playwright Chromium and `pdftotext`, `pdftoppm`, and `zbarimg` available. The one-command install already builds the frontend assets. The profile creates a separate SQLite file and removes it after the run.
 
 ```sh
 PERMIT_RECORDING_DB_DRIVER=sqlite PERMIT_RECORDING_FRESH_BOOTSTRAP=1 \
   PERMIT_RECORDING_PROFILE=blank-store bash tests/e2e-pw/record-permit-scenario.sh
 ```
 
-The published `v0.1.2` release passed commissioning, staff review, approval, ₱300.00 simulated QR Ph, and reconciliation to a single paid Bagisto invoice. Both PDFs downloaded, the permit QR opened public verification, and a second customer was denied access. The runner prints the local evidence directory. Keep the captures, PDFs, and reviewer ZIP local and the live pilot inactive.
+The published `v0.1.5` release passed commissioning and staff review through permit release in Chromium. Three independent staff accounts prepared, verified, and approved the assessment. The workflow version and hash published in Admin matched the application through release. The approved assessment, confirmed simulated QR Ph payment, Bagisto order, and single paid invoice all matched at **₱300.00**.
+
+The applicant downloaded the official receipt and released permit. The permit QR opened public verification, and a second customer was denied access to both downloads. The live pilot stayed inactive. The runner prints the evidence directory for local review.
 
 ### Rehearse with MySQL before cloud deployment
 
