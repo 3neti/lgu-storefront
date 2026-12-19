@@ -4,30 +4,40 @@
 
 Install one instance per LGU from an exact Composer release. Give each instance its own HTTPS domain, database, application key, private storage, backups, staff accounts, and settlement credentials. LGU-specific settings are commissioned on that instance.
 
-The default is a local rehearsal on the DevOps workstation. Stand up a fresh store, commission representative inputs, and walk the principals through a complete permit journey with simulated QR Ph. Use Laravel Cloud when you explicitly choose a hosted deployment.
+Start with SQLite for a local demo with simulated QR Ph. Use MySQL for local checks that need cloud database behavior, such as concurrent payment reconciliation and receipt allocation. Use a dedicated MySQL database per LGU for cloud deployment.
 
 ## 1. Prepare the instance inputs
 
 | Input | What to prepare |
 |---|---|
-| Release | The published GitHub tag. This guide uses `v0.1.1`. |
-| Instance manifest | An absolute path in `INSTANCE` to the LGU's instance YAML. For the current local bootstrap, include the instance key, URL, and expected database name. Supply commissioning files separately in Admin. Resolve relative file paths from the manifest directory. |
+| Release | The published GitHub tag. This guide uses `v0.1.2`. |
+| Instance manifest | An absolute path in `INSTANCE` to the LGU's instance YAML. Include the instance key, URL, and the SQLite path or MySQL database name. Supply commissioning files separately in Admin. Resolve relative file paths from the manifest directory. |
 | Runtime secrets | An absolute path in `SECRETS` to a restricted environment file outside the installation directory. Supply the database credentials and other secrets required for the selected target. |
 | Commissioning files | Bagisto catalogue, Lines of Business and question workbooks, workflow and fee YAML, and permit artwork. Include prior permits, receipt stock, and other inputs where applicable. |
 | Local workstation | PHP, Composer, private storage, and a local web server such as Herd. Use a private SQLite file with `pdo_sqlite` or an empty local MySQL database. The Composer dependency list still requires `pdo_mysql`. Serve Laravel from `public/`. Run a worker and scheduler when the walkthrough exercises queued imports or automatic reconciliation. |
 
 ## 2. Install and commission locally (default)
 
-From the parent directory where you want the instance, install Composer version `0.1.1` into a fresh `acme` directory. Use the same package and version with a different directory name for another LGU. The release was verified on PHP 8.4.22. [GitHub release](https://github.com/3neti/lgu-storefront/releases/tag/v0.1.1)
+From the parent directory where you want the instance, install Composer version `0.1.2` into a fresh `acme` directory. Use the same package and version with a different directory name for another LGU. The published release was verified on PHP 8.4.22. [GitHub release](https://github.com/3neti/lgu-storefront/releases/tag/v0.1.2)
 
 ```sh
 composer create-project --no-interaction --prefer-dist \
   --repository='{"type":"vcs","url":"https://github.com/3neti/lgu-storefront.git"}' \
-  3neti/lgu-storefront acme 0.1.1
+  3neti/lgu-storefront acme 0.1.2
 cd acme
 ```
 
-Prepare a complete local environment file based on `.env.example`. Set `APP_ENV=local`, `APP_CURRENCY=PHP`, the local URL, and the empty MySQL database credentials. Supply the first Admin email and a unique password of at least 12 characters through the process environment. The password is required for initial seeding only.
+### Bootstrap a fresh SQLite instance
+
+Prepare the file at `SECRETS` based on `.env.example`. Use `pdo_sqlite` with SQLite 3.44 or newer. Set `APP_ENV=local`, `APP_CURRENCY=PHP`, the local URL, `DB_CONNECTION=sqlite`, and `DB_DATABASE` to an absolute `.sqlite` file path in an existing private directory outside `public/`. Leave `DB_URL` unset. Supply the first Admin email and a unique password of at least 12 characters through `LGU_BOOTSTRAP_ADMIN_EMAIL` and `LGU_BOOTSTRAP_ADMIN_PASSWORD`. These credentials are required for initial seeding. [SQLite 3.44 release notes](https://sqlite.org/releaselog/3_44_0.html)
+
+Use the same URL and database path in the manifest. Replace the example path with one on your machine.
+
+```yaml
+key: acme-local
+url: http://acme.test
+database: /path/to/private/acme.sqlite
+```
 
 ```sh
 npm ci
@@ -35,45 +45,40 @@ npm run build:workflow-editor
 composer lgu:bootstrap -- --manifest="$INSTANCE" --env-file="$SECRETS" --no-interaction
 ```
 
-The local manifest names the expected database and URL explicitly.
+Bootstrap creates the SQLite file if needed and writes the local `.env` or uses matching existing configuration. It preserves the application key, migrates without wiping tables, seeds Bagisto's base data without sample products, and prints the storefront and Admin URLs. Foundation setup ends at **Ready for Admin review**. Use Guided Commissioning for the LGU files.
 
-```yaml
-key: riverglen-local
-url: http://riverglen.test
-database: riverglen_local
-```
+For an interrupted first install, rerun bootstrap with the same manifest and application key. It rejects a populated database that it did not initialize.
 
-The bootstrap writes a fresh local `.env` or uses matching existing configuration. It preserves the application key, migrates without wiping tables, seeds Bagisto's base data without sample products, and prints the storefront and Admin URLs. Foundation setup ends at **Ready for Admin review**. Use Guided Commissioning for the LGU files.
+### Run the ₱300.00 SQLite walkthrough in Chromium
 
-For an interrupted first install, rerun the bootstrap with the same instance manifest and key. It rejects a populated database that it did not initialize. For a repeatable reset, use the disposable Chromium profile below, which creates a fresh database and removes it after the run.
-
-```sh
-PERMIT_RECORDING_FRESH_BOOTSTRAP=1 PERMIT_RECORDING_PROFILE=blank-store \
-  bash tests/e2e-pw/record-permit-scenario.sh
-```
-
-Add `PERMIT_RECORDING_BOOTSTRAP_RECOVERY=1` to rehearse ACME recovery and upgrade. The run interrupts bootstrap after the database claim, resumes with the same manifest, and commissions and issues a permit using simulated QR Ph. It then applies a test-only forward migration and compares the Admin account, application key, selected revisions, and issued permit before and after. The audit and recordings stay in the local rehearsal output.
-
-### Use SQLite for a fresh local demo
-
-In a checkout with SQLite bootstrap support, use SQLite 3.44 or newer and set `DB_CONNECTION=sqlite` in the local environment file. Set `DB_DATABASE` to an absolute `.sqlite` path in an existing private directory, outside `public/`, and use that exact path as `database` in the manifest. Leave `DB_URL` unset. Bootstrap creates the file if needed and keeps the original instance identity on reruns. Use the same build and bootstrap commands above. [SQLite 3.44 release notes](https://sqlite.org/releaselog/3_44_0.html)
-
-For the disposable Chromium run, use:
+From the fresh `v0.1.2` install, build the frontend assets as above. With Playwright Chromium and `pdftotext`, `pdftoppm`, and `zbarimg` available, run the blank-store profile. It creates its own SQLite file and removes it after the run.
 
 ```sh
 PERMIT_RECORDING_DB_DRIVER=sqlite PERMIT_RECORDING_FRESH_BOOTSTRAP=1 \
   PERMIT_RECORDING_PROFILE=blank-store bash tests/e2e-pw/record-permit-scenario.sh
 ```
 
-The runner removes the SQLite database after the walkthrough. Use MySQL for the cloud instance and for release checks that exercise production database concurrency.
+The published release passed commissioning, staff review, approval, ₱300.00 simulated QR Ph, and reconciliation to a single paid Bagisto invoice. Both PDFs downloaded, the permit QR opened public verification, and a second customer was denied access. The runner prints the local evidence directory. Keep the captures, PDFs, and reviewer ZIP local and the live pilot inactive.
+
+### Rehearse with MySQL before cloud deployment
+
+For local MySQL bootstrap, use an empty database, set `DB_CONNECTION=mysql`, configure its credentials in `SECRETS`, and set `database` in the manifest to the MySQL database name. Use the same build and bootstrap commands. For the ACME interruption and forward-migration rehearsal, use a local MySQL connection with permission to create and drop a disposable database.
+
+```sh
+PERMIT_RECORDING_DB_DRIVER=mysql PERMIT_RECORDING_FRESH_BOOTSTRAP=1 \
+  PERMIT_RECORDING_PROFILE=blank-store PERMIT_RECORDING_BOOTSTRAP_RECOVERY=1 \
+  bash tests/e2e-pw/record-permit-scenario.sh
+```
+
+The recovery profile resumes with the original manifest, issues a permit using simulated QR Ph, and applies a test-only forward migration. It compares the Admin account, app key, selected revisions, and issued permit before and after the migration.
 
 ### Walk the principals through the local instance
 
 Open the local Admin and storefront URLs printed by the bootstrap. Show Guided Commissioning and the published inputs, then apply as a citizen and follow the assessment, simulated payment, receipt, and permit release. Show the inbox, both PDF downloads, and public QR verification from the local browser. Keep the live pilot inactive and keep any recordings and captures local.
 
-### Upgrade an existing local instance from `v0.1.0`
+### Upgrade an existing local instance from `v0.1.0` to `v0.1.1`
 
-Back up the existing database, `.env`, and instance storage. Pause the local web server and queue worker for the dependency swap. Install `v0.1.1` into a separate directory using the command above, then set `RELEASE_DIR` to its absolute path and open the existing `v0.1.0` instance directory. This release changes only the two Composer files, so use those files from the fresh release. Keep the installed `.env`, app key, database, storage, and original manifest. Do not rerun Composer's project creation or generate a new key in the existing instance.
+This is the verified dependency-only upgrade to [`v0.1.1`](https://github.com/3neti/lgu-storefront/releases/tag/v0.1.1). Back up the existing database, `.env`, and instance storage. Pause the local web server and queue worker. Install the separate copy with the Composer command above using version `0.1.1` and a fresh directory name, then set `RELEASE_DIR` to its absolute path and open the existing `v0.1.0` instance directory. Keep the installed `.env`, app key, database, storage, and original manifest. The commands below apply the two changed Composer files from that release.
 
 ```sh
 cp "$RELEASE_DIR/composer.json" "$RELEASE_DIR/composer.lock" .
@@ -93,6 +98,8 @@ composer audit --locked --no-dev
 ```
 
 ## 3. Deploy and commission on Laravel Cloud (optional)
+
+Provision a dedicated MySQL database for the cloud LGU instance and set `DB_CONNECTION=mysql` with that instance's credentials. Commission the cloud instance using its own imports, selected revisions, and templates. Start with a fresh MySQL database for a new LGU. Transferring records from a local SQLite demo is a separate migration.
 
 For the planned Cloud path, from a prepared controller checkout with its dependencies installed, supply the same LGU inputs plus writable paths for the compiled configuration, deployment state, and evidence. The controller deploys the exact release and invokes the same bootstrap on the target.
 
