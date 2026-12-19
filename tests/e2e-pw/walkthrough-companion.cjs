@@ -18,6 +18,7 @@ class Companion {
         this.mode = mode;
         this.index = 0;
         this.events = [];
+        this.panelState = { position: null, tutorialOpen: false };
         if (!mode) return;
         const yaml = require('node:fs').readFileSync(path.resolve(__dirname,
             '../Fixtures/blank-store-commissioning/companion.yaml'), 'utf8');
@@ -27,6 +28,7 @@ class Companion {
         for (const step of definition.steps) {
             assert.match(step.id, /^[a-z][a-z-]*$/);
             assert.ok(step.title && step.actor);
+            assert.ok(typeof step.tutorial === 'string' && step.tutorial.trim());
             assert.ok(!step.start_over || ['welcome', 'finished'].includes(step.id));
         }
         assert.equal(new Set(definition.steps.map(step => step.id)).size, definition.steps.length);
@@ -47,22 +49,71 @@ class Companion {
         const key = 'permit-walkthrough-companion';
         const panel = page.locator('#' + key);
         if (this.mode === 'manual') await page.bringToFront();
-        await page.evaluate(({ key, step, steps, index }) => {
+        await page.evaluate(({ key, step, steps, index, panelState }) => {
             document.getElementById(key)?.remove();
             const panel = document.createElement('aside');
             panel.id = key;
             panel.setAttribute('aria-label', 'Walkthrough Companion');
-            panel.style.cssText = 'position:fixed;right:20px;bottom:20px;z-index:99999;width:min(330px,calc(100vw - 40px));padding:16px;background:#10233c;color:#fff;border-radius:12px;box-shadow:0 8px 30px #0005;font:14px/1.5 system-ui';
+            panel.style.cssText = 'position:fixed;right:20px;bottom:20px;z-index:99999;width:min(370px,calc(100vw - 16px));max-height:calc(100dvh - 16px);overflow:auto;box-sizing:border-box;padding:16px;background:#10233c;color:#fff;border-radius:12px;box-shadow:0 8px 30px #0005;font:14px/1.5 system-ui';
             const add = (tag, text) => {
                 const element = document.createElement(tag);
                 element.textContent = text;
                 panel.append(element);
                 return element;
             };
-            add('strong', 'Walkthrough Companion');
+            const handle = add('button', 'Walkthrough Companion · Move panel');
+            handle.type = 'button';
+            handle.setAttribute('aria-label', 'Move Walkthrough Companion with arrow keys');
+            handle.style.cssText = 'display:block;width:100%;text-align:left;font-weight:700;cursor:grab;touch-action:none;user-select:none;padding-bottom:6px';
+            const position = () => {
+                const rect = panel.getBoundingClientRect();
+                return { x: rect.left, y: rect.top };
+            };
+            const move = (x, y) => {
+                const left = Math.min(Math.max(0, x), Math.max(0, innerWidth - panel.offsetWidth));
+                const top = Math.min(Math.max(0, y), Math.max(0, innerHeight - panel.offsetHeight));
+                panel.style.left = left + 'px';
+                panel.style.top = top + 'px';
+                panel.style.right = panel.style.bottom = 'auto';
+                panel.dataset.position = JSON.stringify({ x: left, y: top });
+            };
+            let drag;
+            handle.addEventListener('pointerdown', event => {
+                if (!event.isPrimary || event.button !== 0) return;
+                const origin = position();
+                drag = { x: event.clientX - origin.x, y: event.clientY - origin.y };
+                handle.setPointerCapture(event.pointerId);
+                handle.style.cursor = 'grabbing';
+            });
+            handle.addEventListener('pointermove', event => {
+                if (drag && handle.hasPointerCapture(event.pointerId)) {
+                    move(event.clientX - drag.x, event.clientY - drag.y);
+                }
+            });
+            handle.addEventListener('lostpointercapture', () => {
+                drag = null;
+                handle.style.cursor = 'grab';
+            });
+            handle.addEventListener('keydown', event => {
+                const delta = { ArrowLeft: [-24, 0], ArrowRight: [24, 0], ArrowUp: [0, -24], ArrowDown: [0, 24] }[event.key];
+                if (!delta) return;
+                event.preventDefault();
+                const { x, y } = position();
+                move(x + delta[0], y + delta[1]);
+            });
             add('p', `Step ${index + 1} of ${steps.length} · ${step.actor}`);
             add('p', step.title);
             if (step.instruction) add('p', step.instruction);
+            const tutorial = add('details', '');
+            tutorial.open = panelState.tutorialOpen;
+            tutorial.style.cssText = 'margin:8px 0;padding:8px 10px;background:#ffffff14;border-radius:6px';
+            const tutorialToggle = document.createElement('summary');
+            tutorialToggle.style.cursor = 'pointer';
+            tutorialToggle.textContent = 'Step tutorial';
+            const guidance = document.createElement('p');
+            guidance.style.cssText = 'margin-top:8px;white-space:pre-line';
+            guidance.textContent = step.tutorial;
+            tutorial.append(tutorialToggle, guidance);
             const outline = add('details', '');
             outline.append(document.createElement('summary'));
             outline.firstChild.textContent = 'All tasks';
@@ -93,7 +144,18 @@ class Companion {
                 control('Start over', () => { warning.hidden = confirm.hidden = cancel.hidden = false; });
             }
             document.body.append(panel);
-        }, { key, step, steps: this.steps, index: this.index });
+            const keepVisible = () => {
+                if (panel.dataset.position) {
+                    const { x, y } = JSON.parse(panel.dataset.position);
+                    move(x, y);
+                }
+            };
+            const resize = new ResizeObserver(keepVisible);
+            resize.observe(panel);
+            resize.observe(document.documentElement);
+            panel.addEventListener('companion-close', () => resize.disconnect(), { once: true });
+            if (panelState.position) move(panelState.position.x, panelState.position.y);
+        }, { key, step, steps: this.steps, index: this.index, panelState: this.panelState });
 
         if (this.mode === 'verify') {
             if (id === 'welcome' || id === 'finished') {
@@ -123,7 +185,15 @@ class Companion {
         this.events.push({ id, actor: step.actor, choice });
         await fs.writeFile(path.join(process.env.PERMIT_RECORDING_DIR, 'companion-steps.json'),
             JSON.stringify(this.events, null, 2) + '\n');
-        await panel.evaluate(element => element.remove());
+        this.panelState = await panel.evaluate(element => {
+            const state = {
+                position: element.dataset.position ? JSON.parse(element.dataset.position) : null,
+                tutorialOpen: element.querySelector('details').open,
+            };
+            element.dispatchEvent(new Event('companion-close'));
+            element.remove();
+            return state;
+        });
         if (choice === 'restart') throw new Restart();
         this.index++;
         return action();

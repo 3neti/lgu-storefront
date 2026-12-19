@@ -23,87 +23,175 @@ steps:
   - id: welcome
     title: Review Guided Commissioning in a blank store
     actor: Commissioning operator
+    tutorial: >-
+      Guided Commissioning is the setup checklist for this store. The catalogue, municipal rules,
+      staff workflow and document template start blank or unselected. Open All tasks to see the
+      whole rehearsal. Next opens the catalogue import.
     start_over: true
   - id: catalogue
     title: Import the service catalogue
     actor: Commissioning operator
+    tutorial: >-
+      Bagisto’s catalogue provides the storefront entry and sale items. The CSV is already attached
+      with import validation enabled. Next imports it into the rehearsal store.
   - id: starter-roles
     title: Import starter offices and roles
     actor: Commissioning operator
+    tutorial: >-
+      The starter set creates municipal offices and permission templates. These records describe who
+      may do work once assignments are made. Check the preview before applying the import.
   - id: classifications
     title: Import lines of business
     actor: Commissioning operator
+    tutorial: >-
+      The classification register describes business activities applicants can declare. The reviewed
+      workbook supplies these choices for the permit application. Next applies the previewed rows.
   - id: workflow
     title: Review and publish the staff workflow YAML
     actor: Commissioning operator
+    tutorial: >-
+      This workflow definition controls the staff review and approval steps. Check the review screen
+      and flowchart before publishing. Applications created later will retain their selected
+      workflow version.
   - id: fee-draft
     title: Preview the editable fee rules YAML
     actor: Commissioning operator
+    tutorial: >-
+      The fee draft sets the Micro Industry amount in centavos. Change 30000 to 32500 to rehearse a
+      ₱325.00 case. Next saves the draft for preview. Publication comes in the following step.
     instruction: Edit the amount in centavos in the Fee rules YAML field. The default is 30000.
   - id: fee-publish
     title: Publish the reviewed fee rules
     actor: Commissioning operator
+    tutorial: >-
+      Review the proposed amount before publishing. The runner then selects this revision for new
+      applications. A later fee change does not recalculate an application that already pinned this
+      revision.
   - id: template
     title: Publish the permit template and signature
     actor: Commissioning operator
+    tutorial: >-
+      The permit artwork is the background for the issued PDF. The layout places application fields
+      and the sample facsimile on it. Next publishes the reviewed template and selects it for
+      issuance.
   - id: questions
     title: Publish the application questions
     actor: Commissioning operator
+    tutorial: >-
+      Question rules control which facts the application asks for. Review the imported workbook and
+      its classification mappings. Next publishes the revision and selects it for the storefront.
   - id: staffing
     title: Publish the reviewed commissioning settings
     actor: Commissioning operator
+    tutorial: >-
+      Review the workflow version, fee and question selections, and issuance template together. Next
+      publishes the staffing settings for new applications using the independent assessment roles.
   - id: answers
     title: Check the prefilled answers
     actor: Applicant
+    tutorial: >-
+      The applicant selected Micro Industry. Review the sample answers in the regular storefront
+      form. The answers carry into the paper application after signing in.
   - id: register
     title: Create the applicant account
     actor: Applicant
+    tutorial: >-
+      Create the rehearsal applicant account with the prefilled details, or edit them before
+      continuing. This account owns the application and the documents produced later.
   - id: application
     title: Save the paper application
     actor: Applicant
+    tutorial: >-
+      The draft carries the storefront answers into the paper-style form. Check the business and
+      contact details before saving. Next then opens the review and signature screen.
   - id: submit
     title: Sign and submit the application
     actor: Applicant
+    tutorial: >-
+      Review the declaration and the sample signature. Submission sends the application to municipal
+      staff and records what the applicant signed.
   - id: review
     title: Complete application review
     actor: Assessment preparer
+    tutorial: >-
+      The preparer opens the pending application from the staff queue. Check the declared business
+      details and classification before completing review and opening assessment.
   - id: assessment
     title: Submit and lock the assessment
     actor: Assessment preparer
+    tutorial: >-
+      The assessment explains the amount the applicant will owe. Next submits and locks the
+      assessment snapshot for independent verification. Checkout remains unavailable.
   - id: verification
     title: Verify the approved inputs and amounts
     actor: Assessment verifier
+    tutorial: >-
+      The verification officer checks the locked fee line and its supporting information using a
+      separate login. Verification records that check before the assessment reaches the approver.
   - id: approval
     title: Approve the assessment
     actor: Assessment approver
+    tutorial: >-
+      The approver uses a separate account to review the verified snapshot. Approval establishes the
+      amount the applicant may pay and supports preparing the payment request.
   - id: qr
     title: Generate the simulated QR Ph
     actor: Applicant
+    tutorial: >-
+      The applicant opens the assessment from the inbox and reviews the approved amount. Next
+      generates a rehearsal QR Ph code for that amount in the disposable store.
   - id: payment
     title: Check the simulated payment
     actor: Applicant
+    tutorial: >-
+      Use Check payment status through Next. The rehearsal simulator confirms the approved amount,
+      allowing the Bagisto invoice and Treasury work to proceed.
   - id: collection
     title: Record the reconciled collection
     actor: Treasury
+    tutorial: >-
+      Treasury records collection against the confirmed payment. The provider reference and amount
+      connect the collection to the approved assessment and invoice.
   - id: receipt
     title: Record the official receipt details
     actor: Treasury
+    tutorial: >-
+      Review the receipt number and date provided for this rehearsal. Recording the receipt makes it
+      available to the applicant while the permit still awaits authorization.
   - id: receipt-download
     title: Open the inbox and download the official receipt
     actor: Applicant
+    tutorial: >-
+      The applicant inbox now offers the official receipt. Next downloads it so you can see what the
+      applicant receives before the permit is released.
   - id: authorization
     title: Authorize the permit
     actor: Permit officer
+    tutorial: >-
+      The permit officer checks the requirements and records a reference for the authorization.
+      Authorization permits the issuance step to begin.
   - id: issue
     title: Issue the official permit PDF
     actor: Permit officer
+    tutorial: >-
+      Check the permit number, signatory, and validity dates in the form. Next merges these details
+      with the selected template and preserves the issued PDF.
   - id: release
     title: Release the permit
     actor: Permit officer
+    tutorial: >-
+      Record the handover of the issued permit. This makes the PDF available from the applicant
+      inbox and enables public verification.
   - id: permit-download
     title: Open the released permit from the inbox
     actor: Applicant
+    tutorial: >-
+      Open the permit from the inbox. The released PDF can be verified with its QR code. The
+      rehearsal also checks that a different account cannot access either applicant document.
   - id: finished
     title: Review the completed walkthrough
     actor: Commissioning operator
+    tutorial: >-
+      The rehearsal is complete. Finish closes the disposable store. Start over creates a fresh
+      blank rehearsal store and keeps the files from this run.
     start_over: true

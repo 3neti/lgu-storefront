@@ -68,6 +68,8 @@ On a macOS Herd checkout at `http://lgu.test`, set `PERMIT_WALKTHROUGH_PREVIEW=t
 
 Run `bin/lgu-permit-walkthrough` from a checkout with Composer dependencies, built workflow editor assets, Playwright Chromium, `pdftotext`, `pdftoppm`, and `zbarimg`. It opens a headed Chromium window on Guided Commissioning in a disposable SQLite store and builds a local upload ZIP. The [Companion YAML](tests/Fixtures/blank-store-commissioning/companion.yaml) lists the fixture references, tasks, and actors.
 
+Drag the Companion by its **Move panel** header to reposition it, or focus the header and use the arrow keys. Expand **Step tutorial** for instructions and context for the current task. Its position and tutorial visibility carry across staff and applicant screens.
+
 Use **Next** to advance through the prefilled forms and staff handoffs. Expand **All tasks** to see your place in the walkthrough. To rehearse a different amount, edit the fee draft's `minor: 30000` to `minor: 32500` before choosing Next on the fee draft step. The normal Admin review and publish steps apply before the applicant starts.
 
 Choose **Start over** from the opening or completion panel and confirm to open a fresh blank SQLite store. The prior run's evidence remains in its own folder. Choose **Finish** or press Ctrl-C to close the rehearsal and remove its disposable database. The live pilot and live QR Ph stay off.
