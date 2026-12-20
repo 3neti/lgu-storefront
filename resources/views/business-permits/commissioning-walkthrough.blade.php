@@ -8,6 +8,7 @@
             @error('walkthrough')
                 <p role="alert" class="permit-admin__notice permit-admin__notice--error">{{ $message }}</p>
             @enderror
+            <a class="permit-admin__back" href="{{ route('admin.permit-commissioning.walkthrough-scripts.index') }}">Walkthrough Scripts</a>
             <p>Choose a rehearsal from blank commissioning to permit delivery. The separate rehearsal store opens in a new tab with editable sample forms and simulated QR Ph.</p>
             <div class="flex flex-wrap items-center gap-3">
                 <form method="POST" target="_blank" rel="noopener noreferrer" action="{{ route('admin.permit-commissioning.guide.walkthrough') }}">

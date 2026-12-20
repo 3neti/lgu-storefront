@@ -12,6 +12,7 @@ const Companion = require('./walkthrough-companion.cjs');
 new Companion('manual');
 
 const scriptName = process.env.PERMIT_COMPANION_SCRIPT || 'companion.yaml';
+const scriptIdentity = process.env.PERMIT_COMPANION_DRAFT ? scriptName + '@' + process.env.PERMIT_COMPANION_DRAFT : scriptName;
 const view = fs.readFileSync(path.join(__dirname, 'browser-companion-view.html'));
 const privateDirectory = fs.mkdtempSync(path.join(os.tmpdir(), 'lgu-companion-view.'));
 const socketPath = path.join(privateDirectory, 'view.sock');
@@ -44,7 +45,7 @@ function start(port) {
         if (request.method === 'GET' && request.url === prefix + '/') {
             response.setHeader('Content-Type', 'text/html;charset=utf-8');
             response.setHeader('X-LGU-Walkthrough-Viewer', '1');
-            response.setHeader('X-LGU-Walkthrough-Script', scriptName);
+            response.setHeader('X-LGU-Walkthrough-Script', scriptIdentity);
             return response.end(view);
         }
         const endpoint = request.url.slice(prefix.length);

@@ -59,6 +59,21 @@ class ServePermitWalkthrough extends Command
 
                 return self::FAILURE;
             }
+            $draft = config('permit-workflow.walkthrough_draft');
+            $draftFile = '';
+            if ($draft) {
+                if (! is_string($draft) || ! preg_match('/\A[a-f0-9]{64}\z/D', $draft)) {
+                    $this->error('Invalid walkthrough draft identifier.');
+
+                    return self::FAILURE;
+                }
+                $draftFile = storage_path('app/private/walkthrough-drafts/'.$draft.'.yaml');
+                if (! is_file($draftFile) || ! hash_equals($draft, hash_file('sha256', $draftFile))) {
+                    $this->error('The validated walkthrough draft is unavailable.');
+
+                    return self::FAILURE;
+                }
+            }
             $discovery = storage_path('app/private/walkthrough-viewer-url');
             if ($hosted) {
                 $runtime = '/tmp/lgu-hosted-walkthrough.'.bin2hex(random_bytes(12));
@@ -73,6 +88,8 @@ class ServePermitWalkthrough extends Command
                     'PERMIT_WALKTHROUGH_HOSTED_ROOT='.$runtime,
                     'PERMIT_RECORDING_DIR='.$runtime.'/evidence',
                     'PERMIT_COMPANION_SCRIPT='.$script,
+                    'PERMIT_COMPANION_SCRIPT_FILE='.$draftFile,
+                    'PERMIT_COMPANION_DRAFT='.$draft,
                     'PERMIT_COMPANION_DISCOVERY_FILE='.$discovery,
                     'PERMIT_WALKTHROUGH_CHROMIUM='.($chromium ?: ''),
                     ...$command,
@@ -80,7 +97,10 @@ class ServePermitWalkthrough extends Command
             }
 
             $viewer = Process::path(base_path())
-                ->env(['PERMIT_COMPANION_DISCOVERY_FILE' => $discovery, 'PERMIT_COMPANION_SCRIPT' => $script])
+                ->env([
+                    'PERMIT_COMPANION_DISCOVERY_FILE' => $discovery, 'PERMIT_COMPANION_SCRIPT' => $script,
+                    'PERMIT_COMPANION_SCRIPT_FILE' => $draftFile, 'PERMIT_COMPANION_DRAFT' => $draft ?? '',
+                ])
                 ->forever()
                 ->start($command, fn ($type, $output) => $this->output->write($output));
 

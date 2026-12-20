@@ -1,4 +1,5 @@
 const assert = require('node:assert/strict');
+const { spawnSync } = require('node:child_process');
 const { readFileSync } = require('node:fs');
 const path = require('node:path');
 const { test } = require('node:test');
@@ -38,4 +39,20 @@ test('a script cannot select arbitrary actions or an asset outside the repositor
     script.steps[1].next.action = 'catalogue';
     script.inputs.registrationDocument = '/tmp/foreign-document.pdf';
     assert.throws(() => validateCompanion(script), /Missing or unsafe fixture: registrationDocument/);
+});
+
+
+test('Admin drafts use the runner validator and preserve bundled inputs and actors', () => {
+    const script = load();
+    const validate = () => spawnSync(process.execPath, [path.join(__dirname, 'validate-walkthrough-draft.cjs'), 'companion.yaml'], {
+        input: JSON.stringify(script), encoding: 'utf8',
+    });
+    script.ui.panel.width_px = 420;
+    const valid = validate();
+    assert.equal(valid.status, 0, valid.stderr);
+    assert.equal(JSON.parse(valid.stdout)[0].ui.panel.width_px, 420);
+    script.inputs.permitArtwork = 'resources/reference/bagisto-research.md';
+    const invalid = validate();
+    assert.notEqual(invalid.status, 0);
+    assert.match(invalid.stderr, /bundled asset references/);
 });

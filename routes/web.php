@@ -97,6 +97,9 @@ Route::prefix(config('app.admin_url'))->middleware(['admin', NoCacheMiddleware::
     Route::post('/permit-workflow/starters/preview', [PermitStarterImportController::class, 'preview'])->name('admin.permit-starters.preview');
     Route::post('/permit-workflow/starters/import', [PermitStarterImportController::class, 'import'])->name('admin.permit-starters.import');
     Route::get('/permit-workflow', [PermitCommissioningController::class, 'show'])->name('admin.permit-commissioning.show');
+    Route::get('/permit-workflow/walkthrough-scripts', [PermitCommissioningController::class, 'walkthroughScripts'])->name('admin.permit-commissioning.walkthrough-scripts.index');
+    Route::post('/permit-workflow/walkthrough-scripts/preview', [PermitCommissioningController::class, 'previewWalkthroughScript'])->middleware('throttle:20,1')->name('admin.permit-commissioning.walkthrough-scripts.preview');
+    Route::post('/permit-workflow/walkthrough-scripts/launch', [PermitCommissioningController::class, 'launchWalkthrough'])->middleware('throttle:3,1')->name('admin.permit-commissioning.walkthrough-scripts.launch');
     Route::get('/permit-workflow/guide', [PermitCommissioningController::class, 'guide'])->name('admin.permit-commissioning.guide');
     Route::post('/permit-workflow/guide/walkthrough', [PermitCommissioningController::class, 'launchWalkthrough'])->middleware('throttle:3,1')->name('admin.permit-commissioning.guide.walkthrough');
     Route::get('/permit-workflow/guide/walkthrough/view', [PermitCommissioningController::class, 'showWalkthrough'])->name('admin.permit-commissioning.guide.walkthrough.view');

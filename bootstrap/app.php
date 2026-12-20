@@ -54,6 +54,8 @@ $app = Application::configure(basePath: dirname(__DIR__))
             'stripe/*',
         ]);
 
+        $middleware->trimStrings(except: ['walkthrough_yaml']);
+
         $middleware->trustProxies(at: '*');
     })
     ->withSchedule(function (Schedule $schedule) {

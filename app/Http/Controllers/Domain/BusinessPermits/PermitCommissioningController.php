@@ -17,6 +17,7 @@ use App\Domain\BusinessPermits\PermitRenewals;
 use App\Domain\BusinessPermits\PermitWalkthroughAccess;
 use App\Domain\BusinessPermits\PermitWalkthroughActions;
 use App\Domain\BusinessPermits\PilotActivation;
+use App\Domain\BusinessPermits\WalkthroughScriptDrafts;
 use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -77,7 +78,44 @@ class PermitCommissioningController
         ] + $this->selectedCommissioningInputs());
     }
 
-    public function launchWalkthrough(Request $request, PilotActivation $pilot): RedirectResponse
+    public function walkthroughScripts(Request $request, PilotActivation $pilot, WalkthroughScriptDrafts $drafts): View
+    {
+        abort_unless(PermitWalkthroughAccess::allows($request, (bool) $pilot->current()), 403);
+        $profiles = config('permit-workflow.walkthrough_scripts');
+        $script = $request->validate(['script' => ['sometimes', Rule::in(array_keys($profiles))]])['script']
+            ?? array_key_first($profiles);
+        $previous = $request->old('script');
+        if (is_string($previous) && array_key_exists($previous, $profiles)) {
+            $script = $previous;
+        }
+        $saved = $drafts->saved($request, $script);
+        $yaml = $request->boolean('bundled') ? $drafts->bundled($script) : ($saved ?? $drafts->bundled($script));
+
+        return view('business-permits.walkthrough-scripts', [
+            'profiles' => $profiles, 'script' => $script, 'yaml' => $yaml,
+            'saved' => $saved === $yaml && ! $request->session()->hasOldInput('walkthrough_yaml'), 'steps' => [],
+        ]);
+    }
+
+    public function previewWalkthroughScript(Request $request, PilotActivation $pilot, WalkthroughScriptDrafts $drafts): View
+    {
+        abort_unless(PermitWalkthroughAccess::allows($request, (bool) $pilot->current()), 403);
+        $profiles = config('permit-workflow.walkthrough_scripts');
+        $input = $request->validate([
+            'script' => ['required', Rule::in(array_keys($profiles))],
+            'walkthrough_yaml' => ['required', 'string', 'max:65536'],
+        ]);
+        $yaml = str_replace("\r\n", "\n", $input['walkthrough_yaml']);
+        $steps = $drafts->validate($input['script'], $yaml);
+        $drafts->save($request, $input['script'], $yaml);
+
+        return view('business-permits.walkthrough-scripts', [
+            'profiles' => $profiles, 'script' => $input['script'], 'yaml' => $yaml,
+            'saved' => true, 'steps' => $steps,
+        ]);
+    }
+
+    public function launchWalkthrough(Request $request, PilotActivation $pilot, WalkthroughScriptDrafts $drafts): RedirectResponse
     {
         abort_unless(PermitWalkthroughAccess::allows($request, (bool) $pilot->current()), 403);
 
@@ -85,11 +123,22 @@ class PermitCommissioningController
         $input = $request->validate([
             'script' => ['required', Rule::in(array_keys($profiles))],
             'replace' => 'sometimes|accepted',
+            'draft_hash' => ['sometimes', 'string', 'regex:/\A[a-f0-9]{64}\z/D'],
         ]);
         $script = $input['script'];
+        $hash = '';
+        if ($request->routeIs('admin.permit-commissioning.walkthrough-scripts.launch')) {
+            $yaml = $drafts->saved($request, $script);
+            if ($yaml === null || ! hash_equals(hash('sha256', $yaml), $input['draft_hash'] ?? '')) {
+                return $this->walkthroughLaunchError($request, 'Validate and save the current draft before launching.');
+            }
+            $drafts->validate($script, $yaml);
+            $hash = $drafts->snapshot($yaml);
+        }
+        $identity = $hash ? $script.'@'.$hash : $script;
 
         if ($running = $this->viewerScript()) {
-            if ($running === $script) {
+            if ($running === $identity) {
                 return redirect()->route('admin.permit-commissioning.guide.walkthrough.view');
             }
             if (empty($input['replace'])) {
@@ -103,8 +152,8 @@ class PermitCommissioningController
         // Herd's web process may not share the CLI tool paths configured for the user.
         [$shell, $flags] = PHP_OS_FAMILY === 'Darwin' ? ['/bin/zsh', '-lic'] : ['/bin/bash', '-lc'];
         $result = Process::path(base_path())->timeout(10)->run([
-            $shell, $flags, 'umask 077; PERMIT_COMPANION_SCRIPT="$2" nohup php artisan permits:walkthrough </dev/null >"$1" 2>&1 &',
-            'permit-walkthrough', storage_path('app/private/walkthrough-launch.log'), $script,
+            $shell, $flags, 'umask 077; PERMIT_COMPANION_SCRIPT="$2" PERMIT_COMPANION_DRAFT="$3" nohup php artisan permits:walkthrough </dev/null >"$1" 2>&1 &',
+            'permit-walkthrough', storage_path('app/private/walkthrough-launch.log'), $script, $hash,
         ]);
 
         if ($result->successful()) {
@@ -112,7 +161,7 @@ class PermitCommissioningController
             $deadline = microtime(true) + 8;
             do {
                 if ($running = $this->viewerScript()) {
-                    return $running === $script
+                    return $running === $identity
                         ? redirect()->route('admin.permit-commissioning.guide.walkthrough.view')
                         : $this->walkthroughLaunchError($request, 'Another rehearsal started. Confirm replacement to launch the selected script.');
                 }
@@ -125,8 +174,12 @@ class PermitCommissioningController
 
     private function walkthroughLaunchError(Request $request, string $message): RedirectResponse
     {
-        return redirect()->route('admin.permit-commissioning.guide')
-            ->withErrors(['walkthrough' => $message])->withInput($request->only('script'));
+        $editor = $request->routeIs('admin.permit-commissioning.walkthrough-scripts.launch');
+
+        return redirect()->route(
+            $editor ? 'admin.permit-commissioning.walkthrough-scripts.index' : 'admin.permit-commissioning.guide',
+            $editor ? $request->only('script') : [],
+        )->withErrors(['walkthrough' => $message])->withInput($request->only('script'));
     }
 
     public function showWalkthrough(Request $request, PilotActivation $pilot): Response
@@ -135,7 +188,11 @@ class PermitCommissioningController
 
         $template = file_get_contents(base_path('tests/e2e-pw/browser-companion-view.html'));
         $script = $this->viewerScript();
-        $label = config('permit-workflow.walkthrough_scripts')[$script] ?? '';
+        [$name, $draft] = array_pad(explode('@', $script ?? '', 2), 2, null);
+        $label = config('permit-workflow.walkthrough_scripts')[$name] ?? '';
+        if ($label && $draft) {
+            $label .= ' · Validated draft';
+        }
         $html = strtr($template, [
             '<!-- walkthrough-csrf -->' => '<meta name="csrf-token" content="'.e(csrf_token()).'">',
             '<!-- walkthrough-script -->' => e($label),

@@ -10,6 +10,7 @@ return [
         'companion.yaml' => '₱300.00 baseline',
         'companion-325.yaml' => '₱325.00 · Reordered commissioning and review pause',
     ],
+    'walkthrough_draft' => env('PERMIT_COMPANION_DRAFT'),
     'walkthrough_script' => env('PERMIT_COMPANION_SCRIPT', 'companion.yaml'),
     'walkthrough_preview' => env('PERMIT_WALKTHROUGH_PREVIEW', false),
     'walkthrough_actions_file' => env('PERMIT_WALKTHROUGH_ACTIONS'),

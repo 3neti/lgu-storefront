@@ -10,7 +10,8 @@ $script = getenv('PERMIT_COMPANION_SCRIPT') ?: 'companion.yaml';
 if (! preg_match('/\A[a-z][a-z0-9.-]*\.yaml\z/D', $script)) {
     throw new InvalidArgumentException('Select a walkthrough YAML fixture.');
 }
-$manifest = Yaml::parseFile($fixture.'/'.$script)['inputs'];
+$source = getenv('PERMIT_COMPANION_SCRIPT_FILE') ?: $fixture.'/'.$script;
+$manifest = Yaml::parseFile($source)['inputs'];
 $files = [
     '01-catalogue.csv' => 'catalogue',
     '02-classifications.xlsx' => 'classifications',
@@ -38,7 +39,7 @@ foreach ($files as $name => $input) {
     }
 }
 $zip->addFile($fixture.'/walkthrough.yaml', 'walkthrough.yaml');
-$zip->addFile($fixture.'/'.$script, 'companion.yaml');
+$zip->addFile($source, 'companion.yaml');
 $zip->addFromString('README.txt', <<<'GUIDE'
 New Business Permit walkthrough · local rehearsal only
 

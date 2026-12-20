@@ -24,8 +24,9 @@ class Companion {
         if (!mode) return;
         const filename = process.env.PERMIT_COMPANION_SCRIPT || 'companion.yaml';
         assert.match(filename, /^[a-z][a-z0-9.-]*\.yaml$/, 'Use a rehearsal script from the fixture directory.');
-        const yaml = require('node:fs').readFileSync(path.resolve(__dirname,
-            '../Fixtures/blank-store-commissioning', filename), 'utf8');
+        const source = process.env.PERMIT_COMPANION_SCRIPT_FILE || path.resolve(__dirname,
+            '../Fixtures/blank-store-commissioning', filename);
+        const yaml = require('node:fs').readFileSync(source, 'utf8');
         const definition = validateCompanion(Companion.parse(yaml));
         this.browserView = new BrowserCompanionBridge(process.env.PERMIT_COMPANION_VIEW_SOCKET);
         this.inputs = definition.inputs;
