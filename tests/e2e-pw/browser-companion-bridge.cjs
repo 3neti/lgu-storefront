@@ -77,7 +77,12 @@ class BrowserCompanionBridge {
         }
         if (['down', 'move', 'up', 'wheel'].includes(input.action)) {
             if (!Number.isFinite(input.x) || !Number.isFinite(input.y)) throw new Error('Invalid pointer coordinates.');
-            if (input.action === 'wheel') return page.mouse.wheel(Math.max(-1000, Math.min(1000, input.x)), Math.max(-1000, Math.min(1000, input.y)));
+            if (input.action === 'wheel') {
+                if (Number.isFinite(input.pointerX) && Number.isFinite(input.pointerY)) {
+                    await page.mouse.move(Math.max(0, Math.min(1279, input.pointerX)), Math.max(0, Math.min(799, input.pointerY)));
+                }
+                return page.mouse.wheel(Math.max(-5000, Math.min(5000, input.x)), Math.max(-5000, Math.min(5000, input.y)));
+            }
             await page.mouse.move(Math.max(0, Math.min(1279, input.x)), Math.max(0, Math.min(799, input.y)));
             if (input.action === 'down') await page.mouse.down();
             if (input.action === 'up') await page.mouse.up();

@@ -47,6 +47,7 @@
     let submitting = false;
     let busy = Promise.resolve();
     let pendingMovement;
+    let pendingWheel;
     let pointerActive = false;
     let refreshTimer;
     let readingFrame = false;
@@ -138,11 +139,23 @@
             pendingMovement.input = input;
             return;
         }
+        if (input.action === 'wheel' && pendingWheel) {
+            // Keep the latest pointer position and combine scroll deltas while the relay is busy.
+            input.x += pendingWheel.input.x;
+            input.y += pendingWheel.input.y;
+            pendingWheel.input = input;
+            return;
+        }
         const entry = { input };
+        pendingWheel = input.action === 'wheel' ? entry : null;
         pendingMovement = input.action === 'move' ? entry : null;
         busy = busy.then(async () => {
             if (entry.input.action === 'move') await new Promise(resolve => setTimeout(resolve, 24));
             if (pendingMovement === entry) pendingMovement = null;
+            if (entry.input.action === 'wheel') {
+                await new Promise(resolve => requestAnimationFrame(resolve));
+                if (pendingWheel === entry) pendingWheel = null;
+            }
             await fetch('input', { method: 'POST', headers: inputHeaders, body: JSON.stringify(entry.input) });
             refreshSoon();
         }).catch(() => {});
@@ -172,7 +185,12 @@
     }
     canvas.addEventListener('wheel', event => {
         event.preventDefault();
-        send({ action: 'wheel', x: event.deltaX, y: event.deltaY });
+        const box = canvas.getBoundingClientRect();
+        const scale = event.deltaMode === WheelEvent.DOM_DELTA_LINE ? 16
+            : event.deltaMode === WheelEvent.DOM_DELTA_PAGE ? canvas.height : 1;
+        send({ action: 'wheel', x: event.deltaX * scale, y: event.deltaY * scale,
+            pointerX: (event.clientX - box.left) * canvas.width / box.width,
+            pointerY: (event.clientY - box.top) * canvas.height / box.height });
     }, { passive: false });
     canvas.addEventListener('keydown', event => {
         if (!(event.key.length === 1 || ['Enter', 'Tab', 'Backspace', 'Delete', 'Escape', 'ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Home', 'End'].includes(event.key))) return;

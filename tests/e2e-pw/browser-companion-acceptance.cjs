@@ -97,7 +97,32 @@ const Companion = require('./walkthrough-companion.cjs');
         const steps = new Companion('manual').steps;
         for (const step of steps) {
             await page.locator('[role="status"][data-step="' + step.id + '"]').waitFor({ timeout: 90000 });
-            if (step.id === 'welcome') await page.getByText('Step guidance', { exact: true }).click();
+            if (step.id === 'welcome') {
+                const canvas = page.locator('canvas');
+                const wheelRequests = [];
+                const countWheelRequest = request => {
+                    if (request.url().endsWith('/input') && request.postDataJSON()?.action === 'wheel') {
+                        wheelRequests.push(request.postDataJSON());
+                    }
+                };
+                const scrolled = page.waitForResponse(response => response.url().endsWith('/input')
+                    && response.request().postDataJSON()?.action === 'wheel');
+                page.on('request', countWheelRequest);
+                await canvas.evaluate(element => {
+                    const { left, top } = element.getBoundingClientRect();
+                    for (let tick = 0; tick < 36; tick++) {
+                        element.dispatchEvent(new WheelEvent('wheel', {
+                            clientX: left + 200, clientY: top + 300, deltaY: 24, cancelable: true,
+                        }));
+                    }
+                });
+                assert.equal((await scrolled).status(), 204);
+                page.off('request', countWheelRequest);
+                assert.equal(wheelRequests.length, 1);
+                assert.equal(wheelRequests[0].y, 864);
+                assert.ok(wheelRequests[0].pointerY > 0);
+                await page.getByText('Step guidance', { exact: true }).click();
+            }
             assert.equal(await page.locator('#guidance-text').innerText(), step.tutorial);
             if (step.id === 'catalogue') {
                 await page.getByRole('button', { name: 'Start over', exact: true }).click();
