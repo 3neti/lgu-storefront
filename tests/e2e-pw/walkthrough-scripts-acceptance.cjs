@@ -35,7 +35,13 @@ const { chromium } = require('playwright');
         assert.equal(await page.getByRole('button', { name: 'Launch validated draft' }).count(), 0);
 
         const edited = original.replace(/width_px: 370/, 'width_px: 420')
-            .replace(/next: Next/, 'next: Begin the edited rehearsal');
+            .replace('    id: welcome\n', [
+                '    id: welcome',
+                '    ui:',
+                '      controls:',
+                '        next: Begin the edited rehearsal',
+                '',
+            ].join('\n'));
         assert.notEqual(edited, original);
         await yaml.fill(edited);
         await page.getByRole('button', { name: 'Validate and preview' }).click();
@@ -57,6 +63,7 @@ const { chromium } = require('playwright');
         await viewer.getByText('₱325.00 · Reordered commissioning and review pause · Validated draft', { exact: true }).waitFor();
         await viewer.getByRole('button', { name: 'Begin the edited rehearsal', exact: true }).click();
         await viewer.locator('[role="status"][data-step="catalogue"]').waitFor({ timeout: 90000 });
+        await viewer.getByRole('button', { name: 'Next', exact: true }).waitFor();
         await viewer.getByRole('button', { name: 'Start over', exact: true }).click();
         await viewer.getByRole('button', { name: 'Confirm start over', exact: true }).click();
         await viewer.locator('[role="status"][data-step="welcome"]').waitFor({ timeout: 90000 });
