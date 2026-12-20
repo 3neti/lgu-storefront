@@ -17,6 +17,8 @@ flowchart LR
     H --> P[Applicant downloads permit]
 ```
 
+See [Workflow YAML](workflow-yaml.md) to connect these handoffs to the staff-reviewed definition and understand when a different profile applies.
+
 ## 1. Applicant · Submit the application
 
 - **Where to go** — On the storefront, open **New Business Permit**. Choose the business classification, select **Continue to questions**, then **Continue application** and sign in or register. Open the draft in **My Applications**.

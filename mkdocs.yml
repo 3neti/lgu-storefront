@@ -34,12 +34,14 @@ watch:
   - ARCHITECTURE.md
   - ACME-PRESENTER-CHEAT-SHEET.md
   - tests/Fixtures/blank-store-commissioning
+  - app/Domain/BusinessPermits/Definitions
 
 nav:
   - Home: index.md
   - Getting started: getting-started.md
   - Operators:
       - Guided Commissioning: operating.md
+      - Workflow YAML: workflow-yaml.md
       - Operator Handbook: operator-handbook.md
       - ACME presenter guide: acme-presenter.md
       - ₱325.00 step-by-step: companion-325.md

@@ -29,6 +29,8 @@ flowchart TD
     J --> K[Verify a new application uses the intended versions]
 ```
 
+See [Workflow YAML](workflow-yaml.md) for the three working profiles and instructions for creating, validating, and updating a definition.
+
 ## Review and publish
 
 1. Compare **Published** with **After publishing** for the default and each classification override.
