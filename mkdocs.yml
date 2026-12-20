@@ -18,7 +18,11 @@ plugins:
 
 markdown_extensions:
   - tables
-  - pymdownx.superfences
+  - pymdownx.superfences:
+      custom_fences:
+        - name: mermaid
+          class: mermaid
+          format: !!python/name:pymdownx.superfences.fence_div_format
   - pymdownx.snippets:
       check_paths: true
 
