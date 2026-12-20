@@ -10,7 +10,7 @@ flowchart LR
     Staff --> Admin[Municipal staff interfaces]
     Storefront --> Permits[Business permits domain]
     Admin --> Permits
-    Permits --> Database[(MySQL)]
+    Permits --> Database[(Instance database)]
     Permits --> XChange[x-change partner API]
     XChange --> QR[QR Ph payment]
     Permits --> PDF[Permit PDF and verification QR]
@@ -18,23 +18,23 @@ flowchart LR
     Verify --> Permits
 ```
 
-The application runs on PHP 8.4 and Laravel 13, with MySQL for persistence. Laravel Herd serves the current local development installation. Server-rendered views provide the municipal interfaces; the storefront and administration areas build on the existing commerce application.
+The application runs on PHP 8.4 and Laravel 13, with SQLite for fresh local bootstrap and MySQL or PostgreSQL for cloud deployments. Laravel Herd serves the current local development installation. Server-rendered views provide the municipal interfaces; the storefront and administration areas build on the existing commerce application.
 
 ## Commerce foundation: Bagisto
 
 Bagisto is the e-commerce engine and application foundation. It supplies the catalogue, products, customer and administration infrastructure, and storefront extension points. Municipal services are presented through the catalogue; this project is concerned with services and digital documents rather than physical fulfillment.
 
-The business permit domain owns the municipal process and its records. A catalogue price or commerce transaction is not a substitute for an approved assessment, a treasury collection, an official receipt, or an issued permit. See [`packages/Webkul/`](packages/Webkul/) for the commerce packages and [`resources/catalog/`](resources/catalog/) for the catalogue workbooks.
+The business permit domain owns the municipal process and its records. A catalogue price or commerce transaction is not a substitute for an approved assessment, a treasury collection, an official receipt, or an issued permit. See [`packages/Webkul/`](https://github.com/3neti/lgu-storefront/tree/main/packages/Webkul/) for the commerce packages and [`resources/catalog/`](https://github.com/3neti/lgu-storefront/tree/main/resources/catalog/) for the catalogue workbooks.
 
-The project began with Bagisto 2.5.2; consult `composer.lock` and the installed packages when assessing specific dependency versions. The historical research in [`resources/reference/bagisto-research.md`](resources/reference/bagisto-research.md) describes an earlier investigation and should not be treated as the current implementation specification.
+The project began with Bagisto 2.5.2; consult `composer.lock` and the installed packages when assessing specific dependency versions. The historical research in [`resources/reference/bagisto-research.md`](https://github.com/3neti/lgu-storefront/blob/main/resources/reference/bagisto-research.md) describes an earlier investigation and should not be treated as the current implementation specification.
 
 ## Business permit domain and workflow
 
-The municipal implementation lives in [`app/Domain/BusinessPermits/`](app/Domain/BusinessPermits/), with controllers in [`app/Http/Controllers/Domain/BusinessPermits/`](app/Http/Controllers/Domain/BusinessPermits/) and views in [`resources/views/business-permits/`](resources/views/business-permits/). This boundary is intended to make future package extraction possible, though the domain currently runs inside this application and uses its database, authentication, and views.
+The municipal implementation lives in [`app/Domain/BusinessPermits/`](https://github.com/3neti/lgu-storefront/tree/main/app/Domain/BusinessPermits/), with controllers in [`app/Http/Controllers/Domain/BusinessPermits/`](https://github.com/3neti/lgu-storefront/tree/main/app/Http/Controllers/Domain/BusinessPermits/) and views in [`resources/views/business-permits/`](https://github.com/3neti/lgu-storefront/tree/main/resources/views/business-permits/). This boundary is intended to make future package extraction possible, though the domain currently runs inside this application and uses its database, authentication, and views.
 
-[Workflow comparison](WORKFLOW-COMPARISON.md) records the earlier comparison with the legacy permitting project. The workflows below describe the implemented application.
+[Workflow comparison](https://github.com/3neti/lgu-storefront/blob/main/WORKFLOW-COMPARISON.md) records the earlier comparison with the legacy permitting project. The workflows below describe the implemented application.
 
-The Stash project informed the workflow design. The permit application uses its own state machine and evidence checks. [`application.v1.yaml`](app/Domain/BusinessPermits/Definitions/application.v1.yaml) defines the applicant and staff review transitions. The [published lifecycle definitions](app/Domain/BusinessPermits/Definitions/) describe the larger staff, office, and instant paths. The engine checks supported actions, assignments, transitions, reachability, completion, and required evidence. PHP services enforce the financial and authorization conditions under database transactions.
+The Stash project informed the workflow design. The permit application uses its own state machine and evidence checks. [`application.v1.yaml`](https://github.com/3neti/lgu-storefront/blob/main/app/Domain/BusinessPermits/Definitions/application.v1.yaml) defines the applicant and staff review transitions. The [published lifecycle definitions](https://github.com/3neti/lgu-storefront/tree/main/app/Domain/BusinessPermits/Definitions/) describe the larger staff, office, and instant paths. The engine checks supported actions, assignments, transitions, reachability, completion, and required evidence. PHP services enforce the financial and authorization conditions under database transactions.
 
 A submitted application with a published lifecycle pins the definition ID and hash. Commissioned applications also pin the effective fee rules and revision, and their activation when applicable. Task outcomes retain evidence references. In-flight and completed applications retain their pins when a replacement is activated.
 
@@ -69,19 +69,19 @@ Pilot readiness evaluates the selected revision, workflow definitions, office as
 
 ## Settlement and QR Ph: x-change
 
-x-change is the settlement operating system used through its partner API. It runs separately from this application; this repository contains an HTTP client, not an embedded x-change installation. The local source project is `/Users/rli/PhpstormProjects/packages/x-change`.
+x-change is the settlement operating system used through its partner API. It runs separately from this application; this repository contains an HTTP client, not an embedded x-change installation.
 
-[`XChangePartnerClient`](app/Domain/BusinessPermits/XChangePartnerClient.php) authenticates with OAuth client credentials, issues a payable Pay Code, requests a payment attempt and QR Ph image, and inquires about collection status. It checks the returned reference, currency, amount, QR payload, and other response fields. [`PaymentWorkflow`](app/Domain/BusinessPermits/PaymentWorkflow.php) connects those operations to the approved assessment and reconciliation process. Provider confirmation must match the amount in the approved assessment before Treasury records collection. Staff enter the municipality’s receipt number manually. The applicant can download a PDF copy of the recorded receipt while permit certification or issuance is pending. In self-service, fulfillment allocates a number atomically from preassigned municipal stock and renders both documents. `permits:reconcile-instant` processes eligible instant checkouts and supports retries. Missing stock or fulfillment errors leave the case pending for follow-up.
+[`XChangePartnerClient`](https://github.com/3neti/lgu-storefront/blob/main/app/Domain/BusinessPermits/XChangePartnerClient.php) authenticates with OAuth client credentials, issues a payable Pay Code, requests a payment attempt and QR Ph image, and inquires about collection status. It checks the returned reference, currency, amount, QR payload, and other response fields. [`PaymentWorkflow`](https://github.com/3neti/lgu-storefront/blob/main/app/Domain/BusinessPermits/PaymentWorkflow.php) connects those operations to the approved assessment and reconciliation process. Provider confirmation must match the amount in the approved assessment before Treasury records collection. Staff enter the municipality’s receipt number manually. The applicant can download a PDF copy of the recorded receipt while permit certification or issuance is pending. In self-service, fulfillment allocates a number atomically from preassigned municipal stock and renders both documents. `permits:reconcile-instant` processes eligible instant checkouts and supports retries. Missing stock or fulfillment errors leave the case pending for follow-up.
 
 Configuration uses the `XCHANGE_QR_*` environment variables, with integration disabled by default in `.env.example`. Credentials belong in environment configuration and must not be committed. The permit's printed QR is a public verification link, not a payment QR.
 
 ## Permit documents and PDF technology
 
-EMS (`/Users/rli/PhpstormProjects/ems`) is a reference project for document generation, including PDF-based rendering using `pdf-lib`. Its approach is useful background for future template or PDF-merge work. The current business permit implementation does not use EMS's renderer or merge existing PDFs: it renders a Blade template to PDF with `barryvdh/laravel-dompdf`.
+The EMS ballot template informed the permit mail-merge workflow. Staff can publish background artwork, a field map, and a signature in Bagisto Admin. The permit renderer merges those inputs with the issuance data when a published template is selected. The built-in layout renders a Blade template to PDF with `barryvdh/laravel-dompdf`.
 
-[`PermitIssuanceWorkflow`](app/Domain/BusinessPermits/PermitIssuanceWorkflow.php) combines approved permit data, municipal signatory and validity details, template settings, and a verification QR in [`official-permit.blade.php`](resources/views/business-permits/official-permit.blade.php). It stores a template snapshot and the generated PDF with hashes. Issued content can therefore be checked against the recorded snapshot; changing a template later does not rewrite an already issued document. These hashes are integrity checks, not digital signatures.
+[`PermitIssuanceWorkflow`](https://github.com/3neti/lgu-storefront/blob/main/app/Domain/BusinessPermits/PermitIssuanceWorkflow.php) combines approved permit data, municipal signatory and validity details, template settings, and a verification QR in [`official-permit.blade.php`](https://github.com/3neti/lgu-storefront/blob/main/resources/views/business-permits/official-permit.blade.php). It stores a template snapshot and the generated PDF with hashes. Issued content can therefore be checked against the recorded snapshot; changing a template later does not rewrite an already issued document. These hashes are integrity checks, not digital signatures.
 
-[`PublicPermitVerification`](app/Domain/BusinessPermits/PublicPermitVerification.php) checks the recorded evidence and serves limited permit information only after release. The verification URL is embedded at issuance using the configured application URL, so that URL needs to be reachable by the intended audience. Date status describes the validity period; it is not a complete revocation system.
+[`PublicPermitVerification`](https://github.com/3neti/lgu-storefront/blob/main/app/Domain/BusinessPermits/PublicPermitVerification.php) checks the recorded evidence and serves limited permit information only after release. The verification URL is embedded at issuance using the configured application URL, so that URL needs to be reachable by the intended audience. Date status describes the validity period; it is not a complete revocation system.
 
 ## Testing and local simulation
 
@@ -91,6 +91,6 @@ EMS (`/Users/rli/PhpstormProjects/ems`) is a reference project for document gene
 | `tests/e2e-pw/record-permit-scenario.sh` | Disposable MySQL database | Admin publication and exact definition pinning, simulated payment, and document access. |
 | `node tests/e2e-pw/local-rehearsal.cjs all` | Regular local `lgu.test` database and a synthetic applicant per run | Self-service, office, and staff paths at ₱5.00 with both PDF downloads. Test records are retained. |
 
-[`LocalPermitSimulation`](app/Domain/BusinessPermits/LocalPermitSimulation.php) is opt-in and limited to the local `lgu.test` storefront. It supports the configured development revision and a scoped staff test applicant. The local runner requires an inactive pilot, restricts temporary activation or staff scope to its test applicant, and cleans up on success, failure, or interruption. The scopes expire after ten minutes. Payment is simulated without contacting x-change.
+[`LocalPermitSimulation`](https://github.com/3neti/lgu-storefront/blob/main/app/Domain/BusinessPermits/LocalPermitSimulation.php) is opt-in and limited to the local `lgu.test` storefront. It supports the configured development revision and a scoped staff test applicant. The local runner requires an inactive pilot, restricts temporary activation or staff scope to its test applicant, and cleans up on success, failure, or interruption. The scopes expire after ten minutes. Payment is simulated without contacting x-change.
 
-See the [README](README.md) for commands and the [pilot runbook](INSTANT-CHECKOUT-PILOT.md) for configuration. Reference materials and workbooks support development and require municipal validation before use.
+See the [README](https://github.com/3neti/lgu-storefront/blob/main/README.md) for commands and the [pilot runbook](https://github.com/3neti/lgu-storefront/blob/main/INSTANT-CHECKOUT-PILOT.md) for configuration. Reference materials and workbooks support development and require municipal validation before use.

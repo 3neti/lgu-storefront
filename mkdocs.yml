@@ -19,9 +19,25 @@ plugins:
 markdown_extensions:
   - tables
   - pymdownx.superfences
+  - pymdownx.snippets:
+      check_paths: true
+
+hooks:
+  - scripts/mkdocs-companion.py
+
+watch:
+  - GETTING-STARTED.md
+  - ARCHITECTURE.md
+  - ACME-PRESENTER-CHEAT-SHEET.md
+  - tests/Fixtures/blank-store-commissioning
 
 nav:
   - Home: index.md
   - Getting started: getting-started.md
-  - Operator guide: operating.md
+  - Operators:
+      - Guided Commissioning: operating.md
+      - ACME presenter guide: acme-presenter.md
+      - ₱325.00 step-by-step: companion-325.md
+      - ₱300.00 step-by-step: companion-300.md
+  - Architecture: architecture.md
   - Documentation development: documentation-development.md

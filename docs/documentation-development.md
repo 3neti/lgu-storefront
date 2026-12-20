@@ -15,7 +15,7 @@ Read the Docs uses the same `mkdocs.yml` and requirements through `.readthedocs.
 
 ## Develop the shared plugin locally
 
-The standard build uses the shared docs-tooling plugin with automatic root Markdown discovery disabled. The navigation is defined explicitly in `mkdocs.yml`, and the published guides live in `docs/`.
+The standard build uses the shared docs-tooling plugin with automatic root Markdown discovery disabled. The navigation is defined explicitly in `mkdocs.yml`. The Getting Started, Architecture, and ACME presenter pages include their canonical root guides. The two step-by-step pages are generated from the Companion YAML fixtures on each build, so changes to step order, actors, and guidance belong in those scripts.
 
 If you have the 3neti docs-tooling checkout at `../packages/docs-tooling`, you can try local plugin changes in a separate virtual environment.
 

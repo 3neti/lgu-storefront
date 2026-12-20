@@ -1,11 +1,46 @@
-# Operator guide
+# Guided Commissioning
 
-## Guided Commissioning
+In Bagisto Admin, open **Permit Workflow → Guided Commissioning**. Use **Setup order** to commission the instance and **Preview before publishing workflow settings** to see which inputs new applications will use. Install the instance first using [Getting Started](getting-started.md).
 
-Open **Permit Workflow → Guided Commissioning** in Bagisto Admin. Import and review the catalogue, classifications, and application questions. Configure staff and office memberships, then review the fees, workflow definition, and permit template.
+## Prepare the inputs in order
 
-Publishing makes a revision available for selection. Selection applies to new applications, and existing applications retain their pinned revisions. Consult the [pilot runbook](https://github.com/3neti/lgu-storefront/blob/main/INSTANT-CHECKOUT-PILOT.md) for activation and readiness checks.
+| Step | What to do | What to check |
+| --- | --- | --- |
+| Service catalogue | Open **Catalogue imports** and import the service workbook or CSV. | New Business Permit is available as a storefront entry. |
+| Lines of business | Open **Lines of Business**, preview the classification workbook, then apply it. | Active classifications are available for applicants to select. |
+| Offices and roles | Preview and apply **Starter offices and roles**, then assign Bagisto roles and office memberships to staff. | Staff can open the assigned queues. For staff assessment, preparation, verification, and approval go to distinct accounts. |
+| Application questions | Import the workbook in **Application questions**, review and publish it, then select the revision. | Required inputs are present for each relevant classification. |
+| Fee rules | Preview the calculation in the **Fee rules editor**. Review coverage, publish the revision, then select it for new applications. | Check each charge, its inputs, and the total. A missing rule or required determination needs attention before using that classification. |
+| Permit template | In **Permit templates**, upload artwork, check the field map and signature slot, and preview a merge. Publish and select the reviewed version. | The preview fits the artwork and shows the expected data. |
+| Workflow settings | Validate and publish the YAML in **Workflow definitions**. Choose the staffing mode and any classification overrides, then save for review. | The preview shows the intended workflow version and mode for the default and each override. |
 
-## Rehearse a permit
+```mermaid
+flowchart TD
+    A[Import service catalogue] --> B[Import lines of business]
+    B --> C[Import offices and roles and assign staff]
+    C --> D[Publish and select application questions]
+    D --> E[Preview, publish and select fee rules]
+    E --> F[Preview, publish and select permit template]
+    F --> G[Publish workflow YAML and save staffing draft]
+    G --> H{Review selected inputs and readiness}
+    H -->|Issue found| I[Correct the affected input]
+    I --> H
+    H -->|Ready| J[Publish workflow settings]
+    J --> K[Verify a new application uses the intended versions]
+```
 
-The ACME Walkthrough Companion demonstrates commissioning through permit release using a disposable store. Follow the [presenter cheat sheet](https://github.com/3neti/lgu-storefront/blob/main/ACME-PRESENTER-CHEAT-SHEET.md) to run the ₱325.00 script, show the simulated QR Ph payment and documents, and reset with **Start over**. Keep the live pilot and live QR Ph off during the rehearsal.
+## Review and publish
+
+1. Compare **Published** with **After publishing** for the default and each classification override.
+2. Verify the selected question revision, fee revision, and permit template. Resolve any **Workflow readiness issues**, then publish the staffing settings.
+3. Submit a new rehearsal application and verify its selected workflow and fee evidence. Existing applications retain their pinned revisions.
+
+A draft is editable. A published revision can be selected. Selection controls which revision new applications use. Pilot activation has its own readiness check and approval process. See the [pilot runbook](https://github.com/3neti/lgu-storefront/blob/main/INSTANT-CHECKOUT-PILOT.md) for live rollout.
+
+## Commission additional services
+
+Guided Commissioning also shows readiness for business permit renewal and configuration for Building, Excavation, and Demolition Permits. Review renewal fee coverage against the prior-permit register. For each project permit, confirm the storefront label and visibility, workflow, fee, document checklist, and published template before publishing its configuration.
+
+## Rehearse the handoff
+
+Use the [ACME presenter guide](acme-presenter.md) and its step-by-step scripts to rehearse commissioning through payment and release in a disposable store with simulated QR Ph.

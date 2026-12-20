@@ -1,6 +1,6 @@
 # Getting started with an LGU instance
 
-**Operator cheat sheet.** Start with the verified Composer release and local bootstrap below. Laravel Cloud is optional. See the [deployment implementation plan](DEPLOYMENT-PLAN.md) for acceptance checks.
+**Operator cheat sheet.** Start with the verified Composer release and local bootstrap below. Laravel Cloud is optional. See the [deployment implementation plan](https://github.com/3neti/lgu-storefront/blob/main/DEPLOYMENT-PLAN.md) for acceptance checks.
 
 Install one instance per LGU from an exact Composer release. Give each instance its own HTTPS domain, database, application key, private storage, backups, staff accounts, and settlement credentials. LGU-specific settings are commissioned on that instance.
 
@@ -68,11 +68,11 @@ On a macOS Herd checkout at `http://lgu.test`, set `PERMIT_WALKTHROUGH_PREVIEW=t
 
 Choose **₱300.00 baseline** or **₱325.00** under **Walkthrough script**, then select **Launch Walkthrough Companion**. The ₱325.00 script reorders commissioning and adds a review pause. The viewer shows the selected script, and **Start over** keeps it selected. To switch scripts while a rehearsal is running, select the new script and confirm replacement on the guide. The viewer opens in a new tab on `lgu.test` using your Admin session while the disposable SQLite store starts. Bagisto relays the viewer privately to the local rehearsal process. Your existing store stays open in its Admin tab. Clicking the button again opens the current rehearsal. Use **Start over** in the viewer to begin with a fresh store. The button starts `php artisan permits:walkthrough` in the background. Startup output is in `storage/app/private/walkthrough-launch.log`.
 
-Run `bin/lgu-permit-walkthrough` from a checkout with Composer dependencies, built workflow editor assets, Playwright Chromium, `pdftotext`, `pdftoppm`, and `zbarimg`. It opens a headed Chromium window on Guided Commissioning in a disposable SQLite store and builds a local upload ZIP. The [Companion YAML](tests/Fixtures/blank-store-commissioning/companion.yaml) lists the fixture references, tasks, and actors.
+Run `bin/lgu-permit-walkthrough` from a checkout with Composer dependencies, built workflow editor assets, Playwright Chromium, `pdftotext`, `pdftoppm`, and `zbarimg`. It opens a headed Chromium window on Guided Commissioning in a disposable SQLite store and builds a local upload ZIP. The [Companion YAML](https://github.com/3neti/lgu-storefront/blob/main/tests/Fixtures/blank-store-commissioning/companion.yaml) lists the fixture references, tasks, and actors.
 
 Open **Walkthrough Scripts** from Guided Commissioning to edit a copy of either bundled script. **Validate and preview** checks the exact runner’s prerequisites and shows the step order and panel placement. It saves the draft for the current Admin session. **Launch validated draft** pins the saved YAML for that rehearsal and its resets. The bundled launch choices stay available on the guide. In the movable Companion panel, **Play** sits alongside **Next** and advances through the same actions. The browser viewer’s playback button controls the same run. The rehearsal fills the browser viewport by default. Open **Viewer controls** to show the status, guidance and mirrored controls. Choose **Enter full screen** there to hide the browser chrome when supported. **Pause** stops automatic advancement. Set `ui.playback.delay_ms` (250–30,000 ms) globally or on an individual step. Set `ui.playback.pause_on_entry: true` on a step to let the operator inspect it before resuming. Playback stops on the completion screen. Set `ui.controls.next: Next` as the script default. For a different label on the welcome screen, set `ui.controls.next` on the `welcome` step itself.
 
-The manual Companion and Chromium use the same [version 2 script](tests/Fixtures/blank-store-commissioning/companion.yaml). Each step defines its guidance and registered `next.action`. You can reorder independent commissioning actions, insert a `pause` before an action, supply sample values and repository fixtures, and override the panel or control labels per step. The fee draft and its publication stay together. Applicant, assessment, payment, and release actions follow their required order. An invalid script, unsupported action, or missing fixture fails before the viewer launches.
+The manual Companion and Chromium use the same [version 2 script](https://github.com/3neti/lgu-storefront/blob/main/tests/Fixtures/blank-store-commissioning/companion.yaml). Each step defines its guidance and registered `next.action`. You can reorder independent commissioning actions, insert a `pause` before an action, supply sample values and repository fixtures, and override the panel or control labels per step. The fee draft and its publication stay together. Applicant, assessment, payment, and release actions follow their required order. An invalid script, unsupported action, or missing fixture fails before the viewer launches.
 
 Set `PERMIT_COMPANION_SCRIPT` to the filename of a script in `tests/Fixtures/blank-store-commissioning` to select an alternate script. Confirmed **Start over** runs that same script against a fresh rehearsal store. The signature fixture is used in the specimen preview. Permit issuance uses the commissioned template. The four-step Quick preview stays separate. The full scripts show the itemized payment request with its simulated QR Ph, followed by the paid Bagisto invoice, official receipts, and released permit. The ₱325.00 script includes separate Engineering and Treasury receipt groups. Scroll the PDF previews to see all pages. YAML `show_document` selects a supported preview on its corresponding step, and the step’s `ui.playback.delay_ms` controls how long it stays on screen during playback.
 
@@ -84,7 +84,7 @@ Choose **Start over** in the browser viewer and confirm to discard the current r
 
 Use `bin/lgu-permit-walkthrough verify` to drive the same Companion controls in headless Chromium. It runs ₱300.00, confirms Start over, then edits the fee to ₱325.00 in the next store. Look in the printed evidence folder for both PDFs, recordings, and the step log for each run.
 
-Set `PERMIT_WALKTHROUGH_ACTIONS` to a copy of the [Guided Commissioning shortcuts YAML](tests/Fixtures/blank-store-commissioning/walkthrough.yaml) to hide named shortcuts. Omitted actions are visible. Normal permissions, forms, and workflow transitions still apply.
+Set `PERMIT_WALKTHROUGH_ACTIONS` to a copy of the [Guided Commissioning shortcuts YAML](https://github.com/3neti/lgu-storefront/blob/main/tests/Fixtures/blank-store-commissioning/walkthrough.yaml) to hide named shortcuts. Omitted actions are visible. Normal permissions, forms, and workflow transitions still apply.
 
 ### Open the rehearsal in your current browser
 
@@ -177,7 +177,7 @@ git fetch --depth=1 origin refs/tags/v0.1.4:refs/tags/v0.1.4
 git reset --mixed 'v0.1.4^{}'
 ```
 
-Copy the [PostgreSQL example](ops/deployment/examples/cloud-postgresql.yaml) or the [MySQL example](ops/deployment/examples/cloud-mysql.yaml) to your instance manifest. Set `release` to the published tag you intend to deploy, and choose the instance key, database name, region, environment, and source branch. Supply paths to new local JSON files for the compiled plan and evidence.
+Copy the [PostgreSQL example](https://github.com/3neti/lgu-storefront/blob/main/ops/deployment/examples/cloud-postgresql.yaml) or the [MySQL example](https://github.com/3neti/lgu-storefront/blob/main/ops/deployment/examples/cloud-mysql.yaml) to your instance manifest. Set `release` to the published tag you intend to deploy, and choose the instance key, database name, region, environment, and source branch. Supply paths to new local JSON files for the compiled plan and evidence.
 
 ```sh
 bin/lgu-deploy continuous \
@@ -207,7 +207,7 @@ Apply provisions the application, environment, and dedicated database, then buil
 
 ### Configure MySQL deployment and resume
 
-From a controller checkout that includes configurable Cloud MySQL deployment, set the options in the [MySQL example](ops/deployment/examples/cloud-mysql.yaml), then run the apply command above. The controller provisions the selected private MySQL 8.4 cluster through the Cloud API and attaches a dedicated database. The deployed release remains the exact tag in your manifest.
+From a controller checkout that includes configurable Cloud MySQL deployment, set the options in the [MySQL example](https://github.com/3neti/lgu-storefront/blob/main/ops/deployment/examples/cloud-mysql.yaml), then run the apply command above. The controller provisions the selected private MySQL 8.4 cluster through the Cloud API and attaches a dedicated database. The deployed release remains the exact tag in your manifest.
 
 | Manifest option | Default | What it controls |
 |---|---|---|
@@ -246,7 +246,7 @@ Launch from Guided Commissioning as a full-permission Admin. The runner inherits
 
 ### ACME Laravel Cloud MySQL demo
 
-The `acme-storefront` application runs the published `v0.1.5` release in Laravel Cloud staging in `us-east-1`. It uses a dedicated private MySQL 8.4 cluster and the `acme_storefront` database. The deployment source branch, `codex/acme-storefront-v0.1.5`, is pinned to the release commit. Remote bootstrap verified the commit and Composer lockfile before exposing the HTTPS storefront. [ACME storefront](https://acme-storefront-staging-lzhb9w.laravel.cloud) · [Bagisto Admin](https://acme-storefront-staging-lzhb9w.laravel.cloud/admin/login)
+The `acme-storefront` staging application in `us-east-1` was initially bootstrapped from `v0.1.5`. It uses a dedicated private MySQL 8.4 cluster and the `acme_storefront` database. The original deployment branch, `codex/acme-storefront-v0.1.5`, was pinned to the release commit. Remote bootstrap verified the commit and Composer lockfile before exposing the HTTPS storefront. [ACME storefront](https://acme-storefront-staging-lzhb9w.laravel.cloud) · [Bagisto Admin](https://acme-storefront-staging-lzhb9w.laravel.cloud/admin/login)
 
 For a separate demo, use the MySQL manifest and apply commands above with a fresh app, private database, and local state file. The original ACME deployment used a deployment-local name override and a separate Cloud API call for cluster creation. The current controller supports both settings in the manifest.
 
@@ -265,4 +265,4 @@ Open the Admin URL printed by the command. **Ready for Admin review** means the 
 3. Review, publish, and select workflows, fee revisions, and permit templates for each enabled service. Verify receipt groups, numbering or stock, and issuance settings.
 4. Run a development acceptance case with simulated QR Ph and verify that the assessment, invoice, receipt, and released permit reconcile.
 
-For deployment-specific authority and readiness, see the [pilot runbook](INSTANT-CHECKOUT-PILOT.md) and [sign-off packet](INSTANT-CHECKOUT-PILOT-SIGN-OFF.md).
+For deployment-specific authority and readiness, see the [pilot runbook](https://github.com/3neti/lgu-storefront/blob/main/INSTANT-CHECKOUT-PILOT.md) and [sign-off packet](https://github.com/3neti/lgu-storefront/blob/main/INSTANT-CHECKOUT-PILOT-SIGN-OFF.md).
