@@ -22,6 +22,12 @@ actors:
   approver: approver@recording.test
 prefills:
   receipt_number: TEST-OR-MICRO
+  assessment_receipt_groups:
+    "Mayor’s Permit fee": treasury
+    Engineering review fee: engineering
+  receipt_numbers:
+    engineering: TEST-OR-ENGINEERING
+    treasury: TEST-OR-TREASURY
   authorization_reference: TEST-STAFF-APPROVAL
   permit_number: TEST-STAFF-PERMIT
   employee_count: '3'
@@ -280,6 +286,10 @@ steps:
     tutorial: 'The applicant opens the assessment from the inbox and reviews the approved amount. Next generates a rehearsal QR Ph code for that amount in the disposable store.'
   -
     id: payment
+    show_document: payment_request
+    ui:
+      playback:
+        delay_ms: 4500
     next:
       action: payment
     requires:
@@ -289,6 +299,10 @@ steps:
     tutorial: 'Use Check payment status through Next. The rehearsal simulator confirms the approved amount, allowing the Bagisto invoice and Treasury work to proceed.'
   -
     id: invoice
+    show_document: paid_invoice
+    ui:
+      playback:
+        delay_ms: 4500
     next:
       action: invoice
     title: 'Inspect the paid Bagisto invoice'
@@ -310,11 +324,15 @@ steps:
     tutorial: 'Review the receipt number and date provided for this rehearsal. Recording the receipt makes it available to the applicant while the permit still awaits authorization.'
   -
     id: receipt-download
+    show_document: official_receipts
+    ui:
+      playback:
+        delay_ms: 4500
     next:
       action: receipt-download
     title: 'Open the inbox and download the official receipt'
     actor: Applicant
-    tutorial: 'The applicant inbox now offers the official receipt. Next downloads it so you can see what the applicant receives before the permit is released.'
+    tutorial: 'Review both pages of the official receipt PDF. Treasury recorded separate receipt numbers for the Engineering and Treasury groups. Next continues to permit authorization.'
   -
     id: authorization
     next:
@@ -343,6 +361,10 @@ steps:
     tutorial: 'Record the handover of the issued permit. This makes the PDF available from the applicant inbox and enables public verification.'
   -
     id: permit-download
+    show_document: issued_permit
+    ui:
+      playback:
+        delay_ms: 4500
     next:
       action: permit-download
     title: 'Open the released permit from the inbox'

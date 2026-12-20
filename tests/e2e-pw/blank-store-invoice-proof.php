@@ -21,15 +21,15 @@ $expected = (int) $argv[2];
 $assessment = DB::table('business_permit_assessments')->where('application_id', $applicationId)->sole();
 $order = app(PermitOrderWorkflow::class)->existing($assessment->id, $assessment->approved_hash);
 $invoice = $order->invoices()->sole();
-$item = $invoice->items()->sole();
+$items = $invoice->items()->get();
 $snapshot = json_decode($assessment->snapshot_data, true, flags: JSON_THROW_ON_ERROR);
 $minor = fn ($amount) => (int) round((float) $amount * 100);
 
 if ($minor($assessment->submitted_total) !== $expected || $invoice->state !== 'paid'
     || $minor($invoice->grand_total) !== $expected || $minor($order->grand_total) !== $expected
-    || count($snapshot['lines']) !== 1 || $item->name !== $snapshot['lines'][0]['description']
-    || $minor($item->total) !== $expected) {
+    || $items->map(fn ($item) => [$item->name, $minor($item->total)])->sort()->values()->all()
+        !== collect($snapshot['lines'])->map(fn ($line) => [$line['description'], $minor($line['amount'])])->sort()->values()->all()) {
     throw new RuntimeException('The approved assessment, Bagisto order, and invoice do not reconcile.');
 }
 
-echo "PASS: The approved assessment, Bagisto order, and single paid invoice line reconcile.\n";
+echo "PASS: The approved assessment, Bagisto order, and paid invoice lines reconcile.\n";

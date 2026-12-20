@@ -67,3 +67,11 @@ test('playback inherits the delay and permits step timing and pause overrides', 
     validated.steps[1].ui.playback.delay_ms = -1;
     assert.throws(() => validateCompanion(validated), /catalogue: Playback delay/);
 });
+
+test('document previews are available only on their registered step', () => {
+    const script = load();
+    const steps = validateCompanion(script).steps;
+    assert.equal(steps.find(step => step.id === 'payment').show_document, 'payment_request');
+    steps.find(step => step.id === 'payment').show_document = 'issued_permit';
+    assert.throws(() => validateCompanion(script), /Unsupported document preview: payment/);
+});

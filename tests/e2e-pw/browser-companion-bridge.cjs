@@ -38,9 +38,9 @@ class BrowserCompanionBridge {
             const picture = await page.screenshot({ type: 'jpeg', quality: 65, timeout: 2000 });
             if (this.active !== active) return response.writeHead(503).end();
             const panel = page.locator('#permit-walkthrough-companion');
-            const { step, reset, playing } = active.transition ? { step: 'transition', reset: 'false' }
+            const { step, reset, playing, waiting } = active.transition ? { step: 'transition', reset: 'false' }
                 : await panel.evaluate(element => ({
-                    step: element.dataset.step, reset: element.dataset.reset, playing: element.dataset.playing === 'true',
+                    step: element.dataset.step, reset: element.dataset.reset, playing: element.dataset.playing === 'true', waiting: element.dataset.waitingForFrame === 'true',
                 }), undefined, { timeout: 1000 });
             if (this.active !== active || (active.guidance && active.guidance.id !== step)) {
                 return response.writeHead(503).end();
@@ -57,7 +57,13 @@ class BrowserCompanionBridge {
                 ...active.guidance.ui.controls, playing, final: active.guidance.next.action === 'finished',
             })));
             response.setHeader('Content-Type', 'image/jpeg');
-            return response.end(picture);
+            response.end(picture);
+            if (waiting) {
+                await panel.evaluate((element, stepId) => {
+                    if (element.dataset.step === stepId) element.dispatchEvent(new Event('companion-frame'));
+                }, step, { timeout: 1000 }).catch(() => {});
+            }
+            return;
         }
         if (request.method !== 'POST' || request.url !== '/input') return response.writeHead(404).end();
         let body = '';

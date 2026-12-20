@@ -33,6 +33,13 @@ function settings(base = {}, override = {}) {
     return { panel, controls, playback };
 }
 
+const documentPreviews = {
+    payment: 'payment_request',
+    invoice: 'paid_invoice',
+    'receipt-download': 'official_receipts',
+    'permit-download': 'issued_permit',
+};
+
 function validateCompanion(definition) {
     assert.equal(definition.version, 2);
     assert.ok(definition.inputs && Array.isArray(definition.steps));
@@ -61,6 +68,9 @@ function validateCompanion(definition) {
         }
         for (const [field, value] of Object.entries(step.inputs ?? {})) {
             assert.ok(sampleFields[step.next.action]?.includes(field) && typeof value === 'string', 'Unsupported sample input on ' + step.id + ': ' + field);
+        }
+        if (step.show_document !== undefined) {
+            assert.equal(step.show_document, documentPreviews[step.next.action], 'Unsupported document preview: ' + step.id);
         }
         available.add(step.next.action);
         for (const key of Object.values(step.assets ?? {})) {

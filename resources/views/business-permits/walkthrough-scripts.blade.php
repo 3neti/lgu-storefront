@@ -66,6 +66,9 @@
                             <details @if ($loop->first) open @endif>
                                 <summary class="cursor-pointer">{{ $step['title'] }} · {{ $step['actor'] }}</summary>
                                 <p class="permit-admin__muted mt-2">{{ $step['id'] }} · {{ $step['next']['action'] }} · {{ $panel['width_px'] }} px · {{ $panel['placement'] }}</p>
+                                @if (isset($step['show_document']))
+                                    <p class="permit-admin__muted">{{ ['payment_request' => 'Payment request with QR Ph', 'paid_invoice' => 'Paid Bagisto invoice', 'official_receipts' => 'Official receipts', 'issued_permit' => 'Issued business permit'][$step['show_document']] }}</p>
+                                @endif
                                 @if ($step['next']['action'] !== 'finished')
                                     <p class="permit-admin__muted">{{ $playback['pause_on_entry'] ? 'Playback pauses here' : 'Playback delay · '.$playback['delay_ms'].' ms' }}</p>
                                 @endif

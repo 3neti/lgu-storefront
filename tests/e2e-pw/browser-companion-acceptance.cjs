@@ -174,11 +174,14 @@ const Companion = require('./walkthrough-companion.cjs');
         }
         const [run] = await readdir(evidence);
         const receipt = path.join(evidence, run, 'Staff workflow receipt.pdf');
-        assert.ok(execFileSync('pdftotext', [receipt, '-'], { encoding: 'utf8' }).includes('PHP ' + expectedAmount));
+        const receiptText = execFileSync('pdftotext', [receipt, '-'], { encoding: 'utf8' });
+        const receiptAmounts = [...receiptText.matchAll(/PHP (\d+\.\d{2})/g)].map(match => Math.round(Number(match[1]) * 100));
+        assert.equal(receiptAmounts.reduce((sum, amount) => sum + amount, 0), script.inputs.amountMinor);
+        for (const receiptNumber of Object.values(script.prefills.receipt_numbers ?? {})) assert.ok(receiptText.includes(receiptNumber));
         const permit = await readFile(path.join(evidence, run, 'Staff workflow permit.pdf'));
         assert.equal(permit.subarray(0, 5).toString(), '%PDF-');
         assert.match(output, /Both sample supporting PDFs were saved with the signed application/);
-        assert.match(output, /approved assessment, Bagisto order, and single paid invoice line reconcile/);
+        assert.match(output, /approved assessment, Bagisto order, and paid invoice lines reconcile/);
         assert.ok(output.includes('₱' + expectedAmount + ' confirmed, receipt and permit downloads, public verification, and cross-account denial'));
 
         const controls = steps.at(-1).ui.controls;

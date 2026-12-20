@@ -7,7 +7,14 @@ categories:
         label: 'Mayor’s Permit fee'
         office: treasury
         outcome: fixed
-        minor: 32500
+        minor: 27500
+        scope: per_lob
+        product_sku: MAYOR-MANUFACTURER-1
+      engineering-review:
+        label: 'Engineering review fee'
+        office: engineering
+        outcome: fixed
+        minor: 5000
         scope: per_lob
         product_sku: MAYOR-MANUFACTURER-1
 skus:

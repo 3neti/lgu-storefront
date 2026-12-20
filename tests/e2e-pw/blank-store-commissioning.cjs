@@ -124,6 +124,40 @@ async function download(page, name, filename, role = 'link') {
     return { url: file.url(), hash: crypto.createHash('sha256').update(pdf).digest('hex') };
 }
 
+async function showRehearsalPdf(owner, action, title, filename) {
+    if (!companion.steps?.find(step => step.next.action === action)?.show_document) {
+        return advance(owner, action);
+    }
+
+    const prefix = path.join(output, action + '-preview');
+    execFileSync('pdftoppm', ['-r', '110', '-png', path.join(output, filename), prefix]);
+    const pages = (await fs.readdir(output)).filter(file => file.startsWith(action + '-preview-') && file.endsWith('.png')).sort();
+    assert.ok(pages.length > 0);
+    const images = await Promise.all(pages.map(file => fs.readFile(path.join(output, file), 'base64')));
+    const preview = await owner.context().newPage();
+    try {
+        await preview.setContent('<title>Rehearsal document preview</title><main></main>');
+        await preview.evaluate(({ title, images }) => {
+            document.body.style.cssText = 'background:#eef2f6;color:#10233c;font:16px system-ui;padding:20px';
+            const main = document.querySelector('main');
+            const heading = document.createElement('h1');
+            heading.textContent = title;
+            main.append(heading);
+            images.forEach((image, index) => {
+                const page = document.createElement('img');
+                page.src = 'data:image/png;base64,' + image;
+                page.alt = title + ' · page ' + (index + 1);
+                page.style.cssText = 'display:block;width:min(100%,660px);margin-bottom:16px;background:white';
+                main.append(page);
+            });
+        }, { title, images });
+        await preview.locator('img').last().evaluate(image => image.decode());
+        await advance(preview, action);
+    } finally {
+        await preview.close();
+    }
+}
+
 async function publishFeeRevision(page, fixture, name, captureDirectory) {
     await page.goto(base + '/admin/permit-workflow/fees');
     await page.locator('#app[data-v-app]').waitFor({ state: 'attached' });
@@ -134,7 +168,7 @@ async function publishFeeRevision(page, fixture, name, captureDirectory) {
         if (companion.mode) {
             const draft = Companion.parse(await page.locator('[name="draft_yaml"]').inputValue());
             const category = draft.skus[manifest.sku].category;
-            manifest.amountMinor = draft.categories[category].components['mayors-permit'].minor;
+            manifest.amountMinor = Object.values(draft.categories[category].components).reduce((total, line) => total + line.minor, 0);
             assert.ok(Number.isSafeInteger(manifest.amountMinor) && manifest.amountMinor > 0, 'Enter a positive whole number of centavos in the fee YAML.');
             if (companion.mode === 'verify') {
                 assert.equal(manifest.amountMinor, companion.inputs.amountMinor + (process.env.PERMIT_COMPANION_EDIT_FEE === '1' ? 2500 : 0));
@@ -571,6 +605,12 @@ async function verifyMeasuredInvoice({ owner, id }, scenario, directory) {
             await assessmentRow(preparer, businessName).getByRole('button', { name: 'Start assessment' }).click();
             await preparer.getByText(`Draft total: ${amount}`, { exact: false }).waitFor();
             if (area) await preparer.getByText(area + ' m²', { exact: true }).waitFor();
+            for (const [label, group] of Object.entries(companion.prefills?.assessment_receipt_groups ?? {})) {
+                const field = preparer.getByRole('textbox', { name: 'Receipt group for ' + label });
+                await field.fill(group);
+                await button(field.locator('xpath=ancestor::form'), 'Save group').click();
+                await preparer.getByText('Receipt group saved on the draft charge.', { exact: true }).waitFor();
+            }
             await advance(preparer, 'assessment', () => button(preparer, 'Submit and lock').click());
             await preparer.getByText('Submitted for verification', { exact: false }).first().waitFor();
             await preparer.screenshot({ path: captureDirectory + '/05 Assessment prepared.png' });
@@ -608,6 +648,9 @@ async function verifyMeasuredInvoice({ owner, id }, scenario, directory) {
             await owner.locator('.civic-fee-card__amount').getByText(amount, { exact: true }).waitFor();
             await advance(owner, 'qr', () => button(owner, /Generate QR Ph/).click());
             await owner.getByRole('img', { name: 'QR Ph payment instructions' }).waitFor();
+            if (companion.steps?.find(step => step.next.action === 'payment')?.show_document) {
+                await owner.getByRole('img', { name: 'QR Ph payment instructions' }).scrollIntoViewIfNeeded();
+            }
             await owner.screenshot({ path: captureDirectory + '/08 Simulated QR Ph.png' });
             await advance(owner, 'payment', () => button(owner, /Check payment status/).click());
             await owner.getByText('Payment confirmed by the provider', { exact: false }).waitFor();
@@ -658,7 +701,9 @@ async function verifyMeasuredInvoice({ owner, id }, scenario, directory) {
         await advance(preparer, 'collection', () => button(preparer, 'Record collection').click());
         const today = new Date().toISOString().slice(0, 10);
         let receiptNumber = companion.sample('receipt').receipt_number ?? companion.prefills?.receipt_number ?? 'TEST-OR-MICRO';
-        for (const [group, number] of [['general', receiptNumber]]) {
+        const receiptGroups = Object.entries(companion.prefills?.receipt_numbers ?? { general: receiptNumber });
+        const recordedNumbers = [];
+        for (const [group, number] of receiptGroups) {
             if (recordingDriver === 'pgsql') {
                 const retryProof = execFileSync('php', [path.join(__dirname, 'postgres-receipt-retries.php'), id, number, today], {
                     encoding: 'utf8',
@@ -671,18 +716,21 @@ async function verifyMeasuredInvoice({ owner, id }, scenario, directory) {
                 const receiptForm = preparer.locator('form').filter({has:preparer.locator('[name="receipt_group"][value="' + group + '"]')});
                 await fill(receiptForm, 'receipt_number', number);
                 await fill(receiptForm, 'receipt_date', today);
-                await advance(preparer, 'receipt', async () => {
+                const recordReceipt = async () => {
                     receiptNumber = await receiptForm.locator('[name="receipt_number"]').inputValue();
                     assert.ok(receiptNumber.trim(), 'The receipt number is required.');
                     await button(receiptForm, 'Record receipt details').click();
-                });
+                };
+                if (recordedNumbers.length === 0) await advance(preparer, 'receipt', recordReceipt);
+                else await recordReceipt();
             }
             await preparer.getByText('Receipt ' + receiptNumber, {exact:false}).waitFor();
+            recordedNumbers.push(receiptNumber);
         }
         await preparer.screenshot({ path: output + '/09 Treasury records official receipt.png' });
         const receipted = await state();
         assert.equal(Number(receipted.workflow.provider_collected_minor), manifest.amountMinor);
-        assert.equal(receipted.workflow.receipt_number, receiptNumber);
+        assert.ok(recordedNumbers.includes(receipted.workflow.receipt_number));
         assert.equal(receipted.workflow.completed_at, null);
         assert.deepEqual(receipted.tasks, ['review', 'draft_assessment', 'verify', 'approve', 'payment', 'collection', 'receipt']);
 
@@ -692,7 +740,13 @@ async function verifyMeasuredInvoice({ owner, id }, scenario, directory) {
         await companion.preview(owner, 'Official receipt available while the permit is pending');
         await inbox(owner, 1);
         await owner.screenshot({path:output + '/10b Inbox receipt available.png'});
-        await advance(owner, 'receipt-download', () => download(owner, 'Download official receipt', 'Staff workflow receipt.pdf', 'button'));
+        const downloadReceipt = () => download(owner, 'Download official receipt', 'Staff workflow receipt.pdf', 'button');
+        if (companion.steps?.find(step => step.next.action === 'receipt-download')?.show_document) {
+            await downloadReceipt();
+            await showRehearsalPdf(owner, 'receipt-download', 'Official receipts', 'Staff workflow receipt.pdf');
+        } else {
+            await advance(owner, 'receipt-download', downloadReceipt);
+        }
         await owner.reload();
         await owner.getByText('0 unread updates', {exact:true}).waitFor();
         const receipt = { url: base + '/business-permits/' + id + '/receipt' };
@@ -764,12 +818,15 @@ async function verifyMeasuredInvoice({ owner, id }, scenario, directory) {
         await inbox(owner, 1);
         await owner.screenshot({path:output + '/12b Inbox permit released.png'});
         let opened;
-        await advance(owner, 'permit-download', async () => {
+        const openPermit = async () => {
             [opened] = await Promise.all([
                 owner.waitForResponse(response => response.request().method() === 'POST' && response.url().includes('/business-permits/inbox/permit/')),
                 button(owner, 'Open business permit').click(),
             ]);
-        });
+        };
+        const previewPermit = companion.steps?.find(step => step.next.action === 'permit-download')?.show_document;
+        if (previewPermit) await openPermit();
+        else await advance(owner, 'permit-download', openPermit);
         assert.equal(opened.status(), 302);
         const permit = { url: new URL(await opened.headerValue('location'), base).href };
         const issuedPdf = await owner.context().request.get(permit.url);
@@ -778,9 +835,12 @@ async function verifyMeasuredInvoice({ owner, id }, scenario, directory) {
         assert.equal(permitBytes.subarray(0, 5).toString(), '%PDF-');
         const issuedPath = output + '/Staff workflow permit.pdf';
         await fs.writeFile(issuedPath, permitBytes);
+        if (previewPermit) await showRehearsalPdf(owner, 'permit-download', 'Issued business permit', 'Staff workflow permit.pdf');
         const issuedText = execFileSync('pdftotext', ['-layout', issuedPath, '-'], {encoding:'utf8'});
         const receiptText = execFileSync('pdftotext', ['-layout', output + '/Staff workflow receipt.pdf', '-'], {encoding:'utf8'});
-        assert.ok(receiptText.includes('PHP ' + (manifest.amountMinor / 100).toFixed(2)));
+        const receiptAmounts = [...receiptText.matchAll(/PHP (\d+\.\d{2})/g)].map(match => Math.round(Number(match[1]) * 100));
+        assert.equal(receiptAmounts.length, recordedNumbers.length);
+        assert.equal(receiptAmounts.reduce((sum, amount) => sum + amount, 0), manifest.amountMinor);
         if (revisionProof) {
             assert.ok(issuedText.includes(manifest.templateMarker));
             const finalPin = recordState(id);
@@ -791,7 +851,7 @@ async function verifyMeasuredInvoice({ owner, id }, scenario, directory) {
         } else {
             assert.match(issuedText, /Owner or operator/);
         }
-        for (const number of [receiptNumber]) {
+        for (const number of recordedNumbers) {
             assert.ok(issuedText.includes(number));
             assert.ok(receiptText.includes(number));
         }

@@ -83,7 +83,7 @@ class Companion {
         const key = 'permit-walkthrough-companion';
         const panel = page.locator('#' + key);
         if (this.mode === 'manual') await page.bringToFront();
-        await page.evaluate(({ key, step, steps, index, panelState, canRestart }) => {
+        await page.evaluate(({ key, step, steps, index, panelState, canRestart, relay }) => {
             document.getElementById(key)?.remove();
             const panel = document.createElement('aside');
             const { panel: layout, controls } = step.ui;
@@ -184,11 +184,16 @@ class Companion {
             const finalStep = index === steps.length - 1;
             let playTimer;
             let playback;
-            const setPlaying = enabled => {
+            const schedulePlayback = () => {
                 clearTimeout(playTimer);
+                playTimer = setTimeout(() => { panel.dataset.choice = 'next'; }, step.ui.playback.delay_ms);
+            };
+            const setPlaying = (enabled, waitForFrame = false) => {
+                clearTimeout(playTimer);
+                panel.dataset.waitingForFrame = String(enabled && waitForFrame);
                 panel.dataset.playing = String(enabled);
                 if (playback) playback.textContent = enabled ? controls.pause : controls.play;
-                if (enabled) playTimer = setTimeout(() => { panel.dataset.choice = 'next'; }, step.ui.playback.delay_ms);
+                if (enabled && !waitForFrame) schedulePlayback();
             };
             control('next', finalStep ? controls.finish : controls.next, () => {
                 setPlaying(false);
@@ -209,8 +214,13 @@ class Companion {
                     warning.hidden = confirm.hidden = cancel.hidden = false;
                 });
             }
+            panel.addEventListener('companion-frame', () => {
+                if (panel.dataset.waitingForFrame !== 'true') return;
+                panel.dataset.waitingForFrame = 'false';
+                schedulePlayback();
+            });
             document.body.append(panel);
-            setPlaying(!finalStep && !!panelState.playing && !step.ui.playback.pause_on_entry);
+            setPlaying(!finalStep && !!panelState.playing && !step.ui.playback.pause_on_entry, relay);
             const keepVisible = () => {
                 if (panel.dataset.position) {
                     const { x, y } = JSON.parse(panel.dataset.position);
@@ -222,7 +232,7 @@ class Companion {
             resize.observe(document.documentElement);
             panel.addEventListener('companion-close', () => resize.disconnect(), { once: true });
             if (layout.draggable && layout.remember_position && panelState.placement === layout.placement && panelState.position) move(panelState.position.x, panelState.position.y);
-        }, { key, step, steps: this.steps, index: this.index, panelState: this.panelState, canRestart: step.ui.controls.show_restart && (!!step.start_over || !!this.browserView.server) });
+        }, { key, step, steps: this.steps, index: this.index, panelState: this.panelState, relay: !!this.browserView.server, canRestart: step.ui.controls.show_restart && (!!step.start_over || !!this.browserView.server) });
 
         await this.browserView.show(page, null, step);
 
