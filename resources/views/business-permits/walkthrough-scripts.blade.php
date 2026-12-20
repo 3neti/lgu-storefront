@@ -58,6 +58,7 @@
                         @php
                             $panel = $step['ui']['panel'];
                             $controls = $step['ui']['controls'];
+                            $playback = $step['ui']['playback'];
                             [$edge, $side] = explode('-', $panel['placement']);
                             $offset = $panel['offset_px'];
                         @endphp
@@ -65,6 +66,9 @@
                             <details @if ($loop->first) open @endif>
                                 <summary class="cursor-pointer">{{ $step['title'] }} · {{ $step['actor'] }}</summary>
                                 <p class="permit-admin__muted mt-2">{{ $step['id'] }} · {{ $step['next']['action'] }} · {{ $panel['width_px'] }} px · {{ $panel['placement'] }}</p>
+                                @if ($step['next']['action'] !== 'finished')
+                                    <p class="permit-admin__muted">{{ $playback['pause_on_entry'] ? 'Playback pauses here' : 'Playback delay · '.$playback['delay_ms'].' ms' }}</p>
+                                @endif
                                 <div class="relative mt-2 min-h-56 overflow-auto rounded-lg border bg-slate-100 dark:bg-gray-800" aria-label="Panel layout preview">
                                     <div class="absolute max-h-48 overflow-auto rounded-lg bg-slate-900 p-3 text-white"
                                          style="{{ $edge }}: {{ $offset }}px; {{ $side }}: {{ $offset }}px; width: min({{ $panel['width_px'] }}px, calc(100% - {{ max(16, 2 * $offset) }}px));">
@@ -75,6 +79,7 @@
                                         </details>
                                         <p class="flex flex-wrap gap-2">
                                             <span class="rounded bg-white px-2 py-1 text-slate-900">{{ $step['next']['action'] === 'finished' ? $controls['finish'] : $controls['next'] }}</span>
+                                            @if ($step['next']['action'] !== 'finished')<span class="rounded border px-2 py-1">{{ $controls['play'] }} / {{ $controls['pause'] }}</span>@endif
                                             @if ($controls['show_restart'])<span class="rounded border px-2 py-1">{{ $controls['restart'] }}</span>@endif
                                         </p>
                                     </div>

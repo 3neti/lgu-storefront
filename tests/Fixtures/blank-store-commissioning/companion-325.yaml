@@ -39,6 +39,8 @@ ui:
     offset_px: 20
     draggable: true
     remember_position: true
+  playback:
+    delay_ms: 1200
   controls:
     next: Next
     finish: Finish
@@ -87,6 +89,8 @@ steps:
     next:
       action: pause
     ui:
+      playback:
+        pause_on_entry: true
       panel:
         placement: top-left
         width_px: 440

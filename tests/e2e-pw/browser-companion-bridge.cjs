@@ -54,7 +54,7 @@ class BrowserCompanionBridge {
                 }
             }
             if (active.guidance) response.setHeader('X-Walkthrough-Controls', encodeURIComponent(JSON.stringify({
-                ...active.guidance.ui.controls, final: active.guidance.next.action === 'finished',
+                ...active.guidance.ui.controls, playback: active.guidance.ui.playback, final: active.guidance.next.action === 'finished',
             })));
             response.setHeader('Content-Type', 'image/jpeg');
             return response.end(picture);

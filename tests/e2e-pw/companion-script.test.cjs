@@ -56,3 +56,14 @@ test('Admin drafts use the runner validator and preserve bundled inputs and acto
     assert.notEqual(invalid.status, 0);
     assert.match(invalid.stderr, /bundled asset references/);
 });
+
+test('playback inherits the delay and permits step timing and pause overrides', () => {
+    const script = load();
+    script.ui.playback = { delay_ms: 1200 };
+    script.steps[1].ui = { playback: { delay_ms: 750, pause_on_entry: true } };
+    const validated = validateCompanion(script);
+    assert.deepEqual(validated.steps[0].ui.playback, { delay_ms: 1200, pause_on_entry: false });
+    assert.deepEqual(validated.steps[1].ui.playback, { delay_ms: 750, pause_on_entry: true });
+    validated.steps[1].ui.playback.delay_ms = -1;
+    assert.throws(() => validateCompanion(validated), /catalogue: Playback delay/);
+});

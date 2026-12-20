@@ -99,7 +99,33 @@ const Companion = require('./walkthrough-companion.cjs');
         const script = new Companion('manual');
         const steps = script.steps;
         const expectedAmount = (script.inputs.amountMinor / 100).toFixed(2);
-        for (const step of steps) {
+        if (process.env.PERMIT_COMPANION_TEST_PLAYBACK === '1') {
+            const status = page.getByRole('status');
+            await status.and(page.locator('[data-step="welcome"]')).waitFor({ timeout: 90000 });
+            await status.evaluate(element => {
+                window.playbackSteps = [element.dataset.step];
+                new MutationObserver(() => {
+                    const current = element.dataset.step;
+                    if (current && window.playbackSteps.at(-1) !== current) window.playbackSteps.push(current);
+                }).observe(element, { attributes: true, attributeFilter: ['data-step'] });
+            });
+            const play = page.getByRole('button', { name: 'Play', exact: true });
+            await play.click();
+            await page.getByRole('button', { name: 'Pause', exact: true }).click();
+            await page.waitForTimeout(steps[0].ui.playback.delay_ms + 100);
+            assert.equal(await status.getAttribute('data-step'), 'welcome');
+            await play.click();
+            const pause = steps.find(step => step.ui.playback.pause_on_entry);
+            assert.ok(pause, 'The playback profile must contain a scripted pause.');
+            await status.and(page.locator('[data-step="' + pause.id + '"]')).waitFor({ timeout: 90000 });
+            await play.waitFor();
+            await page.waitForTimeout(pause.ui.playback.delay_ms + 100);
+            assert.equal(await status.getAttribute('data-step'), pause.id);
+            await play.click();
+            await status.and(page.locator('[data-step="finished"]')).waitFor({ timeout: 240000 });
+            assert.deepEqual(await page.evaluate(() => window.playbackSteps), steps.map(step => step.id));
+            assert.equal(await play.isEnabled(), false);
+        } else for (const step of steps) {
             await page.locator('[role="status"][data-step="' + step.id + '"]').waitFor({ timeout: 90000 });
             if (step.id === 'welcome') {
                 const canvas = page.locator('canvas');

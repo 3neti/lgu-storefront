@@ -15,7 +15,7 @@ const lifecycle = [
 function settings(base = {}, override = {}) {
     const panel = { width_px: 370, placement: 'bottom-right', offset_px: 20, draggable: true, remember_position: true, ...base.panel, ...override.panel };
     const controls = {
-        next: 'Next', finish: 'Finish', restart: 'Start over', confirm: 'Confirm start over', cancel: 'Cancel',
+        next: 'Next', play: 'Play', pause: 'Pause', finish: 'Finish', restart: 'Start over', confirm: 'Confirm start over', cancel: 'Cancel',
         confirmation: 'Discard this rehearsal store and start with a fresh one?',
         show_outline: true, show_restart: true, guidance_open: false, ...base.controls, ...override.controls,
     };
@@ -24,10 +24,13 @@ function settings(base = {}, override = {}) {
     assert.match(panel.placement, /^(top|bottom)-(left|right)$/);
     for (const key of ['draggable', 'remember_position']) assert.equal(typeof panel[key], 'boolean', key);
     for (const key of ['show_outline', 'show_restart', 'guidance_open']) assert.equal(typeof controls[key], 'boolean', key);
-    for (const key of ['next', 'finish', 'restart', 'confirm', 'cancel', 'confirmation']) {
+    for (const key of ['next', 'play', 'pause', 'finish', 'restart', 'confirm', 'cancel', 'confirmation']) {
         assert.ok(typeof controls[key] === 'string' && controls[key].trim() && controls[key].length <= 160, 'Invalid control text: ' + key);
     }
-    return { panel, controls };
+    const playback = { delay_ms: 1500, ...base.playback, pause_on_entry: false, ...override.playback };
+    assert.ok(Number.isInteger(playback.delay_ms) && playback.delay_ms >= 250 && playback.delay_ms <= 30000, 'Playback delay must be 250–30000 ms.');
+    assert.equal(typeof playback.pause_on_entry, 'boolean', 'Playback pause_on_entry must be a boolean.');
+    return { panel, controls, playback };
 }
 
 function validateCompanion(definition) {
