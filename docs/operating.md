@@ -43,4 +43,6 @@ Guided Commissioning also shows readiness for business permit renewal and config
 
 ## Rehearse the handoff
 
+For day-to-day queues, evidence checks, and staff handoffs after commissioning, use the [Operator Handbook](operator-handbook.md).
+
 Use the [ACME presenter guide](acme-presenter.md) and its step-by-step scripts to rehearse commissioning through payment and release in a disposable store with simulated QR Ph.
