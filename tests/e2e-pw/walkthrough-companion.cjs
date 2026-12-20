@@ -181,16 +181,36 @@ class Companion {
                 button.addEventListener('click', handler);
                 return button;
             };
-            control('next', index === steps.length - 1 ? controls.finish : controls.next, () => { panel.dataset.choice = 'next'; });
+            const finalStep = index === steps.length - 1;
+            let playTimer;
+            let playback;
+            const setPlaying = enabled => {
+                clearTimeout(playTimer);
+                panel.dataset.playing = String(enabled);
+                if (playback) playback.textContent = enabled ? controls.pause : controls.play;
+                if (enabled) playTimer = setTimeout(() => { panel.dataset.choice = 'next'; }, step.ui.playback.delay_ms);
+            };
+            control('next', finalStep ? controls.finish : controls.next, () => {
+                setPlaying(false);
+                panel.dataset.choice = 'next';
+            });
+            if (!finalStep) {
+                playback = control('playback', controls.play, () => setPlaying(panel.dataset.playing !== 'true'));
+            }
+            panel.addEventListener('companion-close', () => clearTimeout(playTimer), { once: true });
             if (canRestart) {
                 const warning = add('p', controls.confirmation);
                 warning.hidden = true;
                 const confirm = control('confirm', controls.confirm, () => { panel.dataset.choice = 'restart'; });
                 const cancel = control('cancel', controls.cancel, () => { warning.hidden = confirm.hidden = cancel.hidden = true; });
                 confirm.hidden = cancel.hidden = true;
-                control('restart', controls.restart, () => { warning.hidden = confirm.hidden = cancel.hidden = false; });
+                control('restart', controls.restart, () => {
+                    setPlaying(false);
+                    warning.hidden = confirm.hidden = cancel.hidden = false;
+                });
             }
             document.body.append(panel);
+            setPlaying(!finalStep && !!panelState.playing && !step.ui.playback.pause_on_entry);
             const keepVisible = () => {
                 if (panel.dataset.position) {
                     const { x, y } = JSON.parse(panel.dataset.position);
@@ -239,6 +259,7 @@ class Companion {
             const state = {
                 position: element.dataset.position ? JSON.parse(element.dataset.position) : null,
                 tutorialOpen: element.querySelector('details').open,
+                playing: element.dataset.playing === 'true',
             };
             element.dispatchEvent(new Event('companion-close'));
             element.remove();

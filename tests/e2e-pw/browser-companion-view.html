@@ -57,27 +57,6 @@
     let pointerActive = false;
     let refreshTimer;
     let readingFrame = false;
-    let playing = false;
-    let playTimer;
-    let controls = {};
-
-    function setPlaying(enabled) {
-        clearTimeout(playTimer);
-        playTimer = undefined;
-        playing = enabled;
-        playback.textContent = enabled ? controls.pause ?? 'Pause' : controls.play ?? 'Play';
-        playback.disabled = !enabled && (next.disabled || finalStep);
-        if (!enabled && !submitting && step) status.textContent = 'Disposable store · Simulated QR Ph';
-    }
-
-    function scheduleNext() {
-        if (!playing || playTimer !== undefined || next.disabled || finalStep) return;
-        playTimer = setTimeout(() => {
-            playTimer = undefined;
-            if (playing && !next.disabled) advance();
-        }, controls.playback?.delay_ms ?? 1500);
-    }
-
     function refreshSoon(delay = 0) {
         clearTimeout(refreshTimer);
         if (!readingFrame) refreshTimer = setTimeout(frame, delay);
@@ -87,22 +66,21 @@
         submitting = next.disabled = true;
         status.textContent = 'Opening the next step…';
         send({ action: finalStep ? 'finish' : 'next' }).catch(() => {
-            setPlaying(false);
+            playback.disabled = true;
             status.textContent = 'The rehearsal could not advance. Check the current step.';
         });
         refreshSoon();
     }
     next.onclick = () => {
-        setPlaying(false);
-        advance();
         playback.disabled = true;
+        advance();
     };
     playback.onclick = () => {
-        setPlaying(!playing);
-        scheduleNext();
+        send({ action: 'playback' });
     };
     restart.onclick = () => {
-        setPlaying(false);
+        playback.disabled = true;
+        if (playback.textContent === playback.dataset.pause) send({ action: 'playback' });
         confirm.hidden = false;
     };
     document.querySelector('#cancel-restart').onclick = () => { confirm.hidden = true; };
@@ -120,7 +98,7 @@
             const response = await fetch('frame', { redirect: 'manual' });
             if (response.type === 'opaqueredirect' || response.status === 403) {
                 next.disabled = true;
-                setPlaying(false);
+                playback.disabled = true;
                 status.textContent = 'Open Guided Commissioning and sign in to continue.';
                 next.disabled = true;
                 restart.hidden = true;
@@ -128,7 +106,7 @@
             }
             if (response.status === 410) {
                 next.disabled = true;
-                setPlaying(false);
+                playback.disabled = true;
                 status.textContent = 'The rehearsal has ended. Launch a new one from Guided Commissioning.';
                 next.disabled = true;
                 restart.hidden = true;
@@ -157,8 +135,7 @@
                 guidanceText.textContent = decodeURIComponent(tutorial);
             }
             if (current === 'transition') {
-                clearTimeout(playTimer);
-                playTimer = undefined;
+                playback.disabled = true;
                 submitting = next.disabled = true;
                 restart.hidden = true;
                 delete status.dataset.step;
@@ -169,7 +146,7 @@
             if (enteredStep) submitting = false;
             step = current;
             const config = response.headers.get('X-Walkthrough-Controls');
-            controls = config ? JSON.parse(decodeURIComponent(config)) : {};
+            const controls = config ? JSON.parse(decodeURIComponent(config)) : {};
             finalStep = controls.final ?? step === 'finished';
             next.textContent = finalStep ? controls.finish ?? 'Finish' : controls.next ?? 'Next';
             restart.textContent = controls.restart ?? 'Start over';
@@ -185,15 +162,14 @@
             next.disabled = submitting;
             restart.disabled = submitting;
             restart.hidden = response.headers.get('X-Walkthrough-Reset') !== 'true';
-            if (finalStep || (enteredStep && controls.playback?.pause_on_entry)) setPlaying(false);
-            playback.textContent = playing ? controls.pause ?? 'Pause' : controls.play ?? 'Play';
-            playback.disabled = !playing && (submitting || finalStep);
-            if (!submitting) status.textContent = playing ? 'Playing · Simulated QR Ph' : 'Disposable store · Simulated QR Ph';
-            scheduleNext();
+            playback.dataset.pause = controls.pause ?? 'Pause';
+            playback.textContent = controls.playing ? controls.pause ?? 'Pause' : controls.play ?? 'Play';
+            playback.disabled = submitting || finalStep;
+            if (!submitting) status.textContent = controls.playing ? 'Playing · Simulated QR Ph' : 'Disposable store · Simulated QR Ph';
             status.dataset.step = step;
         } catch {
             next.disabled = true;
-            setPlaying(false);
+            playback.disabled = true;
             status.textContent = 'The rehearsal has ended or disconnected.';
         } finally {
             readingFrame = false;
@@ -237,7 +213,6 @@
     }
     canvas.addEventListener('pointerdown', event => {
         if (!event.isPrimary || event.button !== 0) return;
-        if (playing) setPlaying(false);
         canvas.focus();
         canvas.setPointerCapture(event.pointerId);
         pointerActive = true;

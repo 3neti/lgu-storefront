@@ -38,9 +38,9 @@ class BrowserCompanionBridge {
             const picture = await page.screenshot({ type: 'jpeg', quality: 65, timeout: 2000 });
             if (this.active !== active) return response.writeHead(503).end();
             const panel = page.locator('#permit-walkthrough-companion');
-            const { step, reset } = active.transition ? { step: 'transition', reset: 'false' }
+            const { step, reset, playing } = active.transition ? { step: 'transition', reset: 'false' }
                 : await panel.evaluate(element => ({
-                    step: element.dataset.step, reset: element.dataset.reset,
+                    step: element.dataset.step, reset: element.dataset.reset, playing: element.dataset.playing === 'true',
                 }), undefined, { timeout: 1000 });
             if (this.active !== active || (active.guidance && active.guidance.id !== step)) {
                 return response.writeHead(503).end();
@@ -54,7 +54,7 @@ class BrowserCompanionBridge {
                 }
             }
             if (active.guidance) response.setHeader('X-Walkthrough-Controls', encodeURIComponent(JSON.stringify({
-                ...active.guidance.ui.controls, playback: active.guidance.ui.playback, final: active.guidance.next.action === 'finished',
+                ...active.guidance.ui.controls, playing, final: active.guidance.next.action === 'finished',
             })));
             response.setHeader('Content-Type', 'image/jpeg');
             return response.end(picture);
@@ -73,7 +73,7 @@ class BrowserCompanionBridge {
 
     async interact(page, input) {
         const controls = {
-            next: 'next', finish: 'next', restart: 'restart', confirm: 'confirm', cancel: 'cancel',
+            playback: 'playback', next: 'next', finish: 'next', restart: 'restart', confirm: 'confirm', cancel: 'cancel',
         };
         if (Object.hasOwn(controls, input.action)) {
             return page.locator('#permit-walkthrough-companion').locator('[data-companion-control=' + controls[input.action] + ']').click({ timeout: 2000 });
