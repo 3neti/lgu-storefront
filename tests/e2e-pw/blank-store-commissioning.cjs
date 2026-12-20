@@ -1,4 +1,5 @@
 const recordingDriver = process.env.PERMIT_RECORDING_DB_DRIVER || 'mysql';
+const hosted = Boolean(process.env.PERMIT_WALKTHROUGH_HOSTED_ROOT);
 const { chromium } = require(process.env.PERMIT_PLAYWRIGHT_MODULE || 'playwright');
 const assert = require('node:assert/strict');
 const crypto = require('node:crypto');
@@ -48,7 +49,7 @@ async function openPage(browser, record = false) {
     const viewport = { width: 1280, height: 800 };
     const context = await browser.newContext({
         viewport, acceptDownloads: true,
-        ...(record ? { recordVideo: { dir: output, size: viewport } } : {}),
+        ...(record && !hosted ? { recordVideo: { dir: output, size: viewport } } : {}),
     });
     await context.route('**/*', route => new URL(route.request().url()).origin === base ? route.continue() : route.abort());
     return context.newPage();
@@ -197,7 +198,7 @@ async function verifyReplacementRevision(preparer, browser, id, submitApplicant)
 async function saveRecording(page, directory, name) {
     const video = page.video();
     await page.context().close();
-    await fs.rename(await video.path(), path.join(directory, name + '.webm'));
+    if (video) await fs.rename(await video.path(), path.join(directory, name + '.webm'));
 }
 
 async function verifyMeasuredInvoice({ owner, id }, scenario, directory) {
@@ -798,8 +799,10 @@ async function verifyMeasuredInvoice({ owner, id }, scenario, directory) {
         }
         console.log('PASS: The Admin-published staff YAML ID and hash matched from application review through permit release.');
         console.log(`PASS: Three independent assessment actors, ${amount} confirmed, receipt and permit downloads, public verification, and cross-account denial.`);
-        console.log('VIDEO=' + output + '/Applicant walkthrough.webm');
-        console.log('Recordings, published YAML and test PDFs saved in ' + output);
+        if (!hosted) {
+            console.log('VIDEO=' + output + '/Applicant walkthrough.webm');
+            console.log('Recordings, published YAML and test PDFs saved in ' + output);
+        }
         if (companion.mode) {
             const guide = await staff(browser, 'preparer');
             await guide.goto(base + '/admin/permit-workflow/guide');
