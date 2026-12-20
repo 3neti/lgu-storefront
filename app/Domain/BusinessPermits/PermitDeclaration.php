@@ -16,6 +16,11 @@ class PermitDeclaration
         'contact_number' => 'Contact number',
     ];
 
+    public const WALKTHROUGH_DOCUMENTS = [
+        'registration' => 'Sample business registration',
+        'premises' => 'Sample proof of premises',
+    ];
+
     public const UNDERTAKING = 'I confirm that the information in this application is true and complete to the best of my knowledge.';
 
     public function __construct(private PermitQuestionRevisions $revisions, private PermitQuestionIntake $intake) {}
@@ -91,7 +96,7 @@ class PermitDeclaration
         return hash_hmac('sha256', json_encode($declaration, JSON_THROW_ON_ERROR), config('app.key'));
     }
 
-    public function record(array $declaration, array $input): void
+    public function record(array $declaration, array $input, array $documents = []): void
     {
         if (! hash_equals($this->reviewToken($declaration), $input['review_token'] ?? '')) {
             throw ValidationException::withMessages(['signature' => 'Review the saved application again before signing.']);
@@ -102,6 +107,10 @@ class PermitDeclaration
         $size = $png ? @getimagesizefromstring($png) : false;
         if (! $size || $size[2] !== IMAGETYPE_PNG || $size[0] !== 600 || $size[1] !== 200 || ! $this->hasInk($png)) {
             throw ValidationException::withMessages(['signature' => 'Draw your signature in the signature pad.']);
+        }
+
+        if ($documents) {
+            $declaration['supporting_documents'] = $documents;
         }
 
         $json = json_encode($declaration, JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE);

@@ -160,6 +160,9 @@ class PermitCommissioningController
                 'X-Walkthrough-Step' => $upstream->header('X-Walkthrough-Step'),
                 'X-Walkthrough-Reset' => $upstream->header('X-Walkthrough-Reset'),
                 'X-Walkthrough-Transition' => $upstream->header('X-Walkthrough-Transition'),
+                'X-Walkthrough-Title' => $upstream->header('X-Walkthrough-Title'),
+                'X-Walkthrough-Actor' => $upstream->header('X-Walkthrough-Actor'),
+                'X-Walkthrough-Tutorial' => $upstream->header('X-Walkthrough-Tutorial'),
             ]);
         }
 
@@ -355,10 +358,10 @@ class PermitCommissioningController
         unset($options);
 
         $fixedFees = app(FixedBusinessFees::class);
-        $nativeTourSample = $request->isMethod('GET') && $request->boolean('permit_tour')
+        $nativeTourSample = $request->boolean('permit_tour') && $request->query('tour_step') === 'estimate'
             && PermitWalkthroughAccess::allows($request, (bool) app(PilotActivation::class)->current());
         $calculatorDefaults = $this->calculatorDefaults($skus);
-        if ($nativeTourSample) {
+        if ($nativeTourSample && $request->isMethod('GET')) {
             $calculatorDefaults = array_replace($calculatorDefaults, ['employees' => 4, 'floor_area' => '80.00']);
         }
 

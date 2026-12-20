@@ -1,3 +1,10 @@
+@php
+    $sampleRoute = ($guidedFeePreview ?? false) ? ['resume' => 1] : [];
+    if ($nativeTourSample ?? false) {
+        $sampleRoute += ['permit_tour' => 1, 'tour_step' => 'estimate'];
+    }
+@endphp
+
 <section class="permit-admin__card permit-admin__stack" id="fee-calculator" style="scroll-margin-top: 5rem">
     <h2>Preview fee estimates</h2>
     @if ($guidedFeePreview ?? false)
@@ -24,7 +31,7 @@
                 </div>
                 <div id="permit-multi-lob-sample" @if (! $showMultiLob) hidden @endif>
                     <p class="permit-admin__muted">Select either activity or both. Shared charges apply once. Rates are synthetic.</p>
-                    <form id="permit-multi-lob-form" method="POST" action="{{ route('admin.permit-commissioning.fees.calculate') }}#fee-calculator" class="permit-admin__stack">
+                    <form id="permit-multi-lob-form" method="POST" action="{{ route('admin.permit-commissioning.fees.calculate', $sampleRoute) }}#fee-calculator" class="permit-admin__stack">
                         @csrf
                         <input type="hidden" name="sample" value="multi-lob">
                         <fieldset>
@@ -65,7 +72,7 @@
     @if ($skus === [])
         <p>No active permit classifications are available. Add a permit classification to the catalogue to calculate an estimate.</p>
     @else
-        <form id="permit-calculator-form" method="POST" action="{{ route('admin.permit-commissioning.fees.calculate', ($guidedFeePreview ?? false) ? ['resume' => 1] : []) }}#fee-calculator" class="permit-admin__stack">
+        <form id="permit-calculator-form" method="POST" action="{{ route('admin.permit-commissioning.fees.calculate', $sampleRoute) }}#fee-calculator" class="permit-admin__stack">
             @csrf
             <div class="permit-admin__fields">
                 <label>Permit classification
@@ -111,7 +118,7 @@
             @endif
             <div class="flex flex-wrap items-center gap-3">
                 <button class="primary-button">Calculate estimate</button>
-                <a href="{{ route('admin.permit-commissioning.fees.edit', ($guidedFeePreview ?? false) ? ['resume' => 1] : []) }}#fee-calculator">Reset sample</a>
+                <a href="{{ route('admin.permit-commissioning.fees.edit', $sampleRoute) }}#fee-calculator">Reset sample</a>
             </div>
         </form>
     @endif

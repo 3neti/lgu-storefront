@@ -10,7 +10,7 @@
                     <a class="permit-admin__back" href="{{ route('admin.permit-commissioning.renewal-fees.show') }}">Renewal fee rules →</a>
                 @endif
                 <p>Set the fees applicants should pay for each selected permit classification.</p>
-                <a class="permit-admin__back" href="#fee-calculator">Jump to fee preview ↓</a>
+                <a class="permit-admin__back" href="{{ request()->boolean('permit_tour') ? route('admin.permit-commissioning.fees.edit', ['permit_tour' => 1, 'tour_step' => 'estimate']).'#fee-calculator' : '#fee-calculator' }}">Jump to fee preview ↓</a>
             </div>
         </div>
         <p class="permit-admin__notice">

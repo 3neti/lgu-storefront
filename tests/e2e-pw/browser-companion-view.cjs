@@ -46,6 +46,9 @@ function start(port) {
                     'X-Walkthrough-Step': result.headers['x-walkthrough-step'],
                     'X-Walkthrough-Reset': result.headers['x-walkthrough-reset'] || 'false',
                     'X-Walkthrough-Transition': result.headers['x-walkthrough-transition'] || '',
+                    'X-Walkthrough-Title': result.headers['x-walkthrough-title'] || '',
+                    'X-Walkthrough-Actor': result.headers['x-walkthrough-actor'] || '',
+                    'X-Walkthrough-Tutorial': result.headers['x-walkthrough-tutorial'] || '',
                 }),
             });
             result.pipe(response);

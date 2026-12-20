@@ -4,7 +4,7 @@ const panel = document.querySelector('.permit-native-tour');
 if (panel) {
     const key = 'permit-native-tour-panel';
     const handle = panel.querySelector('button');
-    const tutorial = panel.querySelector('details');
+    const tutorial = panel.querySelector('[data-tour-tutorial]');
     let position;
     let drag;
 

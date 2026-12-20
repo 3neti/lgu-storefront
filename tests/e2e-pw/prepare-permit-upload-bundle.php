@@ -13,6 +13,8 @@ $files = [
     '05-fixed-fee-rules.yaml' => 'feeRules',
     '06-staff-workflow.yaml' => 'workflow',
     '07-ipil-reference-artwork.pdf' => 'permitArtwork',
+    '08-sample-business-registration.pdf' => 'registrationDocument',
+    '09-sample-proof-of-premises.pdf' => 'premisesDocument',
 ];
 $output = $argv[1] ?? '';
 if ($output === '' || file_exists($output) || is_link($output)) {
@@ -47,7 +49,7 @@ New Business Permit walkthrough · local rehearsal only
 7. Under Permit templates, review the Ipil reference design and built-in sample
    signature. Save its layout as a draft, open the specimen, then publish and
    select it. 07-ipil-reference-artwork.pdf is the source artwork.
-8. Open the storefront and submit a signed Micro Industry application. Use the
+8. Open the storefront, attach PDFs 08 and 09, and submit a signed Micro Industry application. Use the
    staff queues to review, prepare, verify, and approve the assessment.
 9. Prepare payment, then sign in as the applicant and simulate QR Ph. Treasury
    records collection and a synthetic receipt. Authorize, issue and release

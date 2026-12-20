@@ -10,8 +10,26 @@ const Companion = require('./walkthrough-companion.cjs');
 
 (async () => {
     const evidence = await mkdtemp(path.join(tmpdir(), 'lgu-browser-companion-test.'));
+    const authenticated = process.env.PERMIT_COMPANION_TEST_HERD === '1';
+    const guideUrl = 'http://lgu.test/admin/permit-workflow/guide';
+    const discoveryFile = path.resolve('storage/app/private/walkthrough-viewer-url');
+    if (authenticated) {
+        assert.ok(process.env.LGU_AUTH_TEST_EMAIL && process.env.LGU_AUTH_TEST_PASSWORD);
+        const current = await readFile(discoveryFile, 'utf8').catch(error => {
+            if (error.code !== 'ENOENT') throw error;
+            return null;
+        });
+        if (current && /^http:\/\/127\.0\.0\.1:\d+\/[a-f0-9]{48}\/$/.test(current)) {
+            const response = await fetch(current, { signal: AbortSignal.timeout(2000) }).catch(() => null);
+            assert.ok(!response?.ok, 'Close the current disposable viewer before running the Herd acceptance test.');
+        }
+    }
     const service = spawn('bin/lgu-permit-walkthrough', ['browser'], {
-        env: { ...process.env, PERMIT_RECORDING_DIR: evidence },
+        env: {
+            ...process.env,
+            PERMIT_RECORDING_DIR: evidence,
+            ...(authenticated && { PERMIT_COMPANION_DISCOVERY_FILE: discoveryFile }),
+        },
         stdio: ['ignore', 'pipe', 'inherit'],
     });
     const stopped = once(service, 'exit');
@@ -35,11 +53,59 @@ const Companion = require('./walkthrough-companion.cjs');
             });
         });
         browser = await chromium.launch();
-        const page = await browser.newPage();
-        await page.goto(url);
+        const context = await browser.newContext();
+        let page = await context.newPage();
+        if (authenticated) {
+            const guest = await page.request.get(guideUrl + '/walkthrough/view', { maxRedirects: 0 });
+            assert.equal(guest.status(), 302);
+            assert.match(guest.headers().location, /\/admin\/login/);
+            await page.goto(guideUrl);
+            await page.locator('#app[data-v-app]').waitFor({ state: 'attached' });
+            await page.getByRole('textbox', { name: 'Email Address' }).fill(process.env.LGU_AUTH_TEST_EMAIL);
+            await page.getByRole('textbox', { name: 'Password' }).fill(process.env.LGU_AUTH_TEST_PASSWORD);
+            await page.getByRole('button', { name: 'Sign In', exact: true }).press('Enter');
+            await page.waitForURL(current => !current.pathname.endsWith('/login'));
+            if (page.url() !== guideUrl) await page.goto(guideUrl);
+            await page.getByText('Live pilot inactive', { exact: true }).waitFor();
+            const previewPage = await context.newPage();
+            await previewPage.goto(guideUrl);
+            const writes = [];
+            previewPage.on('request', request => {
+                if (request.method() !== 'GET' && request.method() !== 'HEAD') writes.push(request.method());
+            });
+            await previewPage.getByRole('link', { name: 'Quick preview (4 steps)', exact: true }).click();
+            const panel = previewPage.getByRole('complementary', { name: 'Walkthrough Companion' });
+            for (let step = 1; step <= 4; step++) {
+                await panel.getByText(`Step ${step} of 4`, { exact: true }).waitFor();
+                if (step < 4) await panel.getByRole('link', { name: 'Next', exact: true }).click();
+            }
+            await panel.getByRole('link', { name: 'Finish', exact: true }).click();
+            await panel.waitFor({ state: 'detached' });
+            assert.deepEqual(writes, []);
+            await previewPage.close();
+
+            const launcher = page.getByRole('button', { name: 'Launch Walkthrough Companion', exact: true });
+            assert.match(await launcher.getAttribute('class'), /\bprimary-button\b/);
+            const popup = page.context().waitForEvent('page');
+            await launcher.click();
+            page = await popup;
+            url = guideUrl + '/walkthrough/view';
+            await page.waitForURL(url);
+        } else {
+            await page.goto(url);
+        }
         const steps = new Companion('manual').steps;
         for (const step of steps) {
             await page.locator('[role="status"][data-step="' + step.id + '"]').waitFor({ timeout: 90000 });
+            if (step.id === 'welcome') await page.getByText('Step guidance', { exact: true }).click();
+            assert.equal(await page.locator('#guidance-text').innerText(), step.tutorial);
+            if (step.id === 'catalogue') {
+                await page.getByRole('button', { name: 'Start over', exact: true }).click();
+                await page.getByText('Discard this rehearsal store and start with a fresh one?', { exact: true }).waitFor();
+                await page.getByRole('button', { name: 'Cancel', exact: true }).click();
+                assert.equal((await readdir(evidence)).length, 1);
+                assert.equal(await page.locator('[data-step="catalogue"]').count(), 1);
+            }
             if (step.id !== 'finished') await page.getByRole('button', { name: 'Next', exact: true }).click();
             if (step.id === 'welcome') {
                 await page.getByRole('status').getByText('Blank Bagisto catalogue', { exact: true }).waitFor();
@@ -54,6 +120,7 @@ const Companion = require('./walkthrough-companion.cjs');
         assert.match(execFileSync('pdftotext', [receipt, '-'], { encoding: 'utf8' }), /PHP 300\.00/);
         const permit = await readFile(path.join(evidence, run, 'Staff workflow permit.pdf'));
         assert.equal(permit.subarray(0, 5).toString(), '%PDF-');
+        assert.match(output, /Both sample supporting PDFs were saved with the signed application/);
         assert.match(output, /approved assessment, Bagisto order, and single paid invoice line reconcile/);
         assert.match(output, /₱300\.00 confirmed, receipt and permit downloads, public verification, and cross-account denial/);
 

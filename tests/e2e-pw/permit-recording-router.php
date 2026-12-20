@@ -56,6 +56,7 @@ if (getenv('PERMIT_WALKTHROUGH_MODE')) {
 
     config([
         'permit-walkthrough.actions' => \App\Domain\BusinessPermits\PermitWalkthroughActions::load(getenv('PERMIT_WALKTHROUGH_ACTIONS') ?: null),
+        'permit-walkthrough.supporting_documents' => true,
         'permit-walkthrough.step' => DB::table('permit_workflow_runs')->latest('application_id')->value('step'),
     ]);
 }
@@ -359,7 +360,10 @@ if ($profile === false || $profile === '' || in_array($profile, ['staff', 'staff
         $tasks = DB::table('permit_workflow_tasks')->where('application_id', $id)
             ->whereNotNull('completed_at')->orderBy('sequence')->pluck('step');
         header('Content-Type: application/json');
-        echo json_encode(compact('workflow', 'tasks'), JSON_THROW_ON_ERROR);
+        $documents = collect(json_decode(DB::table('permit_declarations')->where('application_id', $id)
+            ->latest('id')->value('declaration') ?? '{}', true)['supporting_documents'] ?? [])
+            ->map(fn (array $document) => $document['sha256']);
+        echo json_encode(compact('workflow', 'tasks', 'documents'), JSON_THROW_ON_ERROR);
 
         return true;
     }

@@ -83,8 +83,21 @@
             </dl>
 
             <h2>Applicant declaration and signature</h2>
-            <form id="permit-declaration-form" method="post" action="{{ route('business-permits.submit', $application) }}">
+            <form id="permit-declaration-form" method="post" @if ($supportingDocuments) enctype="multipart/form-data" @endif action="{{ route('business-permits.submit', $application) }}">
                 @csrf
+
+                @if ($supportingDocuments)
+                    <fieldset id="permit-supporting-documents">
+                        <legend>Supporting documents</legend>
+                        <p>Attach both sample PDFs for this rehearsal. Each file can be up to 512 KB.</p>
+                        @foreach ($supportingDocuments as $key => $label)
+                            <div>
+                                <label for="permit-document-{{ $key }}">{{ $label }}</label>
+                                <input id="permit-document-{{ $key }}" type="file" name="supporting_documents[{{ $key }}]" accept="application/pdf,.pdf" required>
+                            </div>
+                        @endforeach
+                    </fieldset>
+                @endif
                 <input type="hidden" name="review_token" value="{{ $reviewToken }}">
                 @if ($declaration['second_business'])
                     <input type="hidden" name="second_business" value="{{ $declaration['second_business'] }}">

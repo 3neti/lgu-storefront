@@ -13,12 +13,21 @@ inputs:
   workflowSha256: 8ae96d842a245b660e845b895f248feefc385142a83e95dcdea756d06a88cfba
   permitArtwork: resources/reference/permit-designs/ipil-reference-artwork.pdf
   permitFieldMap: app/Domain/BusinessPermits/IpilPermitMailMerge.php
+  registrationDocument: tests/Fixtures/blank-store-commissioning/applicant/registration.pdf
+  premisesDocument: tests/Fixtures/blank-store-commissioning/applicant/premises.pdf
 actors:
   preparer: preparer@recording.test
   verifier: verifier@recording.test
   approver: approver@recording.test
 prefills:
   employee_count: '3'
+  applicant_first_name: Scenario
+  applicant_last_name: Applicant
+  application:
+    owner_name: Scenario Applicant
+    business_address: TEST ADDRESS
+    nature_of_business: Small-scale food manufacturing
+    contact_number: '0000000000'
 steps:
   - id: welcome
     title: Review Guided Commissioning in a blank store
@@ -86,6 +95,11 @@ steps:
     tutorial: >-
       Review the workflow version, fee and question selections, and issuance template together. Next
       publishes the staffing settings for new applications using the independent assessment roles.
+  - id: service
+    title: Choose New Business Permit
+    actor: Applicant
+    tutorial: >-
+      The storefront lists commissioned services. Next opens New Business Permit and selects the Micro Industry classification for this rehearsal.
   - id: answers
     title: Check the prefilled answers
     actor: Applicant
@@ -104,12 +118,22 @@ steps:
     tutorial: >-
       The draft carries the storefront answers into the paper-style form. Check the business and
       contact details before saving. Next then opens the review and signature screen.
+  - id: documents
+    title: Attach supporting documents
+    actor: Applicant
+    tutorial: >-
+      The two sample PDFs are already attached to the application. Next opens the sample signature for review. The rehearsal retains both files with the signed submission.
   - id: submit
     title: Sign and submit the application
     actor: Applicant
     tutorial: >-
       Review the declaration and the sample signature. Submission sends the application to municipal
       staff and records what the applicant signed.
+  - id: review-notice
+    title: Open the review notification
+    actor: Assessment preparer
+    tutorial: >-
+      The preparer is signed into Bagisto Admin. Next opens the pending review from the notification and starts work on the signed application.
   - id: review
     title: Complete application review
     actor: Assessment preparer
@@ -122,18 +146,38 @@ steps:
     tutorial: >-
       The assessment explains the amount the applicant will owe. Next submits and locks the
       assessment snapshot for independent verification. Checkout remains unavailable.
+  - id: verification-notice
+    title: Open the verification notification
+    actor: Assessment verifier
+    tutorial: >-
+      A second officer signs in and receives the locked assessment. Next opens their verification queue.
   - id: verification
     title: Verify the approved inputs and amounts
     actor: Assessment verifier
     tutorial: >-
       The verification officer checks the locked fee line and its supporting information using a
       separate login. Verification records that check before the assessment reaches the approver.
+  - id: approval-notice
+    title: Open the approval notification
+    actor: Assessment approver
+    tutorial: >-
+      A third officer signs in and receives the verified assessment. Next opens their approval queue.
   - id: approval
     title: Approve the assessment
     actor: Assessment approver
     tutorial: >-
       The approver uses a separate account to review the verified snapshot. Approval establishes the
       amount the applicant may pay and supports preparing the payment request.
+  - id: payment-request
+    title: Send the approved assessment to the applicant
+    actor: Assessment approver
+    tutorial: >-
+      Next prepares the payment request for the pinned amount. The applicant signs back in and sees the assessment in their inbox.
+  - id: assessment-notice
+    title: Open the assessment from the applicant inbox
+    actor: Applicant
+    tutorial: >-
+      The inbox shows that the assessment is ready. Next opens the itemized amount and the QR Ph payment action.
   - id: qr
     title: Generate the simulated QR Ph
     actor: Applicant
@@ -146,6 +190,11 @@ steps:
     tutorial: >-
       Use Check payment status through Next. The rehearsal simulator confirms the approved amount,
       allowing the Bagisto invoice and Treasury work to proceed.
+  - id: invoice
+    title: Inspect the paid Bagisto invoice
+    actor: Applicant
+    tutorial: >-
+      The simulated provider confirmed the exact assessed amount. Bagisto recorded one invoice for the payment. Next routes the case to Treasury for collection and official receipting.
   - id: collection
     title: Record the reconciled collection
     actor: Treasury

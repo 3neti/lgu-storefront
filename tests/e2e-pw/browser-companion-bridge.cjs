@@ -18,10 +18,10 @@ class BrowserCompanionBridge {
         this.server.unref();
     }
 
-    async show(page, transition = null) {
+    async show(page, transition = null, guidance = null) {
         if (!this.server) return;
         await this.ready;
-        this.active = { page, transition };
+        this.active = { page, transition, guidance };
     }
 
     close() {
@@ -42,9 +42,17 @@ class BrowserCompanionBridge {
                 : await panel.evaluate(element => ({
                     step: element.dataset.step, reset: element.dataset.reset,
                 }), undefined, { timeout: 1000 });
+            if (this.active !== active || (active.guidance && active.guidance.id !== step)) {
+                return response.writeHead(503).end();
+            }
             response.setHeader('X-Walkthrough-Step', step);
             response.setHeader('X-Walkthrough-Reset', reset || 'false');
             if (active.transition) response.setHeader('X-Walkthrough-Transition', encodeURIComponent(active.transition));
+            if (active.guidance) {
+                for (const field of ['title', 'actor', 'tutorial']) {
+                    response.setHeader('X-Walkthrough-' + field, encodeURIComponent(active.guidance[field]));
+                }
+            }
             response.setHeader('Content-Type', 'image/jpeg');
             return response.end(picture);
         }

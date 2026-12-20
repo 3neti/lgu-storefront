@@ -1,26 +1,25 @@
 <section class="permit-admin__card permit-admin__stack" aria-labelledby="walkthrough-heading">
     <div class="permit-admin__card-head">
         <h2 id="walkthrough-heading">New Business Permit walkthrough</h2>
-        <span class="permit-admin__pill">{{ config('permit-walkthrough.preview') ? 'Existing store preview' : 'Local rehearsal · Simulated QR Ph' }}</span>
+        <span class="permit-admin__pill">{{ config('permit-walkthrough.preview') ? 'Local walkthrough' : 'Local rehearsal · Simulated QR Ph' }}</span>
     </div>
     @if (config('permit-walkthrough.preview'))
         @if ($canLaunchWalkthrough)
             @error('walkthrough')
                 <p role="alert" class="permit-admin__notice permit-admin__notice--error">{{ $message }}</p>
             @enderror
-            @if (is_file(public_path('workflow-editor/manifest.json')) && ! \Illuminate\Support\Facades\Vite::isRunningHot())
-                @unless (request()->boolean('permit_tour'))
-                    <a class="primary-button self-start" href="{{ route('admin.permit-commissioning.guide', ['permit_tour' => 1]) }}">Open Walkthrough Companion</a>
-                @endunless
-            @endif
-            <details>
-                <summary>Simulated checkout rehearsal</summary>
-                <p>Run a full checkout in a separate blank store with simulated payments.</p>
+            <p>Follow all 36 steps from blank commissioning to permit delivery. The separate rehearsal store opens in a new tab with editable sample forms and simulated QR Ph.</p>
+            <div class="flex flex-wrap items-center gap-3">
                 <form method="POST" target="_blank" rel="noopener noreferrer" action="{{ route('admin.permit-commissioning.guide.walkthrough') }}">
                     @csrf
-                    <button type="submit" class="permit-admin__back">Launch simulated checkout</button>
+                    <button type="submit" class="primary-button">Launch Walkthrough Companion</button>
                 </form>
-            </details>
+                @if (is_file(public_path('workflow-editor/manifest.json')) && ! \Illuminate\Support\Facades\Vite::isRunningHot())
+                    @unless (request()->boolean('permit_tour'))
+                        <a class="secondary-button" href="{{ route('admin.permit-commissioning.guide', ['permit_tour' => 1]) }}">Quick preview (4 steps)</a>
+                    @endunless
+                @endif
+            </div>
         @else
             <p>This preview shows the walkthrough alongside the existing store settings. Run <code>bin/lgu-permit-walkthrough</code> to start with a blank store and simulated payments.</p>
         @endif

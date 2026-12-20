@@ -68,8 +68,8 @@ async function customer(page, email, walkthrough = false) {
     let applicantPassword = password;
     await page.goto(base + '/customer/register');
     await page.locator('#app[data-v-app]').waitFor({ state: 'attached' });
-    await fill(page, 'first_name', 'Scenario');
-    await fill(page, 'last_name', 'Applicant');
+    await fill(page, 'first_name', companion.prefills?.applicant_first_name ?? 'Scenario');
+    await fill(page, 'last_name', companion.prefills?.applicant_last_name ?? 'Applicant');
     await fill(page, 'email', email);
     await fill(page, 'password', password);
     await fill(page, 'password_confirmation', password);
@@ -422,7 +422,7 @@ async function verifyMeasuredInvoice({ owner, id }, scenario, directory) {
             const owner = await openPage(browser, record);
             await owner.goto(base);
             await companion.preview(owner, 'Municipal services storefront');
-            await link(owner, 'New Business Permit').click();
+            await advance(owner, 'service', () => link(owner, 'New Business Permit').click());
             await owner.locator('#app[data-v-app]').waitFor({ state: 'attached' });
             const choices = owner.locator('input[name="classifications[]"]');
             assert.equal(await choices.count(), paired ? selectedActivities.length : manifest.classificationCount);
@@ -447,6 +447,7 @@ async function verifyMeasuredInvoice({ owner, id }, scenario, directory) {
             for (const [field, value] of Object.entries({
                 business_name: businessName, owner_name: 'Scenario Applicant',
                 business_address: 'TEST ADDRESS', nature_of_business: 'Small-scale food manufacturing', contact_number: '0000000000',
+                ...companion.prefills?.application,
             })) await fill(owner, field, value);
             const id = owner.url().match(/business-permits\/(\d+)\/edit/)[1];
             const application = owner.url();
@@ -457,6 +458,17 @@ async function verifyMeasuredInvoice({ owner, id }, scenario, directory) {
             });
             await owner.getByText(/Your draft has been saved/).waitFor();
             await button(owner, /Review and sign/).click();
+            if (companion.mode) {
+                const uploads = [['registration', 'registrationDocument'], ['premises', 'premisesDocument']];
+                for (const [field, fixture] of uploads) {
+                    const upload = owner.locator('#permit-document-' + field);
+                    assert.equal(await upload.evaluate(element => element.validity.valueMissing), true);
+                    await upload.setInputFiles(input(fixture));
+                    assert.equal(await upload.evaluate(element => element.files[0]?.name), path.basename(input(fixture)));
+                }
+                await owner.locator('#permit-supporting-documents').scrollIntoViewIfNeeded();
+                await advance(owner, 'documents');
+            }
             await owner.locator('[name="undertaking"]').check();
             const canvas = owner.locator('#permit-signature');
             await canvas.scrollIntoViewIfNeeded();
@@ -489,12 +501,25 @@ async function verifyMeasuredInvoice({ owner, id }, scenario, directory) {
                 assert.equal(result.workflow.definition_hash, crypto.createHash('sha256').update(publishedV3).digest('hex'));
                 return result;
             };
-            assert.deepEqual((await state()).tasks, []);
+            const submitted = await state();
+            assert.deepEqual(submitted.tasks, []);
+            if (companion.mode) {
+                const hashes = {};
+                for (const [field, fixture] of [['registration', 'registrationDocument'], ['premises', 'premisesDocument']]) {
+                    hashes[field] = crypto.createHash('sha256').update(await fs.readFile(input(fixture))).digest('hex');
+                }
+                assert.deepEqual(submitted.documents, hashes);
+                console.log('PASS: Both sample supporting PDFs were saved with the signed application.');
+            }
             await staff(browser, 'preparer', true, preparer);
             await preparer.screenshot({path: captureDirectory + '/04b Review notification.png'});
-            await companion.preview(preparer, 'Staff sees the application review notification');
+            await advance(preparer, 'review-notice');
             await link(preparer, /Applications awaiting review/).click();
             await assessmentRow(preparer, businessName).getByRole('link', {name:'Review', exact:true}).click();
+            if (companion.mode) {
+                await preparer.getByText('Sample business registration', { exact: true }).waitFor();
+                await preparer.getByText('Sample proof of premises', { exact: true }).waitFor();
+            }
             await button(preparer, 'Start review').click();
             await advance(preparer, 'review', () => button(preparer, 'Complete review').click());
             await status(preparer, 'Application status updated.');
@@ -511,7 +536,7 @@ async function verifyMeasuredInvoice({ owner, id }, scenario, directory) {
 
             const verifier = await staff(browser, 'verifier', true);
             await verifier.screenshot({path: captureDirectory + '/05b Verification notification.png'});
-            await companion.preview(verifier, 'Verification officer sees the assessment notification');
+            await advance(verifier, 'verification-notice');
             await openAssessmentQueue(verifier, /Assessments awaiting verification/, businessName);
             await advance(verifier, 'verification', () => button(verifier, 'Verify snapshot').click());
             await verifier.getByText(/Verified · Awaiting approval/).waitFor();
@@ -520,7 +545,7 @@ async function verifyMeasuredInvoice({ owner, id }, scenario, directory) {
             await staffSignOut(verifier);
             const approver = await staff(browser, 'approver', true);
             await approver.screenshot({path: captureDirectory + '/06b Approval notification.png'});
-            await companion.preview(approver, 'Approver sees the verified assessment notification');
+            await advance(approver, 'approval-notice');
             await openAssessmentQueue(approver, /Assessments awaiting approval/, businessName);
             await advance(approver, 'approval', () => button(approver, 'Approve assessment').click());
             await approver.getByText(/Approved assessment/).first().waitFor();
@@ -529,13 +554,13 @@ async function verifyMeasuredInvoice({ owner, id }, scenario, directory) {
             assert.deepEqual(assessed.tasks, ['review', 'draft_assessment', 'verify', 'approve']);
             assert.equal(new Set([assessed.workflow.prepared_by, assessed.workflow.verified_by, assessed.workflow.approved_by]).size, 3);
 
-            await button(approver, 'Prepare payment request').click();
+            await advance(approver, 'payment-request', () => button(approver, 'Prepare payment request').click());
             await status(approver, /Payment request prepared/);
             await staffSignOut(approver);
             await customerSignIn(owner, email, applicantPassword);
             await inbox(owner, 1);
             await owner.screenshot({path: captureDirectory + '/07b Inbox assessment ready.png'});
-            await companion.preview(owner, 'Applicant inbox shows the approved assessment');
+            await advance(owner, 'assessment-notice');
             const inboxOpen = await button(owner, 'Open assessment').locator('xpath=ancestor::form').getAttribute('action');
             await button(owner, 'Open assessment').click();
             await owner.locator('.civic-fee-card__amount').getByText(amount, { exact: true }).waitFor();
@@ -576,6 +601,14 @@ async function verifyMeasuredInvoice({ owner, id }, scenario, directory) {
             encoding:'utf8',env:{...process.env,APP_ENV:'testing',DB_CONNECTION:recordingDriver,DB_URL:'',DB_DATABASE:process.env.LGU_RECORDING_DB,CACHE_STORE:'array'}
         });
         console.log(invoiceProof.trim());
+        if (companion.mode) {
+            const paymentUrl = owner.url();
+            await link(owner, 'View Bagisto order').click();
+            await owner.getByText('Invoices', { exact: true }).first().click();
+            await owner.getByText(/Invoice #/).filter({ visible: true }).first().waitFor();
+            await owner.screenshot({ path: path.join(output, '08b Bagisto invoice.png') });
+            await advance(owner, 'invoice', () => owner.goto(paymentUrl));
+        }
 
         await staff(browser, 'preparer', true, preparer);
         await preparer.goto(base + '/admin/permit-treasury');

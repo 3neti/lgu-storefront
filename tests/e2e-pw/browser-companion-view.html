@@ -10,6 +10,8 @@
     h1 { font-size: 1.25rem; margin: 0 0 8px; }
     p { margin: 0 0 12px; }
     button { margin: 0 8px 12px 0; padding: 8px 14px; }
+    details { margin-bottom: 12px; }
+    details p { margin: 8px 0 0; }
     canvas { width: 100%; height: auto; background: white; border-radius: 8px; touch-action: none; }
     canvas:focus-visible { outline: 3px solid #375dcc; }
 </style>
@@ -22,6 +24,11 @@
         <p>Discard this rehearsal store and start with a fresh one?</p>
         <button id="confirm-restart">Confirm start over</button><button id="cancel-restart">Cancel</button>
     </div>
+    <details id="guidance" hidden>
+        <summary>Step guidance</summary>
+        <p id="guidance-heading"></p>
+        <p id="guidance-text"></p>
+    </details>
     <canvas width="1280" height="800" tabindex="0" aria-label="Interactive rehearsal browser"></canvas>
 </main>
 <script>
@@ -33,6 +40,9 @@
     const next = document.querySelector('#next');
     const restart = document.querySelector('#restart');
     const confirm = document.querySelector('#confirm');
+    const guidance = document.querySelector('#guidance');
+    const guidanceHeading = document.querySelector('#guidance-heading');
+    const guidanceText = document.querySelector('#guidance-text');
     let step;
     let submitting = false;
     let busy = Promise.resolve();
@@ -93,6 +103,13 @@
             context.drawImage(picture, 0, 0);
             picture.close();
             const current = response.headers.get('X-Walkthrough-Step');
+            const tutorial = response.headers.get('X-Walkthrough-Tutorial');
+            guidance.hidden = !tutorial;
+            if (tutorial && decodeURIComponent(tutorial) !== guidanceText.textContent) {
+                const heading = ['Title', 'Actor'].map(field => decodeURIComponent(response.headers.get('X-Walkthrough-' + field) || '')).join(' · ');
+                guidanceHeading.textContent = heading;
+                guidanceText.textContent = decodeURIComponent(tutorial);
+            }
             if (current === 'transition') {
                 submitting = next.disabled = true;
                 restart.hidden = true;

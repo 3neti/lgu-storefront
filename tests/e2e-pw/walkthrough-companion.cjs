@@ -59,12 +59,12 @@ class Companion {
         const key = 'permit-walkthrough-companion';
         const panel = page.locator('#' + key);
         if (this.mode === 'manual') await page.bringToFront();
-        await page.evaluate(({ key, step, steps, index, panelState }) => {
+        await page.evaluate(({ key, step, steps, index, panelState, canRestart }) => {
             document.getElementById(key)?.remove();
             const panel = document.createElement('aside');
             panel.id = key;
             panel.dataset.step = step.id;
-            panel.dataset.reset = String(!!step.start_over);
+            panel.dataset.reset = String(canRestart);
             panel.setAttribute('aria-label', 'Walkthrough Companion');
             panel.style.cssText = 'position:fixed;right:20px;bottom:20px;z-index:99999;width:min(370px,calc(100vw - 16px));max-height:calc(100dvh - 16px);overflow:auto;box-sizing:border-box;padding:16px;background:#10233c;color:#fff;border-radius:12px;box-shadow:0 8px 30px #0005;font:14px/1.5 system-ui';
             const add = (tag, text) => {
@@ -147,8 +147,8 @@ class Companion {
                 return button;
             };
             control(index === steps.length - 1 ? 'Finish' : 'Next', () => { panel.dataset.choice = 'next'; });
-            if (step.start_over) {
-                const warning = add('p', 'Start with a new blank rehearsal store? The current rehearsal store will be discarded.');
+            if (canRestart) {
+                const warning = add('p', 'Discard this rehearsal store and start with a fresh one?');
                 warning.hidden = true;
                 const confirm = control('Confirm start over', () => { panel.dataset.choice = 'restart'; });
                 const cancel = control('Cancel', () => { warning.hidden = confirm.hidden = cancel.hidden = true; });
@@ -167,9 +167,9 @@ class Companion {
             resize.observe(document.documentElement);
             panel.addEventListener('companion-close', () => resize.disconnect(), { once: true });
             if (panelState.position) move(panelState.position.x, panelState.position.y);
-        }, { key, step, steps: this.steps, index: this.index, panelState: this.panelState });
+        }, { key, step, steps: this.steps, index: this.index, panelState: this.panelState, canRestart: !!step.start_over || !!this.browserView.server });
 
-        await this.browserView.show(page);
+        await this.browserView.show(page, null, step);
 
         if (this.mode === 'verify') {
             if (id === 'welcome' || id === 'finished') {

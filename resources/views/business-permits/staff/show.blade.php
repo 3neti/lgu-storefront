@@ -11,6 +11,16 @@
             <section class="permit-admin__card"><h2 class="text-lg font-semibold">{{ $application->isRenewal() ? 'Renewal details' : 'Application details' }}</h2><dl class="mt-4 grid gap-4 text-sm">
                 @foreach (['Business name' => $application->business_name, 'Owner or representative' => $application->owner_name, 'Business address' => $application->business_address, 'Nature of business' => $application->nature_of_business, 'Contact number' => $application->contact_number, 'Selected fee classification' => $application->fee_name] as $label => $value)<div><dt class="text-gray-500">{{ $label }}</dt><dd class="mt-1 font-medium">{{ $value }}</dd></div>@endforeach
             </dl><p class="mt-5 text-sm text-gray-500">The selected fee is a reference, not an assessment or permit approval.</p></section>
+            @if ($supportingDocumentLabels)
+                <section class="permit-admin__card" aria-labelledby="permit-supporting-document-heading">
+                    <h2 id="permit-supporting-document-heading" class="text-lg font-semibold">Supporting documents</h2>
+                    <ul class="mt-3 list-disc pl-5">
+                        @foreach ($supportingDocumentLabels as $label)
+                            <li>{{ $label }}</li>
+                        @endforeach
+                    </ul>
+                </section>
+            @endif
             <section class="permit-admin__card"><h2 class="text-lg font-semibold">Review actions</h2>
                 @if ($application->status === \App\Domain\BusinessPermits\ApplicationStatus::Submitted)
                     <form class="mt-4" method="POST" action="{{ route('admin.business-permits.review', $application) }}">@csrf<input type="hidden" name="status" value="under_review"><button class="primary-button" type="submit">Start review</button></form>

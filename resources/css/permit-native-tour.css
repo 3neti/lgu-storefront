@@ -24,6 +24,7 @@
 }
 
 .permit-native-tour__handle:active { cursor: grabbing; }
+.permit-native-tour__title { margin: 3px 0 8px; font-size: 1.1rem; font-weight: 700; }
 .permit-native-tour details { margin: 8px 0; }
 .permit-native-tour summary { cursor: pointer; }
 .permit-native-tour__links {
@@ -38,6 +39,8 @@
 .permit-native-tour__links a:hover { background: #ffffff24; }
 .permit-native-tour__links a[aria-current="page"] { background: #fff; color: #10233c; font-weight: 700; }
 .permit-native-tour__actions { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
+.permit-native-tour__secondary { padding: 5px 12px; border: 1px solid #ffffff60; border-radius: 5px; }
+.permit-native-tour__secondary[aria-disabled="true"] { opacity: 0.55; }
 .permit-native-tour__next { padding: 5px 12px; border-radius: 5px; color: #10233c; background: #fff; font-weight: 700; }
 .permit-native-tour__close { text-decoration: underline; }
 .permit-native-tour a:focus-visible,
