@@ -79,7 +79,7 @@ $app->singleton(XChangePartnerClient::class, fn () => new class extends XChangeP
 
     public function attempt(object $payment, string $code): array
     {
-        return ['reference' => 'SIMULATED-PAYMENT', 'expires_at' => now()->addHour()->toIso8601String(), 'image' => base64_encode((string) (new Generator)->format('png')->size(300)->margin(4)->generate('SIMULATED ONLY - NOT A PAYMENT'))];
+        return ['reference' => 'SIMULATED-PAYMENT', 'expires_at' => now()->addHour()->toIso8601String(), 'image' => base64_encode(file_get_contents(__DIR__.'/../Fixtures/blank-store-commissioning/applicant/simulated-qr.png'))];
     }
 
     public function inquiry(object $payment, string $code): array
