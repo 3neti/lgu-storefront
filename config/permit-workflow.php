@@ -6,6 +6,10 @@ return [
     'instant' => [],
     'walkthrough_hosted' => env('PERMIT_WALKTHROUGH_HOSTED', false),
     'walkthrough_chromium' => env('PERMIT_WALKTHROUGH_CHROMIUM', env('PUPPETEER_EXECUTABLE_PATH')),
+    'walkthrough_scripts' => [
+        'companion.yaml' => '₱300.00 baseline',
+        'companion-325.yaml' => '₱325.00 · Reordered commissioning and review pause',
+    ],
     'walkthrough_script' => env('PERMIT_COMPANION_SCRIPT', 'companion.yaml'),
     'walkthrough_preview' => env('PERMIT_WALKTHROUGH_PREVIEW', false),
     'walkthrough_actions_file' => env('PERMIT_WALKTHROUGH_ACTIONS'),

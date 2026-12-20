@@ -1,0 +1,15 @@
+default:
+  authority: 'Ipil Mayor Permit Fee catalogue - section 3A.02(a), Manufacturers - Micro industry'
+categories:
+  manufacturing:
+    components:
+      mayors-permit:
+        label: 'Mayor’s Permit fee'
+        office: treasury
+        outcome: fixed
+        minor: 32500
+        scope: per_lob
+        product_sku: MAYOR-MANUFACTURER-1
+skus:
+  MAYOR-MANUFACTURER-1:
+    category: manufacturing

@@ -11,6 +11,7 @@ const Companion = require('./walkthrough-companion.cjs');
 // Reject invalid script order and assets before advertising a browser session.
 new Companion('manual');
 
+const scriptName = process.env.PERMIT_COMPANION_SCRIPT || 'companion.yaml';
 const view = fs.readFileSync(path.join(__dirname, 'browser-companion-view.html'));
 const privateDirectory = fs.mkdtempSync(path.join(os.tmpdir(), 'lgu-companion-view.'));
 const socketPath = path.join(privateDirectory, 'view.sock');
@@ -26,6 +27,7 @@ rehearsalPort.listen(0, '127.0.0.1', () => {
 function start(port) {
     const token = crypto.randomBytes(24).toString('hex');
     const prefix = '/' + token;
+    let stopping = false;
     const server = http.createServer((request, response) => {
         const host = '127.0.0.1:' + server.address().port;
         response.setHeader('Cache-Control', 'no-store');
@@ -33,9 +35,16 @@ function start(port) {
         response.setHeader('Content-Security-Policy', "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'");
         response.setHeader('X-Content-Type-Options', 'nosniff');
         if (request.headers.host !== host) return response.writeHead(403).end();
+        if (request.method === 'POST' && request.url === prefix + '/stop'
+            && request.headers.origin === 'http://' + host && child?.pid && !stopping) {
+            stopping = true;
+            response.writeHead(204).end(() => process.kill(-child.pid, 'SIGTERM'));
+            return;
+        }
         if (request.method === 'GET' && request.url === prefix + '/') {
             response.setHeader('Content-Type', 'text/html;charset=utf-8');
             response.setHeader('X-LGU-Walkthrough-Viewer', '1');
+            response.setHeader('X-LGU-Walkthrough-Script', scriptName);
             return response.end(view);
         }
         const endpoint = request.url.slice(prefix.length);

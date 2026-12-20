@@ -8,10 +8,20 @@
             @error('walkthrough')
                 <p role="alert" class="permit-admin__notice permit-admin__notice--error">{{ $message }}</p>
             @enderror
-            <p>Follow all 36 steps from blank commissioning to permit delivery. The separate rehearsal store opens in a new tab with editable sample forms and simulated QR Ph.</p>
+            <p>Choose a rehearsal from blank commissioning to permit delivery. The separate rehearsal store opens in a new tab with editable sample forms and simulated QR Ph.</p>
             <div class="flex flex-wrap items-center gap-3">
                 <form method="POST" target="_blank" rel="noopener noreferrer" action="{{ route('admin.permit-commissioning.guide.walkthrough') }}">
                     @csrf
+                    <label for="walkthrough-script">Walkthrough script</label>
+                    <select id="walkthrough-script" name="script" class="control">
+                        @foreach (config('permit-workflow.walkthrough_scripts') as $filename => $label)
+                            <option value="{{ $filename }}" @selected(old('script', config('permit-workflow.walkthrough_script')) === $filename)>{{ $label }}</option>
+                        @endforeach
+                    </select>
+                    <label class="flex items-center gap-2">
+                        <input type="checkbox" name="replace" value="1">
+                        Replace a running rehearsal if it uses a different script
+                    </label>
                     <button type="submit" class="primary-button">Launch Walkthrough Companion</button>
                 </form>
                 @if (is_file(public_path('workflow-editor/manifest.json')) && ! \Illuminate\Support\Facades\Vite::isRunningHot())

@@ -84,6 +84,8 @@ const Companion = require('./walkthrough-companion.cjs');
             assert.deepEqual(writes, []);
             await previewPage.close();
 
+            await page.getByLabel('Walkthrough script', { exact: true })
+                .selectOption(process.env.PERMIT_COMPANION_SCRIPT || 'companion.yaml');
             const launcher = page.getByRole('button', { name: 'Launch Walkthrough Companion', exact: true });
             assert.match(await launcher.getAttribute('class'), /\bprimary-button\b/);
             const popup = page.context().waitForEvent('page');

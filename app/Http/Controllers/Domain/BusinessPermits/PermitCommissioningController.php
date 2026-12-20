@@ -81,31 +81,52 @@ class PermitCommissioningController
     {
         abort_unless(PermitWalkthroughAccess::allows($request, (bool) $pilot->current()), 403);
 
-        if ($this->viewerIsRunning()) {
-            return redirect()->route('admin.permit-commissioning.guide.walkthrough.view');
+        $profiles = config('permit-workflow.walkthrough_scripts');
+        $input = $request->validate([
+            'script' => ['required', Rule::in(array_keys($profiles))],
+            'replace' => 'sometimes|accepted',
+        ]);
+        $script = $input['script'];
+
+        if ($running = $this->viewerScript()) {
+            if ($running === $script) {
+                return redirect()->route('admin.permit-commissioning.guide.walkthrough.view');
+            }
+            if (empty($input['replace'])) {
+                return $this->walkthroughLaunchError($request, 'Another rehearsal is running. Confirm replacement to launch the selected script.');
+            }
+            if (! $this->stopWalkthrough()) {
+                return $this->walkthroughLaunchError($request, 'The previous rehearsal is still stopping. Try again in a moment.');
+            }
         }
 
         // Herd's web process may not share the CLI tool paths configured for the user.
         [$shell, $flags] = PHP_OS_FAMILY === 'Darwin' ? ['/bin/zsh', '-lic'] : ['/bin/bash', '-lc'];
         $result = Process::path(base_path())->timeout(10)->run([
-            $shell, $flags, 'umask 077; nohup php artisan permits:walkthrough </dev/null >"$1" 2>&1 &',
-            'permit-walkthrough', storage_path('app/private/walkthrough-launch.log'),
+            $shell, $flags, 'umask 077; PERMIT_COMPANION_SCRIPT="$2" nohup php artisan permits:walkthrough </dev/null >"$1" 2>&1 &',
+            'permit-walkthrough', storage_path('app/private/walkthrough-launch.log'), $script,
         ]);
 
         if ($result->successful()) {
             // The viewer listens before the disposable store starts bootstrapping.
             $deadline = microtime(true) + 8;
             do {
-                if ($this->viewerIsRunning()) {
-                    return redirect()->route('admin.permit-commissioning.guide.walkthrough.view');
+                if ($running = $this->viewerScript()) {
+                    return $running === $script
+                        ? redirect()->route('admin.permit-commissioning.guide.walkthrough.view')
+                        : $this->walkthroughLaunchError($request, 'Another rehearsal started. Confirm replacement to launch the selected script.');
                 }
                 usleep(150_000);
             } while (microtime(true) < $deadline);
         }
 
-        return redirect()->route('admin.permit-commissioning.guide')->withErrors([
-            'walkthrough' => 'The local viewer did not start. Run php artisan permits:walkthrough to see the startup output.',
-        ]);
+        return $this->walkthroughLaunchError($request, 'The selected rehearsal did not start. Try again in a moment.');
+    }
+
+    private function walkthroughLaunchError(Request $request, string $message): RedirectResponse
+    {
+        return redirect()->route('admin.permit-commissioning.guide')
+            ->withErrors(['walkthrough' => $message])->withInput($request->only('script'));
     }
 
     public function showWalkthrough(Request $request, PilotActivation $pilot): Response
@@ -113,7 +134,12 @@ class PermitCommissioningController
         abort_unless(PermitWalkthroughAccess::allows($request, (bool) $pilot->current()), 403);
 
         $template = file_get_contents(base_path('tests/e2e-pw/browser-companion-view.html'));
-        $html = str_replace('<!-- walkthrough-csrf -->', '<meta name="csrf-token" content="'.e(csrf_token()).'">', $template);
+        $script = $this->viewerScript();
+        $label = config('permit-workflow.walkthrough_scripts')[$script] ?? '';
+        $html = strtr($template, [
+            '<!-- walkthrough-csrf -->' => '<meta name="csrf-token" content="'.e(csrf_token()).'">',
+            '<!-- walkthrough-script -->' => e($label),
+        ]);
 
         return response($html, 200, [
             'Content-Type' => 'text/html; charset=UTF-8',
@@ -188,19 +214,58 @@ class PermitCommissioningController
         return $url;
     }
 
-    private function viewerIsRunning(): bool
+    private function viewerScript(): ?string
+    {
+        if (! $url = $this->viewerUrl()) {
+            return null;
+        }
+
+        try {
+            $response = Http::withoutRedirecting()->connectTimeout(0.3)->timeout(0.5)->get($url);
+
+            return $response->ok() && $response->header('X-LGU-Walkthrough-Viewer') === '1'
+                ? ($response->header('X-LGU-Walkthrough-Script') ?: 'existing')
+                : null;
+        } catch (ConnectionException) {
+            return null;
+        }
+    }
+
+    private function stopWalkthrough(): bool
     {
         if (! $url = $this->viewerUrl()) {
             return false;
         }
 
         try {
-            $response = Http::withoutRedirecting()->connectTimeout(0.3)->timeout(0.5)->get($url);
-
-            return $response->ok() && $response->header('X-LGU-Walkthrough-Viewer') === '1';
+            $response = Http::withoutRedirecting()->connectTimeout(1)->timeout(3)
+                ->withHeaders(['Origin' => 'http://127.0.0.1:'.parse_url($url, PHP_URL_PORT)])
+                ->post($url.'stop');
         } catch (ConnectionException) {
             return false;
         }
+
+        if ($response->status() !== 204) {
+            return false;
+        }
+
+        $lock = fopen(storage_path('app/walkthrough-companion.lock'), 'c');
+        if ($lock === false) {
+            return false;
+        }
+        try {
+            $deadline = microtime(true) + 5;
+            do {
+                if (! $this->viewerUrl() && flock($lock, LOCK_EX | LOCK_NB)) {
+                    return true;
+                }
+                usleep(150_000);
+            } while (microtime(true) < $deadline);
+        } finally {
+            fclose($lock);
+        }
+
+        return false;
     }
 
     private function renewalReadiness(Request $request, array $classifications): array
