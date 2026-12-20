@@ -1,5 +1,0 @@
-INHERIT: mkdocs.yml
-plugins:
-  - docs-tooling:
-      include_root: false
-  - search

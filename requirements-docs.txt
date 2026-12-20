@@ -1,2 +1,3 @@
 mkdocs==1.6.1
 mkdocs-material==9.7.6
+3neti-docs-tooling @ https://github.com/3neti/docs-tooling/releases/download/v0.1.0/3neti_docs_tooling-0.1.0-py3-none-any.whl#sha256=f23bd976f4dcb4fee09d6d5717d1abc945a0580ed44af7cec5f854ab02805de9

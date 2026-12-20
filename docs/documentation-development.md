@@ -13,16 +13,15 @@ python3.12 -m venv .venv-docs
 
 Read the Docs uses the same `mkdocs.yml` and requirements through `.readthedocs.yaml`. Import the GitHub repository into Read the Docs and trigger a build from the branch containing those files.
 
-## Use the shared tooling locally
+## Develop the shared plugin locally
 
-If you have the 3neti docs-tooling checkout at `../packages/docs-tooling`, install it into the same virtual environment.
+The standard build uses the shared docs-tooling plugin with automatic root Markdown discovery disabled. The navigation is defined explicitly in `mkdocs.yml`, and the published guides live in `docs/`.
+
+If you have the 3neti docs-tooling checkout at `../packages/docs-tooling`, you can try local plugin changes in a separate virtual environment.
 
 ```sh
-.venv-docs/bin/python -m pip install -e ../packages/docs-tooling
-.venv-docs/bin/3neti-docs serve --config-file mkdocs.tooling.yml
-.venv-docs/bin/3neti-docs build --config-file mkdocs.tooling.yml --strict
+python3.12 -m venv .venv-docs-local
+.venv-docs-local/bin/python -m pip install -e ../packages/docs-tooling
+.venv-docs-local/bin/3neti-docs serve
+.venv-docs-local/bin/3neti-docs build --strict
 ```
-
-The local configuration uses the shared plugin for Markdown extensions, Mermaid, and repository-relative links. It disables automatic discovery of root Markdown so both builds use the selected pages in `docs/`. Keep shared-tooling-dependent features out of published pages until they work in the Read the Docs build too.
-
-Once docs-tooling has a published, immutable release that Read the Docs can install, pin that release in `requirements-docs.txt` and use the shared plugin in the hosted configuration.

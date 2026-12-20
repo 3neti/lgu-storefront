@@ -52,4 +52,5 @@ yarn-error.log
 
 # Documentation build
 /.venv-docs/
+/.venv-docs-local/
 /site/

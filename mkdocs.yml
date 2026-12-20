@@ -12,6 +12,8 @@ theme:
     - content.code.copy
 
 plugins:
+  - docs-tooling:
+      include_root: false
   - search
 
 markdown_extensions:
