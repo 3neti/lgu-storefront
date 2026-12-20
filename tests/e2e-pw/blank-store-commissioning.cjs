@@ -608,8 +608,14 @@ async function verifyMeasuredInvoice({ owner, id }, scenario, directory) {
             for (const [label, group] of Object.entries(companion.prefills?.assessment_receipt_groups ?? {})) {
                 const field = preparer.getByRole('textbox', { name: 'Receipt group for ' + label });
                 await field.fill(group);
-                await button(field.locator('xpath=ancestor::form'), 'Save group').click();
-                await preparer.getByText('Receipt group saved on the draft charge.', { exact: true }).waitFor();
+                const form = field.locator('xpath=ancestor::form');
+                const destination = await form.getAttribute('action');
+                const [saved] = await Promise.all([
+                    preparer.waitForResponse(response => response.url() === destination && response.request().method() === 'POST'),
+                    button(form, 'Save group').click(),
+                ]);
+                assert.equal(saved.status(), 302);
+                await field.and(preparer.locator('[value=' + JSON.stringify(group) + ']')).waitFor();
             }
             await advance(preparer, 'assessment', () => button(preparer, 'Submit and lock').click());
             await preparer.getByText('Submitted for verification', { exact: false }).first().waitFor();

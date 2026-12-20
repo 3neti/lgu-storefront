@@ -59,6 +59,7 @@ const { chromium } = require('playwright');
             const alerts = await viewer.getByRole('alert').allTextContents();
             throw new Error(`Draft launch did not reach the viewer at ${new URL(viewer.url()).pathname}. ${alerts.join(' ')}`, { cause: error });
         });
+        await viewer.getByText('Viewer controls', { exact: true }).click();
         await viewer.locator('[role="status"][data-step="welcome"]').waitFor({ timeout: 90000 });
         await viewer.getByText('₱325.00 · Reordered commissioning and review pause · Validated draft', { exact: true }).waitFor();
         await viewer.getByRole('button', { name: 'Begin the edited rehearsal', exact: true }).click();

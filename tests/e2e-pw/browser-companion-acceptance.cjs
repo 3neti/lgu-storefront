@@ -96,6 +96,18 @@ const Companion = require('./walkthrough-companion.cjs');
         } else {
             await page.goto(url);
         }
+        const viewerControls = page.locator('#viewer-controls');
+        assert.equal(await viewerControls.getAttribute('open'), null);
+        assert.equal(await page.locator('#next').isVisible(), false);
+        const canvas = await page.locator('canvas').boundingBox();
+        const viewport = page.viewportSize();
+        assert.ok(Math.abs(canvas.width - Math.min(viewport.width, viewport.height * 1.6)) < 1);
+        assert.ok(Math.abs(canvas.height - Math.min(viewport.height, viewport.width / 1.6)) < 1);
+        await page.getByText('Viewer controls', { exact: true }).click();
+        assert.equal(await page.locator('#next').isVisible(), true);
+        await page.getByText('Viewer controls', { exact: true }).click();
+        assert.equal(await page.locator('#next').isVisible(), false);
+        await page.getByText('Viewer controls', { exact: true }).click();
         const script = new Companion('manual');
         const steps = script.steps;
         const expectedAmount = (script.inputs.amountMinor / 100).toFixed(2);
