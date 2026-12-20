@@ -9,13 +9,18 @@
                 <p role="alert" class="permit-admin__notice permit-admin__notice--error">{{ $message }}</p>
             @enderror
             @if (is_file(public_path('workflow-editor/manifest.json')) && ! \Illuminate\Support\Facades\Vite::isRunningHot())
-                <a class="permit-admin__back" href="{{ route('admin.permit-commissioning.guide', ['permit_tour' => 1]) }}">Start read-only tour</a>
+                @unless (request()->boolean('permit_tour'))
+                    <a class="primary-button self-start" href="{{ route('admin.permit-commissioning.guide', ['permit_tour' => 1]) }}">Open Walkthrough Companion</a>
+                @endunless
             @endif
-            <p>Open the rehearsal in a new tab. It uses a separate store and simulated payments.</p>
-            <form method="POST" target="_blank" rel="noopener noreferrer" action="{{ route('admin.permit-commissioning.guide.walkthrough') }}">
-                @csrf
-                <button type="submit" class="primary-button whitespace-nowrap">Launch Walkthrough Companion</button>
-            </form>
+            <details>
+                <summary>Simulated checkout rehearsal</summary>
+                <p>Run a full checkout in a separate blank store with simulated payments.</p>
+                <form method="POST" target="_blank" rel="noopener noreferrer" action="{{ route('admin.permit-commissioning.guide.walkthrough') }}">
+                    @csrf
+                    <button type="submit" class="permit-admin__back">Launch simulated checkout</button>
+                </form>
+            </details>
         @else
             <p>This preview shows the walkthrough alongside the existing store settings. Run <code>bin/lgu-permit-walkthrough</code> to start with a blank store and simulated payments.</p>
         @endif

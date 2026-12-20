@@ -6,7 +6,7 @@
 
         <div class="permit-admin__heading">
             <div>
-                <h1 data-permit-tour-target="commissioning">Commissioning guide</h1>
+                <h1>Commissioning guide</h1>
                 <p>Set up the New Business Permit service and review what applicants will use for new permits and renewals.</p>
             </div>
             <span class="permit-admin__pill {{ $activePilot ? 'permit-admin__pill--warning' : '' }}">Live pilot {{ $activePilot ? 'active' : 'inactive' }}</span>

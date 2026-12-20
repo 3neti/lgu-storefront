@@ -1,5 +1,3 @@
-import { driver } from 'driver.js';
-import 'driver.js/dist/driver.css';
 import '../css/permit-native-tour.css';
 
 const panel = document.querySelector('.permit-native-tour');
@@ -7,7 +5,6 @@ if (panel) {
     const key = 'permit-native-tour-panel';
     const handle = panel.querySelector('button');
     const tutorial = panel.querySelector('details');
-    const target = document.querySelector(`[data-permit-tour-target="${panel.dataset.target}"]`);
     let position;
     let drag;
 
@@ -59,16 +56,4 @@ if (panel) {
     });
     tutorial.addEventListener('toggle', save);
     panel.querySelectorAll('a').forEach(link => link.addEventListener('click', save));
-
-    if (target) {
-        driver({
-            allowPageInteraction: true,
-            allowScroll: true,
-            allowKeyboardControl: false,
-            scrollIntoView: false,
-            animate: false,
-            overlayOpacity: 0,
-            stagePadding: 6,
-        }).highlight({ element: target });
-    }
 }

@@ -355,9 +355,14 @@ class PermitCommissioningController
         unset($options);
 
         $fixedFees = app(FixedBusinessFees::class);
+        $nativeTourSample = $request->isMethod('GET') && $request->boolean('permit_tour')
+            && PermitWalkthroughAccess::allows($request, (bool) app(PilotActivation::class)->current());
+        $calculatorDefaults = $this->calculatorDefaults($skus);
+        if ($nativeTourSample) {
+            $calculatorDefaults = array_replace($calculatorDefaults, ['employees' => 4, 'floor_area' => '80.00']);
+        }
 
-        return view('business-permits.fee-rules', compact('municipalities', 'skus', 'defaults', 'classificationNames', 'classificationGroups') + [
-            'calculatorDefaults' => $this->calculatorDefaults($skus),
+        return view('business-permits.fee-rules', compact('municipalities', 'skus', 'defaults', 'classificationNames', 'classificationGroups', 'calculatorDefaults', 'nativeTourSample') + [
             'bplsSample' => $this->bplsSample($calculator),
             'multiLobSample' => Yaml::parseFile(config_path('permit-multi-lob-sample.yaml')),
             'fixedFeeRevisions' => $fixedFees->published()->whereIn('municipality_key', $municipalities)->latest('id')->get(['id', 'municipality_key', 'published_at']),

@@ -2,7 +2,7 @@
     position: fixed;
     right: 20px;
     bottom: 20px;
-    z-index: 1000000001;
+    z-index: 60;
     width: min(350px, calc(100vw - 16px));
     max-height: calc(100dvh - 16px);
     overflow: auto;
@@ -24,23 +24,21 @@
 }
 
 .permit-native-tour__handle:active { cursor: grabbing; }
-.permit-native-tour h2 { margin: 6px 0; font-size: 1.125rem; font-weight: 700; }
 .permit-native-tour details { margin: 8px 0; }
 .permit-native-tour summary { cursor: pointer; }
-.permit-native-tour nav { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
-.permit-native-tour nav a { text-decoration: underline; }
-.permit-native-tour nav a:focus-visible,
-.permit-native-tour__handle:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
-.permit-native-tour nav .permit-native-tour__primary {
-    padding: 5px 10px;
-    color: #10233c;
-    background: #fff;
-    border-radius: 5px;
-    font-weight: 700;
-    text-decoration: none;
+.permit-native-tour__links {
+    display: grid;
+    gap: 3px;
+    margin: 10px 0;
+    padding: 0;
+    list-style: none;
 }
 
-[data-permit-tour-target].driver-active-element {
-    outline: 2px solid #5267df;
-    outline-offset: 5px;
-}
+.permit-native-tour__links a { display: block; padding: 5px 8px; border-radius: 5px; }
+.permit-native-tour__links a:hover { background: #ffffff24; }
+.permit-native-tour__links a[aria-current="page"] { background: #fff; color: #10233c; font-weight: 700; }
+.permit-native-tour__actions { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
+.permit-native-tour__next { padding: 5px 12px; border-radius: 5px; color: #10233c; background: #fff; font-weight: 700; }
+.permit-native-tour__close { text-decoration: underline; }
+.permit-native-tour a:focus-visible,
+.permit-native-tour__handle:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }

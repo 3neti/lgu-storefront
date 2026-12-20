@@ -4,7 +4,7 @@
         <p class="permit-admin__muted">These estimates use the fee rules you entered. Change the sample answers to check how the same draft handles different cases.</p>
     @else
         <p>Complete the fee settings above, then click <strong>Preview fee rules</strong> to see the results for your draft.</p>
-        <details @if (isset($calculatorResult) || isset($multiLobResult) || old('sample') === 'multi-lob' || $errors->hasAny(['sku', 'employees', 'floor_area', 'altered', 'calculator_rules', 'draft', 'draft.*'])) open @endif>
+        <details @if (($nativeTourSample ?? false) || isset($calculatorResult) || isset($multiLobResult) || old('sample') === 'multi-lob' || $errors->hasAny(['sku', 'employees', 'floor_area', 'altered', 'calculator_rules', 'draft', 'draft.*'])) open @endif>
             <summary class="cursor-pointer">Try a sample estimate</summary>
             <div class="permit-admin__stack">
                 <p class="permit-admin__muted">Practice with a sample schedule and example rates. These amounts are separate from the fee settings above.</p>
