@@ -85,9 +85,11 @@ class PermitCommissioningController
             return redirect()->route('admin.permit-commissioning.guide.walkthrough.view');
         }
 
-        $result = Process::timeout(10)->run([
-            '/usr/bin/open', '-g', '-a', '/System/Applications/Utilities/Terminal.app',
-            base_path('bin/launch-permit-walkthrough.command'),
+        // Herd's web process may not share the CLI tool paths configured for the user.
+        [$shell, $flags] = PHP_OS_FAMILY === 'Darwin' ? ['/bin/zsh', '-lic'] : ['/bin/bash', '-lc'];
+        $result = Process::path(base_path())->timeout(10)->run([
+            $shell, $flags, 'umask 077; nohup php artisan permits:walkthrough </dev/null >>"$1" 2>&1 &',
+            'permit-walkthrough', storage_path('app/private/walkthrough-launch.log'),
         ]);
 
         if ($result->successful()) {
@@ -102,7 +104,7 @@ class PermitCommissioningController
         }
 
         return redirect()->route('admin.permit-commissioning.guide')->withErrors([
-            'walkthrough' => 'The local viewer did not start. Run bin/lgu-permit-walkthrough browser from Terminal to see the startup output.',
+            'walkthrough' => 'The local viewer did not start. Run php artisan permits:walkthrough to see the startup output.',
         ]);
     }
 
