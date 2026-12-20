@@ -79,7 +79,45 @@ ACME_SCREENSHOTS = {
 }
 
 
-def rehearsal_page(title, script, screenshots):
+BASELINE_SCREENSHOTS = {
+    **{step: ACME_SCREENSHOTS[step] for step in ("catalogue", "submit", "approval")},
+    "welcome": (
+        ("guided-commissioning", "Blank Guided Commissioning with the baseline Companion at step 1",
+         "Launch the ₱300.00 baseline. Guided Commissioning opens at step 1 in a blank disposable store."),
+    ),
+    "payment": (
+        ("simulated-qr-ph", "Approved ₱300.00 amount with the simulated QR Ph code",
+         "Show the ₱300.00 assessment and simulated QR Ph. Select Check payment status to record the simulated confirmation."),
+    ),
+    "invoice": (
+        ("paid-invoice", "Bagisto invoice showing one Mayor’s Permit fee of ₱300.00",
+         "The paid Bagisto invoice shows the ₱300.00 Mayor’s Permit fee as a single line."),
+        ("invoice-total", "Paid invoice summary with a ₱300.00 grand total",
+         "The invoice grand total matches the approved assessment and the simulated payment."),
+    ),
+    "receipt-download": (
+        ("official-receipt", "General official receipt copy for ₱300.00",
+         "The official receipt PDF shows one General receipt for ₱300.00 with the number TEST-OR-MICRO."),
+    ),
+    "permit-download": (
+        ACME_SCREENSHOTS["permit-download"][0],
+        ("permit-or-and-qr", "Permit footer with TEST-OR-MICRO and the verification QR",
+         "Scroll down to show the official receipt number and the permit verification QR."),
+    ),
+    "finished": (
+        ACME_SCREENSHOTS["finished"][0],
+        ("start-over", "Blank Guided Commissioning after resetting the baseline rehearsal",
+         "After confirming Start over, the same ₱300.00 baseline returns to step 1 with blank commissioning."),
+    ),
+}
+
+SCREENSHOTS = {
+    "companion-325.md": ACME_SCREENSHOTS,
+    "companion-300.md": BASELINE_SCREENSHOTS,
+}
+
+
+def rehearsal_page(title, script, screenshots, asset_directory):
     steps = script["steps"]
     lines = [
         f"# {title}",
@@ -109,7 +147,7 @@ def rehearsal_page(title, script, screenshots):
             lines.extend([
                 '<figure markdown="1">',
                 "",
-                f"![{alt}](assets/companion-325/{filename}.webp){{ loading=lazy }}",
+                f"![{alt}](assets/{asset_directory}/{filename}.webp){{ loading=lazy }}",
                 "",
                 f"<figcaption>{caption}</figcaption>",
                 "",
@@ -123,9 +161,10 @@ def on_files(files, config):
     fixtures = Path(config.config_file_path).parent / "tests" / "Fixtures" / "blank-store-commissioning"
     for source, page, title in REHEARSALS:
         script = yaml.safe_load((fixtures / source).read_text(encoding="utf-8"))
-        screenshots = ACME_SCREENSHOTS if source == "companion-325.yaml" else {}
+        screenshots = SCREENSHOTS[page]
         unknown_steps = screenshots.keys() - {step["id"] for step in script["steps"]}
         if unknown_steps:
             raise ValueError(f"Screenshot captions reference unknown rehearsal steps: {sorted(unknown_steps)}")
-        files.append(File.generated(config, page, content=rehearsal_page(title, script, screenshots)))
+        content = rehearsal_page(title, script, screenshots, Path(page).stem)
+        files.append(File.generated(config, page, content=content))
     return files
