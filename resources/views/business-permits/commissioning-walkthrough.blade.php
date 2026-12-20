@@ -1,7 +1,7 @@
 <section class="permit-admin__card permit-admin__stack" aria-labelledby="walkthrough-heading">
     <div class="permit-admin__card-head">
         <h2 id="walkthrough-heading">New Business Permit walkthrough</h2>
-        <span class="permit-admin__pill">{{ config('permit-walkthrough.preview') ? 'Local walkthrough' : 'Local rehearsal · Simulated QR Ph' }}</span>
+        <span class="permit-admin__pill">Simulated QR Ph</span>
     </div>
     @if (config('permit-walkthrough.preview'))
         @if ($canLaunchWalkthrough)

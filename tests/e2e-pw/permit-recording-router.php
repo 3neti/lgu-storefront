@@ -33,8 +33,13 @@ if ($_SERVER['REQUEST_URI'] === '/__recording_identity') {
 
 $path = parse_url($_SERVER['REQUEST_URI'], PHP_URL_PATH);
 $public = realpath(__DIR__.'/../../public');
-$file = realpath($public.$path);
-if ($path !== '/' && $file && str_starts_with($file, $public.DIRECTORY_SEPARATOR) && is_file($file)) {
+$runtime = getenv('PERMIT_WALKTHROUGH_RUNTIME_ROOT');
+$documentRoot = $runtime ? $_SERVER['DOCUMENT_ROOT'] : $public;
+$uploadedAssets = $runtime ? realpath($runtime.'/storage/app/public') : false;
+$file = realpath($documentRoot.$path);
+if ($path !== '/' && $file && (str_starts_with($file, $public.DIRECTORY_SEPARATOR)
+    || ($uploadedAssets && str_starts_with($file, $uploadedAssets.DIRECTORY_SEPARATOR)))
+    && is_file($file)) {
     return false;
 }
 

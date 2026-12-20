@@ -240,6 +240,7 @@ async function verifyMeasuredInvoice({ owner, id }, scenario, directory) {
     await fs.mkdir(output, { recursive: true });
     const browserViewer = !!process.env.PERMIT_COMPANION_VIEW_SOCKET;
     const browser = await chromium.launch({
+        executablePath: process.env.PERMIT_WALKTHROUGH_CHROMIUM || undefined,
         headless: companion.mode !== 'manual' || browserViewer,
         ...(browserViewer ? {} : { slowMo: measured ? 65 : 130 }),
     });
@@ -346,6 +347,12 @@ async function verifyMeasuredInvoice({ owner, id }, scenario, directory) {
             await preparer.screenshot({ path: path.join(output, 'Permit template draft.png') });
         }
         const specimen = link(preparer, /Open specimen PDF/).first();
+        try {
+            await specimen.waitFor({ timeout: 10000 });
+        } catch (error) {
+            const notices = await preparer.getByRole('alert').allTextContents();
+            throw new Error('Permit template draft did not appear: ' + notices.join(' '), { cause: error });
+        }
         const preview = await preparer.context().request.get(new URL(await specimen.getAttribute('href'), base).href);
         assert.equal(preview.status(), 200);
         await fs.writeFile(path.join(output, riverglen ? 'Riverglen template specimen.pdf' : 'Ipil design specimen.pdf'), await preview.body());
@@ -750,7 +757,8 @@ async function verifyMeasuredInvoice({ owner, id }, scenario, directory) {
             assert.ok(receiptText.includes(number));
         }
         execFileSync('pdftoppm', ['-r','220','-png','-f','1','-l','1','-singlefile',issuedPath,output + '/Permit QR check']);
-        const qr = execFileSync('zbarimg', ['--quiet','--raw',output + '/Permit QR check.png'], {encoding:'utf8'}).trim();
+        const { width, height, data } = require('pngjs').PNG.sync.read(await fs.readFile(output + '/Permit QR check.png'));
+        const qr = require('jsqr')(new Uint8ClampedArray(data), width, height)?.data;
         const verification = new URL(qr);
         assert.equal(verification.origin, base);
         assert.match(verification.pathname, /^\/permits\/verify\/[a-f0-9]{32}$/);

@@ -12,7 +12,7 @@ use Webkul\Core\Http\Middleware\PreventSessionRevival;
 use Webkul\Core\Http\Middleware\SecureHeaders;
 use Webkul\Installer\Http\Middleware\CanInstall;
 
-return Application::configure(basePath: dirname(__DIR__))
+$app = Application::configure(basePath: dirname(__DIR__))
     ->withRouting(
         web: __DIR__.'/../routes/web.php',
         commands: __DIR__.'/../routes/console.php',
@@ -62,3 +62,18 @@ return Application::configure(basePath: dirname(__DIR__))
     ->withExceptions(function (Exceptions $exceptions) {
         $exceptions->dontFlash(['signature']);
     })->create();
+
+// The hosted rehearsal runs with an empty environment and private writable paths.
+$walkthroughRoot = getenv('PERMIT_WALKTHROUGH_RUNTIME_ROOT');
+if ($walkthroughRoot !== false) {
+    if (getenv('APP_ENV') !== 'testing' || ! preg_match('#\A/(?:private/)?tmp/lgu-hosted-walkthrough\.[a-f0-9]{24}/store\.[a-zA-Z0-9]{8}\z#D', $walkthroughRoot)
+        || ! is_dir($walkthroughRoot) || is_link($walkthroughRoot)) {
+        throw new RuntimeException('Invalid hosted walkthrough runtime.');
+    }
+
+    $app->useEnvironmentPath($walkthroughRoot);
+    $app->useStoragePath($walkthroughRoot.'/storage');
+    $app->usePublicPath($walkthroughRoot.'/public');
+}
+
+return $app;

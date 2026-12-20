@@ -232,6 +232,12 @@ The published `v0.1.4` PostgreSQL rehearsal verified these results:
 
 For a disposable rehearsal, retire the test Cloud resources and temporary exact-release branch when finished. Keep the verification evidence and reviewer ZIP local and leave the live pilot inactive.
 
+### Host the walkthrough on Laravel Cloud
+
+Use an HTTPS environment with one App replica, Node and the project’s npm dependencies, Chromium, and the Poppler `pdftotext` and `pdftoppm` tools. Enable the Puppeteer build add-on to install Chromium, or set `PERMIT_WALKTHROUGH_CHROMIUM` to the executable provided by the host. Confirm the runner has enough memory alongside Bagisto before opening the demo to users. Keep both live switches off and set `PERMIT_WALKTHROUGH_HOSTED=true` on the demo environment.
+
+Launch from Guided Commissioning as a full-permission Admin. The runner inherits a small environment and uses a separate SQLite database, app key, and writable directories for each rehearsal. **Start over** replaces that rehearsal’s data and storage. **Finish** closes the session and removes the temporary server files. Capture reviewer evidence on your desktop.
+
 ### ACME Laravel Cloud MySQL demo
 
 The `acme-storefront` application runs the published `v0.1.5` release in Laravel Cloud staging in `us-east-1`. It uses a dedicated private MySQL 8.4 cluster and the `acme_storefront` database. The deployment source branch, `codex/acme-storefront-v0.1.5`, is pinned to the release commit. Remote bootstrap verified the commit and Composer lockfile before exposing the HTTPS storefront. [ACME storefront](https://acme-storefront-staging-lzhb9w.laravel.cloud) · [Bagisto Admin](https://acme-storefront-staging-lzhb9w.laravel.cloud/admin/login)

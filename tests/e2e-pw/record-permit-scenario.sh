@@ -194,7 +194,7 @@ case "${PERMIT_RECORDING_PROFILE:-}" in
         ;;
 esac
 XCHANGE_QR_ENABLED=false APP_ENV=testing APP_DEBUG=false APP_URL="$PERMIT_RECORDING_URL" DB_CONNECTION="$recording_driver" DB_URL='' DB_DATABASE="$database" SESSION_DRIVER=database CACHE_STORE=array RESPONSE_CACHE_DRIVER=array MAIL_MAILER=log QUEUE_CONNECTION="$queue_connection" \
-    php -S "127.0.0.1:$recording_port" -t public tests/e2e-pw/permit-recording-router.php > /private/tmp/lgu-permit-recording-server.log 2>&1 &
+    php -d display_errors=0 -S "127.0.0.1:$recording_port" -t "${PERMIT_WALKTHROUGH_RUNTIME_ROOT:+$PERMIT_WALKTHROUGH_RUNTIME_ROOT/}public" tests/e2e-pw/permit-recording-router.php > "${PERMIT_RECORDING_DIR:-${TMPDIR:-/tmp}}/lgu-permit-recording-server.log" 2>&1 &
 server_pid=$!
 ready=0
 for attempt in {1..50}; do

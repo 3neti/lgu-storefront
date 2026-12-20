@@ -2,10 +2,12 @@
 
 namespace App\Console\Commands;
 
+use App\Domain\BusinessPermits\PermitWalkthroughAccess;
 use App\Domain\BusinessPermits\PilotActivation;
 use Illuminate\Console\Command;
 use Illuminate\Support\Facades\File;
 use Illuminate\Support\Facades\Process;
+use Symfony\Component\Process\ExecutableFinder;
 
 class ServePermitWalkthrough extends Command
 {
@@ -15,10 +17,22 @@ class ServePermitWalkthrough extends Command
 
     public function handle(PilotActivation $pilot): int
     {
-        if (! app()->environment('local') || config('services.x_change_qr.enabled') || $pilot->current()) {
-            $this->error('The walkthrough requires a local environment with the live pilot and live QR Ph off.');
+        $hosted = PermitWalkthroughAccess::hosted();
+        if ((! app()->environment('local') && ! $hosted) || config('services.x_change_qr.enabled') || $pilot->current()) {
+            $this->error('Enable a rehearsal environment with the live pilot and live QR Ph off.');
 
             return self::FAILURE;
+        }
+
+        $chromium = config('permit-workflow.walkthrough_chromium');
+        if ($hosted && ! app()->environment('local')) {
+            $finder = new ExecutableFinder;
+            $chromium ??= $finder->find('chromium') ?? $finder->find('chromium-browser') ?? $finder->find('google-chrome');
+            if (! $chromium || ! is_executable($chromium)) {
+                $this->error('Hosted walkthrough mode requires an installed Chromium executable.');
+
+                return self::FAILURE;
+            }
         }
 
         File::ensureDirectoryExists(storage_path('app/private'), 0700);
@@ -29,6 +43,7 @@ class ServePermitWalkthrough extends Command
             return self::FAILURE;
         }
 
+        $runtime = null;
         try {
             if (! flock($lock, LOCK_EX | LOCK_NB)) {
                 $this->info('The Walkthrough Companion is already running.');
@@ -36,10 +51,30 @@ class ServePermitWalkthrough extends Command
                 return self::SUCCESS;
             }
 
+            $command = ['bash', base_path('bin/lgu-permit-walkthrough'), 'browser'];
+            $discovery = storage_path('app/private/walkthrough-viewer-url');
+            if ($hosted) {
+                $runtime = '/tmp/lgu-hosted-walkthrough.'.bin2hex(random_bytes(12));
+                if (! mkdir($runtime, 0700)) {
+                    $this->error('Could not create private rehearsal storage.');
+
+                    return self::FAILURE;
+                }
+                $command = [
+                    'env', '-i', 'PATH='.(getenv('PATH') ?: '/usr/local/bin:/usr/bin:/bin'),
+                    'APP_ENV=testing', 'XCHANGE_QR_ENABLED=false',
+                    'PERMIT_WALKTHROUGH_HOSTED_ROOT='.$runtime,
+                    'PERMIT_RECORDING_DIR='.$runtime.'/evidence',
+                    'PERMIT_COMPANION_DISCOVERY_FILE='.$discovery,
+                    'PERMIT_WALKTHROUGH_CHROMIUM='.($chromium ?: ''),
+                    ...$command,
+                ];
+            }
+
             $viewer = Process::path(base_path())
-                ->env(['PERMIT_COMPANION_DISCOVERY_FILE' => storage_path('app/private/walkthrough-viewer-url')])
+                ->env(['PERMIT_COMPANION_DISCOVERY_FILE' => $discovery])
                 ->forever()
-                ->start(['bash', base_path('bin/lgu-permit-walkthrough'), 'browser'], fn ($type, $output) => $this->output->write($output));
+                ->start($command, fn ($type, $output) => $this->output->write($output));
 
             if (extension_loaded('pcntl')) {
                 $this->trap([SIGINT, SIGTERM], function (int $signal) use ($viewer): void {
@@ -51,6 +86,9 @@ class ServePermitWalkthrough extends Command
 
             return $viewer->wait()->exitCode();
         } finally {
+            if ($runtime !== null) {
+                File::deleteDirectory($runtime);
+            }
             fclose($lock);
         }
     }

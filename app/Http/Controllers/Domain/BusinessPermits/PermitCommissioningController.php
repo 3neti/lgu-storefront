@@ -51,8 +51,8 @@ class PermitCommissioningController
         $staffReady = $commissioning->hasIndependentAssessmentActors();
         $readiness = $draft || $published ? $commissioning->readiness($draft ?? $published) : [];
         $activePilot = $pilot->current();
-        if (app()->environment('local') && config('permit-workflow.walkthrough_preview')
-            && $request->getHost() === 'lgu.test' && ! $activePilot && ! config('services.x_change_qr.enabled')) {
+        $canLaunchWalkthrough = PermitWalkthroughAccess::allows($request, (bool) $activePilot);
+        if ($canLaunchWalkthrough) {
             config([
                 'permit-walkthrough.actions' => PermitWalkthroughActions::load(config('permit-workflow.walkthrough_actions_file')),
                 'permit-walkthrough.preview' => true,
@@ -73,7 +73,7 @@ class PermitCommissioningController
             'draft', 'published', 'definitions', 'activeClassifications', 'productCount', 'officeCount',
             'roleCount', 'staffReady', 'readiness', 'activePilot', 'renewal', 'projectServices', 'projectSettings'
         ) + [
-            'canLaunchWalkthrough' => PermitWalkthroughAccess::allows($request, (bool) $activePilot),
+            'canLaunchWalkthrough' => $canLaunchWalkthrough,
         ] + $this->selectedCommissioningInputs());
     }
 
@@ -88,7 +88,7 @@ class PermitCommissioningController
         // Herd's web process may not share the CLI tool paths configured for the user.
         [$shell, $flags] = PHP_OS_FAMILY === 'Darwin' ? ['/bin/zsh', '-lic'] : ['/bin/bash', '-lc'];
         $result = Process::path(base_path())->timeout(10)->run([
-            $shell, $flags, 'umask 077; nohup php artisan permits:walkthrough </dev/null >>"$1" 2>&1 &',
+            $shell, $flags, 'umask 077; nohup php artisan permits:walkthrough </dev/null >"$1" 2>&1 &',
             'permit-walkthrough', storage_path('app/private/walkthrough-launch.log'),
         ]);
 
