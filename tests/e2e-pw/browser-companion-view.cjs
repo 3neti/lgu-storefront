@@ -6,6 +6,11 @@ const os = require('node:os');
 const path = require('node:path');
 const { spawn } = require('node:child_process');
 
+const Companion = require('./walkthrough-companion.cjs');
+
+// Reject invalid script order and assets before advertising a browser session.
+new Companion('manual');
+
 const view = fs.readFileSync(path.join(__dirname, 'browser-companion-view.html'));
 const privateDirectory = fs.mkdtempSync(path.join(os.tmpdir(), 'lgu-companion-view.'));
 const socketPath = path.join(privateDirectory, 'view.sock');
@@ -48,6 +53,7 @@ function start(port) {
                     'X-Walkthrough-Transition': result.headers['x-walkthrough-transition'] || '',
                     'X-Walkthrough-Title': result.headers['x-walkthrough-title'] || '',
                     'X-Walkthrough-Actor': result.headers['x-walkthrough-actor'] || '',
+                    'X-Walkthrough-Controls': result.headers['x-walkthrough-controls'] || '',
                     'X-Walkthrough-Tutorial': result.headers['x-walkthrough-tutorial'] || '',
                 }),
             });

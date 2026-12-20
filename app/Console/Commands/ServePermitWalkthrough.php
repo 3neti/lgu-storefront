@@ -52,6 +52,13 @@ class ServePermitWalkthrough extends Command
             }
 
             $command = ['bash', base_path('bin/lgu-permit-walkthrough'), 'browser'];
+            $script = config('permit-workflow.walkthrough_script');
+            if (! is_string($script) || ! preg_match('/\A[a-z][a-z0-9.-]*\.yaml\z/D', $script)
+                || ! is_file(base_path('tests/Fixtures/blank-store-commissioning/'.$script))) {
+                $this->error('Select a YAML script from the walkthrough fixture directory.');
+
+                return self::FAILURE;
+            }
             $discovery = storage_path('app/private/walkthrough-viewer-url');
             if ($hosted) {
                 $runtime = '/tmp/lgu-hosted-walkthrough.'.bin2hex(random_bytes(12));
@@ -65,6 +72,7 @@ class ServePermitWalkthrough extends Command
                     'APP_ENV=testing', 'XCHANGE_QR_ENABLED=false',
                     'PERMIT_WALKTHROUGH_HOSTED_ROOT='.$runtime,
                     'PERMIT_RECORDING_DIR='.$runtime.'/evidence',
+                    'PERMIT_COMPANION_SCRIPT='.$script,
                     'PERMIT_COMPANION_DISCOVERY_FILE='.$discovery,
                     'PERMIT_WALKTHROUGH_CHROMIUM='.($chromium ?: ''),
                     ...$command,
@@ -72,7 +80,7 @@ class ServePermitWalkthrough extends Command
             }
 
             $viewer = Process::path(base_path())
-                ->env(['PERMIT_COMPANION_DISCOVERY_FILE' => $discovery])
+                ->env(['PERMIT_COMPANION_DISCOVERY_FILE' => $discovery, 'PERMIT_COMPANION_SCRIPT' => $script])
                 ->forever()
                 ->start($command, fn ($type, $output) => $this->output->write($output));
 

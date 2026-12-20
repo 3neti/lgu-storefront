@@ -164,6 +164,7 @@ class PermitCommissioningController
                 'X-Walkthrough-Transition' => $upstream->header('X-Walkthrough-Transition'),
                 'X-Walkthrough-Title' => $upstream->header('X-Walkthrough-Title'),
                 'X-Walkthrough-Actor' => $upstream->header('X-Walkthrough-Actor'),
+                'X-Walkthrough-Controls' => $upstream->header('X-Walkthrough-Controls'),
                 'X-Walkthrough-Tutorial' => $upstream->header('X-Walkthrough-Tutorial'),
             ]);
         }

@@ -52,7 +52,7 @@ const Companion = require('./walkthrough-companion.cjs');
                 reject(new Error('The viewer exited before startup.'));
             });
         });
-        browser = await chromium.launch();
+        browser = await chromium.launch({ headless: process.env.PERMIT_COMPANION_HEADED !== '1' });
         const context = await browser.newContext();
         let page = await context.newPage();
         if (authenticated) {
@@ -94,7 +94,9 @@ const Companion = require('./walkthrough-companion.cjs');
         } else {
             await page.goto(url);
         }
-        const steps = new Companion('manual').steps;
+        const script = new Companion('manual');
+        const steps = script.steps;
+        const expectedAmount = (script.inputs.amountMinor / 100).toFixed(2);
         for (const step of steps) {
             await page.locator('[role="status"][data-step="' + step.id + '"]').waitFor({ timeout: 90000 });
             if (step.id === 'welcome') {
@@ -124,17 +126,19 @@ const Companion = require('./walkthrough-companion.cjs');
                 await page.getByText('Step guidance', { exact: true }).click();
             }
             assert.equal(await page.locator('#guidance-text').innerText(), step.tutorial);
-            if (step.id === 'catalogue') {
-                await page.getByRole('button', { name: 'Start over', exact: true }).click();
-                await page.getByText('Discard this rehearsal store and start with a fresh one?', { exact: true }).waitFor();
-                await page.getByRole('button', { name: 'Cancel', exact: true }).click();
+            if (step.next.action === 'catalogue' && step.ui.controls.show_restart) {
+                await page.getByRole('button', { name: step.ui.controls.restart, exact: true }).click();
+                await page.getByText(step.ui.controls.confirmation, { exact: true }).waitFor();
+                await page.getByRole('button', { name: step.ui.controls.cancel, exact: true }).click();
                 assert.equal((await readdir(evidence)).length, 1);
-                assert.equal(await page.locator('[data-step="catalogue"]').count(), 1);
+                assert.equal(await page.locator('[data-step="' + step.id + '"]').count(), 1);
             }
-            if (step.id !== 'finished') await page.getByRole('button', { name: 'Next', exact: true }).click();
+            assert.equal(await page.locator('#next').innerText(),
+                step.next.action === 'finished' ? step.ui.controls.finish : step.ui.controls.next);
+            if (step.next.action !== 'finished') await page.locator('#next').click();
             if (step.id === 'welcome') {
                 await page.getByRole('status').getByText('Blank Bagisto catalogue', { exact: true }).waitFor();
-                assert.equal(await page.getByRole('button', { name: 'Next', exact: true }).isEnabled(), false);
+                assert.equal(await page.locator('#next').isEnabled(), false);
             }
             if (step.id === 'staffing') {
                 await page.getByRole('status').getByText('Municipal services storefront', { exact: true }).waitFor();
@@ -142,23 +146,24 @@ const Companion = require('./walkthrough-companion.cjs');
         }
         const [run] = await readdir(evidence);
         const receipt = path.join(evidence, run, 'Staff workflow receipt.pdf');
-        assert.match(execFileSync('pdftotext', [receipt, '-'], { encoding: 'utf8' }), /PHP 300\.00/);
+        assert.ok(execFileSync('pdftotext', [receipt, '-'], { encoding: 'utf8' }).includes('PHP ' + expectedAmount));
         const permit = await readFile(path.join(evidence, run, 'Staff workflow permit.pdf'));
         assert.equal(permit.subarray(0, 5).toString(), '%PDF-');
         assert.match(output, /Both sample supporting PDFs were saved with the signed application/);
         assert.match(output, /approved assessment, Bagisto order, and single paid invoice line reconcile/);
-        assert.match(output, /₱300\.00 confirmed, receipt and permit downloads, public verification, and cross-account denial/);
+        assert.ok(output.includes('₱' + expectedAmount + ' confirmed, receipt and permit downloads, public verification, and cross-account denial'));
 
-        await page.getByRole('button', { name: 'Start over', exact: true }).click();
-        await page.getByRole('button', { name: 'Cancel', exact: true }).click();
+        const controls = steps.at(-1).ui.controls;
+        await page.getByRole('button', { name: controls.restart, exact: true }).click();
+        await page.getByRole('button', { name: controls.cancel, exact: true }).click();
         assert.equal((await readdir(evidence)).length, 1);
-        await page.getByRole('button', { name: 'Start over', exact: true }).click();
-        await page.getByRole('button', { name: 'Confirm start over' }).click();
-        await page.locator('[role="status"][data-step="welcome"]').waitFor({ timeout: 90000 });
+        await page.getByRole('button', { name: controls.restart, exact: true }).click();
+        await page.getByRole('button', { name: controls.confirm, exact: true }).click();
+        await page.locator('[role="status"][data-step="' + steps[0].id + '"]').waitFor({ timeout: 90000 });
         assert.equal(await page.url(), url);
         assert.equal((await readdir(evidence)).length, 2);
         assert.equal((await readFile(receipt)).subarray(0, 5).toString(), '%PDF-');
-        console.log('PASS: Browser Companion completed ₱300.00 and Start over returned to a fresh store at the same URL.');
+        console.log('PASS: Browser Companion completed ₱' + expectedAmount + ' and Start over returned to a fresh store at the same URL.');
         console.log('Local evidence: ' + evidence);
     } catch (error) {
         console.error(output.split('\n').slice(-28).join('\n'));

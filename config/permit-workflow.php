@@ -6,6 +6,7 @@ return [
     'instant' => [],
     'walkthrough_hosted' => env('PERMIT_WALKTHROUGH_HOSTED', false),
     'walkthrough_chromium' => env('PERMIT_WALKTHROUGH_CHROMIUM', env('PUPPETEER_EXECUTABLE_PATH')),
+    'walkthrough_script' => env('PERMIT_COMPANION_SCRIPT', 'companion.yaml'),
     'walkthrough_preview' => env('PERMIT_WALKTHROUGH_PREVIEW', false),
     'walkthrough_actions_file' => env('PERMIT_WALKTHROUGH_ACTIONS'),
     'simulation' => [

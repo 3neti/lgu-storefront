@@ -44,6 +44,8 @@
     const guidanceHeading = document.querySelector('#guidance-heading');
     const guidanceText = document.querySelector('#guidance-text');
     let step;
+    let finalStep = false;
+    let guidanceInitialized = false;
     let submitting = false;
     let busy = Promise.resolve();
     let pendingMovement;
@@ -60,7 +62,7 @@
     next.onclick = () => {
         submitting = next.disabled = true;
         status.textContent = 'Opening the next step…';
-        send({ action: step === 'finished' ? 'finish' : 'next' });
+        send({ action: finalStep ? 'finish' : 'next' });
         refreshSoon();
     };
     restart.onclick = () => { confirm.hidden = false; };
@@ -120,7 +122,20 @@
             }
             if (current !== step) submitting = false;
             step = current;
-            next.textContent = step === 'finished' ? 'Finish' : 'Next';
+            const config = response.headers.get('X-Walkthrough-Controls');
+            const controls = config ? JSON.parse(decodeURIComponent(config)) : {};
+            finalStep = controls.final ?? step === 'finished';
+            next.textContent = finalStep ? controls.finish ?? 'Finish' : controls.next ?? 'Next';
+            restart.textContent = controls.restart ?? 'Start over';
+            if (controls.confirmation) {
+                confirm.querySelector('p').textContent = controls.confirmation;
+                document.querySelector('#confirm-restart').textContent = controls.confirm;
+                document.querySelector('#cancel-restart').textContent = controls.cancel;
+            }
+            if (!guidanceInitialized) {
+                guidance.open = !!controls.guidance_open;
+                guidanceInitialized = true;
+            }
             next.disabled = submitting;
             restart.disabled = submitting;
             restart.hidden = response.headers.get('X-Walkthrough-Reset') !== 'true';

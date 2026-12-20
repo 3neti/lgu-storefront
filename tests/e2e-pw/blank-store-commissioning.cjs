@@ -137,7 +137,7 @@ async function publishFeeRevision(page, fixture, name, captureDirectory) {
             manifest.amountMinor = draft.categories[category].components['mayors-permit'].minor;
             assert.ok(Number.isSafeInteger(manifest.amountMinor) && manifest.amountMinor > 0, 'Enter a positive whole number of centavos in the fee YAML.');
             if (companion.mode === 'verify') {
-                assert.equal(manifest.amountMinor, process.env.PERMIT_COMPANION_EDIT_FEE === '1' ? 32500 : 30000);
+                assert.equal(manifest.amountMinor, companion.inputs.amountMinor + (process.env.PERMIT_COMPANION_EDIT_FEE === '1' ? 2500 : 0));
             }
             amount = pesos(manifest.amountMinor);
         }
@@ -266,131 +266,164 @@ async function verifyMeasuredInvoice({ owner, id }, scenario, directory) {
             console.error('IMPORT HTTP', response.status(), new URL(response.url()).pathname,
                 String(error.message || '').slice(0, 400));
         });
-        await preparer.goto(base + '/admin/catalog/products');
-        await preparer.locator('#app[data-v-app]').waitFor({state:'attached'});
-        await preparer.screenshot({path: output + '/00 Blank Bagisto catalogue.png'});
-        await companion.preview(preparer, 'Blank Bagisto catalogue');
-        await preparer.goto(base + '/admin/settings/data-transfer/imports/create');
-        await preparer.locator('#app[data-v-app]').waitFor({state:'attached'});
-        await preparer.locator('select[name="type"]').selectOption('products');
-        await preparer.locator('label:has(> input[name="image_source"][value="url"])').click();
-        await preparer.locator('input[name="file"]').setInputFiles(input('catalogue'));
-        await preparer.locator('select[name="action"]').selectOption('append');
-        await preparer.locator('select[name="validation_strategy"]').selectOption('stop-on-errors');
-        await fill(preparer, 'allowed_errors', '0');
-        await fill(preparer, 'field_separator', ',');
-        await advance(preparer, 'catalogue', () => button(preparer, 'Import').click());
-        await button(preparer, /^Agree$/).click();
-        await preparer.waitForURL('**/data-transfer/imports/import/*');
-        try { await preparer.getByText('Congratulations! Your import was successful.').waitFor({timeout:60000}); } catch(e) { await preparer.screenshot({path:output + '/Import diagnostic.png'}); throw new Error(preparer.url() + '\n' + (await preparer.locator('body').innerText()).slice(0,5000), {cause:e}); }
-        await preparer.screenshot({path: output + '/00b Product catalogue imported.png'});
-        await companion.preview(preparer, 'Catalogue import completed');
-
-        await preparer.goto(base + '/admin/permit-workflow/starters');
-        await preparer.locator('#app[data-v-app]').waitFor({state:'attached'});
-        await fill(preparer, 'municipality', municipality);
-        await button(preparer, 'Preview starter import').click();
-        await advance(preparer, 'starter-roles', () => button(preparer, 'Confirm starter import').click());
-        await preparer.waitForLoadState();
-        await preparer.screenshot({path: output + '/00bb Starter offices and roles.png'});
-        await companion.preview(preparer, 'Starter offices and roles imported');
-
-        if (handoff) {
-            await preparer.goto(base + '/admin/permit-workflow/guide');
-            await link(preparer, 'Lines of Business').click();
-            await preparer.locator('[name="workbook"]').setInputFiles(input('invalidWorkbook'));
+        let publication;
+        const catalogue = async () => {
+            await preparer.goto(base + '/admin/catalog/products');
+            await preparer.locator('#app[data-v-app]').waitFor({state:'attached'});
+            await preparer.screenshot({path: output + '/00 Blank Bagisto catalogue.png'});
+            await companion.preview(preparer, 'Blank Bagisto catalogue');
+            await preparer.goto(base + '/admin/settings/data-transfer/imports/create');
+            await preparer.locator('#app[data-v-app]').waitFor({state:'attached'});
+            await preparer.locator('select[name="type"]').selectOption('products');
+            await preparer.locator('label:has(> input[name="image_source"][value="url"])').click();
+            await preparer.locator('input[name="file"]').setInputFiles(input('catalogue'));
+            await preparer.locator('select[name="action"]').selectOption('append');
+            await preparer.locator('select[name="validation_strategy"]').selectOption('stop-on-errors');
+            await fill(preparer, 'allowed_errors', '0');
+            await fill(preparer, 'field_separator', ',');
+            await advance(preparer, 'catalogue', () => button(preparer, 'Import').click());
+            await button(preparer, /^Agree$/).click();
+            await preparer.waitForURL('**/data-transfer/imports/import/*');
+            try { await preparer.getByText('Congratulations! Your import was successful.').waitFor({timeout:60000}); } catch(e) { await preparer.screenshot({path:output + '/Import diagnostic.png'}); throw new Error(preparer.url() + '\n' + (await preparer.locator('body').innerText()).slice(0,5000), {cause:e}); }
+            await preparer.screenshot({path: output + '/00b Product catalogue imported.png'});
+            await companion.preview(preparer, 'Catalogue import completed');
+        };
+        const starters = async () => {
+            await preparer.goto(base + '/admin/permit-workflow/starters');
+            await preparer.locator('#app[data-v-app]').waitFor({state:'attached'});
+            await fill(preparer, 'municipality', municipality);
+            await button(preparer, 'Preview starter import').click();
+            await advance(preparer, 'starter-roles', () => button(preparer, 'Confirm starter import').click());
+            await preparer.waitForLoadState();
+            await preparer.screenshot({path: output + '/00bb Starter offices and roles.png'});
+            await companion.preview(preparer, 'Starter offices and roles imported');
+        };
+        const classifications = async () => {
+            if (handoff) {
+                await preparer.goto(base + '/admin/permit-workflow/guide');
+                await link(preparer, 'Lines of Business').click();
+                await preparer.locator('[name="workbook"]').setInputFiles(input('invalidWorkbook'));
+                await button(preparer, 'Preview workbook').click();
+                await preparer.getByRole('alert').getByText(/Row 2 .*status/).waitFor();
+                await preparer.getByText('No classifications have been added.', { exact: true }).waitFor();
+                assert.equal(await button(preparer, 'Apply reviewed import').count(), 0);
+                await preparer.screenshot({ path: output + '/Invalid workbook rejected.png' });
+            } else {
+                await preparer.goto(base + '/admin/permit-workflow/lines-of-business');
+            }
+            await preparer.locator('[name="workbook"]').setInputFiles(input('classifications'));
             await button(preparer, 'Preview workbook').click();
-            await preparer.getByRole('alert').getByText(/Row 2 .*status/).waitFor();
-            await preparer.getByText('No classifications have been added.', { exact: true }).waitFor();
-            assert.equal(await button(preparer, 'Apply reviewed import').count(), 0);
-            await preparer.screenshot({ path: output + '/Invalid workbook rejected.png' });
-        } else {
-            await preparer.goto(base + '/admin/permit-workflow/lines-of-business');
-        }
-        await preparer.locator('[name="workbook"]').setInputFiles(input('classifications'));
-        await button(preparer, 'Preview workbook').click();
-        await preparer.getByRole('heading', {name:'Review proposed changes'}).waitFor();
-        const alreadySeeded = process.env.PERMIT_RECORDING_FRESH_BOOTSTRAP === '1'
-            ? ['MAYOR-EGG-DEALER', 'MAYOR-FRESH-FISH-RETAILER'] : [];
-        const importTable = preparer.getByRole('table').filter({ has: preparer.getByRole('columnheader', { name: 'Workbook name' }) });
-        assert.equal(await importTable.getByRole('cell', {name:'Create',exact:true}).count(), manifest.classificationCount - alreadySeeded.length);
-        for (const code of alreadySeeded) {
-            const row = importTable.getByRole('row').filter({ has: preparer.getByRole('cell', { name: code, exact: true }) });
-            assert.equal(await row.getByRole('cell', { name: 'Create', exact: true }).count(), 0);
-            assert.equal(await row.count(), 1);
-        }
-        await preparer.screenshot({path:output + '/00bc Classification import preview.png'});
-        await advance(preparer, 'classifications', () => button(preparer, 'Apply reviewed import').click());
-        await preparer.getByText('Reviewed classifications imported.', {exact:true}).waitFor();
-        const publication = await publishWorkflow(preparer, base, 'Staff review · Ipil rehearsal', 'staff_permit', 2, output, () => publishedV3.replaceAll('\r\n', '\n'), municipality, advance);
+            await preparer.getByRole('heading', {name:'Review proposed changes'}).waitFor();
+            const alreadySeeded = process.env.PERMIT_RECORDING_FRESH_BOOTSTRAP === '1'
+                ? ['MAYOR-EGG-DEALER', 'MAYOR-FRESH-FISH-RETAILER'] : [];
+            const importTable = preparer.getByRole('table').filter({ has: preparer.getByRole('columnheader', { name: 'Workbook name' }) });
+            assert.equal(await importTable.getByRole('cell', {name:'Create',exact:true}).count(), manifest.classificationCount - alreadySeeded.length);
+            for (const code of alreadySeeded) {
+                const row = importTable.getByRole('row').filter({ has: preparer.getByRole('cell', { name: code, exact: true }) });
+                assert.equal(await row.getByRole('cell', { name: 'Create', exact: true }).count(), 0);
+                assert.equal(await row.count(), 1);
+            }
+            await preparer.screenshot({path:output + '/00bc Classification import preview.png'});
+            await advance(preparer, 'classifications', () => button(preparer, 'Apply reviewed import').click());
+            await preparer.getByText('Reviewed classifications imported.', {exact:true}).waitFor();
+        };
+        const workflow = async () => {
+            publication = await publishWorkflow(preparer, base, 'Staff review · Ipil rehearsal', 'staff_permit', 2, output, () => publishedV3.replaceAll('\r\n', '\n'), municipality, advance);
+        };
+        const fees = async () => {
+            if (!measured) await publishFeeRevision(preparer, input('feeRules'), municipality + ' · Micro industry', output);
+        };
+        const template = async () => {
+            await preparer.goto(base + '/admin/permit-workflow/templates');
+            await preparer.locator('#app[data-v-app]').waitFor({state:'attached'});
+            const artwork = input(companion.assets('template').artwork ?? 'permitArtwork');
+            const imageArtwork = /\.(png|jpe?g)$/i.test(artwork);
+            if (!imageArtwork && (riverglen || artwork !== path.resolve(__dirname, '../../resources/reference/permit-designs/ipil-reference-artwork.pdf'))) {
+                await preparer.locator('#permit-template-name').fill(templateName);
+                await preparer.locator('#permit-template-background').setInputFiles(artwork);
+                await button(preparer, 'Save draft').click();
+            } else {
+                if (imageArtwork) {
+                    await preparer.locator('#ipil-artwork-preview').click();
+                    await preparer.locator('#ipil-template-image').setInputFiles(artwork);
+                    await preparer.locator('#ipil-artwork-preview img[src^="blob:"]').waitFor();
+                    await preparer.keyboard.press('Escape');
+                }
+                await preparer.locator('#ipil-signature-preview').click();
+                await preparer.locator('#ipil-merge-preview[open]').waitFor();
+                const signature = companion.assets('template').signature;
+                if (signature) {
+                    await preparer.locator('#ipil-signature-image').setInputFiles(input(signature));
+                    await preparer.locator('#ipil-signature-preview img[src^="blob:"]').waitFor();
+                }
+                await preparer.screenshot({path: output + '/01aa Synthetic signature preview.png'});
+                await preparer.keyboard.press('Escape');
+                if (signature || imageArtwork) {
+                    await button(preparer, 'Merge and preview PDF').click();
+                    await preparer.locator('#ipil-merge-preview[open] iframe[src^="blob:"]').waitFor();
+                    await preparer.screenshot({ path: output + '/01ab Specimen with scripted artwork and signature.png' });
+                    await preparer.keyboard.press('Escape');
+                }
+                await preparer.getByText('View field map', {exact:false}).first().click();
+                await preparer.locator('#ipil-layout-name').fill(templateName);
+                await button(preparer, 'Save layout as draft').click();
+            }
+            const templateRow = preparer.getByRole('row').filter({ hasText: templateName });
+            if (handoff) {
+                await templateRow.getByRole('cell', { name: 'Draft', exact: true }).waitFor();
+                await preparer.getByText('Issuance uses the built-in permit layout.', { exact: true }).waitFor();
+                await preparer.screenshot({ path: path.join(output, 'Permit template draft.png') });
+            }
+            const specimen = link(preparer, /Open specimen PDF/).first();
+            try {
+                await specimen.waitFor({ timeout: 10000 });
+            } catch (error) {
+                const notices = await preparer.getByRole('alert').allTextContents();
+                throw new Error('Permit template draft did not appear: ' + notices.join(' '), { cause: error });
+            }
+            const preview = await preparer.context().request.get(new URL(await specimen.getAttribute('href'), base).href);
+            assert.equal(preview.status(), 200);
+            await fs.writeFile(path.join(output, riverglen ? 'Riverglen template specimen.pdf' : 'Ipil design specimen.pdf'), await preview.body());
+            await preparer.locator('#app[data-v-app]').waitFor({state:'attached'});
+            await preparer.locator('[name="reviewed"]').check();
+            await advance(preparer, 'template', () => button(preparer, /^Publish$/).click());
+            if (handoff) {
+                await templateRow.getByRole('cell', { name: 'Published', exact: true }).waitFor();
+                await preparer.getByText('Issuance uses the built-in permit layout.', { exact: true }).waitFor();
+                await preparer.screenshot({ path: path.join(output, 'Permit template published before selection.png') });
+            }
+            await button(preparer, /Use for issuance/).click();
+            if (handoff) await templateRow.getByRole('cell', { name: 'Selected', exact: true }).waitFor();
+            await preparer.getByText('Template selected for new permit issuance.').waitFor();
+            await preparer.getByText(/Version #\d+ is selected for issuance/).waitFor();
+            await preparer.screenshot({path: output + '/01a Permit template commissioned.png'});
+        };
+        const questions = async () => {
+            await preparer.goto(base + '/admin/permit-workflow/questions');
+            await preparer.locator('[name="workbook"]').setInputFiles(input('questions'));
+            await fill(preparer, 'name', 'Staff recording questions');
+            await button(preparer, 'Import as draft').click();
+            await preparer.locator('#app[data-v-app]').waitFor({state:'attached'});
+            const questionRow = preparer.getByRole('listitem').filter({ hasText: 'Staff recording questions' });
+            if (handoff) await questionRow.getByText('Draft', { exact: true }).waitFor();
+            await preparer.locator('[name="reviewed"]').check();
+            await preparer.screenshot({ path: output + '/01b Review imported application questions.png' });
+            await advance(preparer, 'questions', () => button(preparer, 'Publish question revision').click());
+            if (handoff) {
+                await questionRow.getByText('Published', { exact: true }).waitFor();
+                await preparer.getByText('Choose a published revision to display questions on the storefront.', { exact: true }).waitFor();
+                await preparer.screenshot({ path: path.join(output, 'Questions published before selection.png') });
+            }
+            try { await button(preparer, 'Use on storefront').click({timeout:7000}); } catch (e) { throw new Error((await preparer.locator('main').first().innerText().catch(() => preparer.locator('body').innerText())).slice(0,3000), { cause:e }); }
 
-        if (!measured) await publishFeeRevision(preparer, input('feeRules'), municipality + ' · Micro industry', output);
-
-        await preparer.goto(base + '/admin/permit-workflow/templates');
-        await preparer.locator('#app[data-v-app]').waitFor({state:'attached'});
-        if (riverglen) {
-            await preparer.locator('#permit-template-name').fill(templateName);
-            await preparer.locator('#permit-template-background').setInputFiles(input('permitArtwork'));
-            await button(preparer, 'Save draft').click();
-        } else {
-            await preparer.locator('#ipil-signature-preview').click();
-            await preparer.locator('#ipil-merge-preview[open]').waitFor();
-            await preparer.screenshot({path: output + '/01aa Synthetic signature preview.png'});
-            await preparer.keyboard.press('Escape');
-            await preparer.getByText('View field map', {exact:false}).first().click();
-            await preparer.locator('#ipil-layout-name').fill(templateName);
-            await button(preparer, 'Save layout as draft').click();
-        }
-        const templateRow = preparer.getByRole('row').filter({ hasText: templateName });
-        if (handoff) {
-            await templateRow.getByRole('cell', { name: 'Draft', exact: true }).waitFor();
-            await preparer.getByText('Issuance uses the built-in permit layout.', { exact: true }).waitFor();
-            await preparer.screenshot({ path: path.join(output, 'Permit template draft.png') });
-        }
-        const specimen = link(preparer, /Open specimen PDF/).first();
-        try {
-            await specimen.waitFor({ timeout: 10000 });
-        } catch (error) {
-            const notices = await preparer.getByRole('alert').allTextContents();
-            throw new Error('Permit template draft did not appear: ' + notices.join(' '), { cause: error });
-        }
-        const preview = await preparer.context().request.get(new URL(await specimen.getAttribute('href'), base).href);
-        assert.equal(preview.status(), 200);
-        await fs.writeFile(path.join(output, riverglen ? 'Riverglen template specimen.pdf' : 'Ipil design specimen.pdf'), await preview.body());
-        await preparer.locator('#app[data-v-app]').waitFor({state:'attached'});
-        await preparer.locator('[name="reviewed"]').check();
-        await advance(preparer, 'template', () => button(preparer, /^Publish$/).click());
-        if (handoff) {
-            await templateRow.getByRole('cell', { name: 'Published', exact: true }).waitFor();
-            await preparer.getByText('Issuance uses the built-in permit layout.', { exact: true }).waitFor();
-            await preparer.screenshot({ path: path.join(output, 'Permit template published before selection.png') });
-        }
-        await button(preparer, /Use for issuance/).click();
-        if (handoff) await templateRow.getByRole('cell', { name: 'Selected', exact: true }).waitFor();
-        await preparer.getByText('Template selected for new permit issuance.').waitFor();
-        await preparer.getByText(/Version #\d+ is selected for issuance/).waitFor();
-        await preparer.screenshot({path: output + '/01a Permit template commissioned.png'});
-
-        await preparer.goto(base + '/admin/permit-workflow/questions');
-        await preparer.locator('[name="workbook"]').setInputFiles(input('questions'));
-        await fill(preparer, 'name', 'Staff recording questions');
-        await button(preparer, 'Import as draft').click();
-        await preparer.locator('#app[data-v-app]').waitFor({state:'attached'});
-        const questionRow = preparer.getByRole('listitem').filter({ hasText: 'Staff recording questions' });
-        if (handoff) await questionRow.getByText('Draft', { exact: true }).waitFor();
-        await preparer.locator('[name="reviewed"]').check();
-        await preparer.screenshot({ path: output + '/01b Review imported application questions.png' });
-        await advance(preparer, 'questions', () => button(preparer, 'Publish question revision').click());
-        if (handoff) {
-            await questionRow.getByText('Published', { exact: true }).waitFor();
-            await preparer.getByText('Choose a published revision to display questions on the storefront.', { exact: true }).waitFor();
-            await preparer.screenshot({ path: path.join(output, 'Questions published before selection.png') });
-        }
-        try { await button(preparer, 'Use on storefront').click({timeout:7000}); } catch (e) { throw new Error((await preparer.locator('main').first().innerText().catch(() => preparer.locator('body').innerText())).slice(0,3000), { cause:e }); }
-
-        await preparer.getByText('Selected for the storefront.', {exact:true}).waitFor();
+            await preparer.getByText('Selected for the storefront.', {exact:true}).waitFor();
+            if (handoff) await questionRow.getByText('Selected', { exact: true }).waitFor();
+        };
+        await companion.commission({
+            catalogue, 'starter-roles': starters, classifications, workflow,
+            'fee-draft': fees, 'fee-publish': fees, template, questions,
+        });
         if (measured) await publishFeeRevision(preparer, input('feeRules'), municipality + ' · Micro industry', output);
-        if (handoff) await questionRow.getByText('Selected', { exact: true }).waitFor();
         await preparer.goto(base + '/admin/permit-workflow');
         await preparer.locator('select[name="default[mode]"]').selectOption('multiple_officers');
         await preparer.locator('select[name="default[definition_id]"]').selectOption(String(publication.definition));
@@ -439,7 +472,7 @@ async function verifyMeasuredInvoice({ owner, id }, scenario, directory) {
             }
             await button(owner, 'Continue to questions').click();
             await owner.locator('#app[data-v-app]').waitFor({ state: 'attached' });
-            await fill(owner, 'answers[employee_count]', manifest.employeeCount ?? companion.prefills?.employee_count ?? '3');
+            await fill(owner, 'answers[employee_count]', String(manifest.employeeCount ?? companion.sample('answers').employee_count ?? companion.prefills?.employee_count ?? '3'));
             if (area) {
                 assert.equal(await owner.locator('[name="answers[employee_count]"]').count(), 1);
                 assert.equal(await owner.locator('[name="answers[floor_area_m2]"]').count(), 1);
@@ -456,6 +489,7 @@ async function verifyMeasuredInvoice({ owner, id }, scenario, directory) {
                 business_name: businessName, owner_name: 'Scenario Applicant',
                 business_address: 'TEST ADDRESS', nature_of_business: 'Small-scale food manufacturing', contact_number: '0000000000',
                 ...companion.prefills?.application,
+                ...companion.sample('application'),
             })) await fill(owner, field, value);
             const id = owner.url().match(/business-permits\/(\d+)\/edit/)[1];
             const application = owner.url();
@@ -467,7 +501,7 @@ async function verifyMeasuredInvoice({ owner, id }, scenario, directory) {
             await owner.getByText(/Your draft has been saved/).waitFor();
             await button(owner, /Review and sign/).click();
             if (companion.mode) {
-                const uploads = [['registration', 'registrationDocument'], ['premises', 'premisesDocument']];
+                const uploads = Object.entries(companion.assets('documents'));
                 for (const [field, fixture] of uploads) {
                     const upload = owner.locator('#permit-document-' + field);
                     assert.equal(await upload.evaluate(element => element.validity.valueMissing), true);
@@ -513,7 +547,7 @@ async function verifyMeasuredInvoice({ owner, id }, scenario, directory) {
             assert.deepEqual(submitted.tasks, []);
             if (companion.mode) {
                 const hashes = {};
-                for (const [field, fixture] of [['registration', 'registrationDocument'], ['premises', 'premisesDocument']]) {
+                for (const [field, fixture] of Object.entries(companion.assets('documents'))) {
                     hashes[field] = crypto.createHash('sha256').update(await fs.readFile(input(fixture))).digest('hex');
                 }
                 assert.deepEqual(submitted.documents, hashes);
@@ -623,7 +657,7 @@ async function verifyMeasuredInvoice({ owner, id }, scenario, directory) {
         await preparer.getByRole('row', { name: applicant.businessName }).getByRole('link', { name: 'View', exact: true }).click();
         await advance(preparer, 'collection', () => button(preparer, 'Record collection').click());
         const today = new Date().toISOString().slice(0, 10);
-        let receiptNumber = 'TEST-OR-MICRO';
+        let receiptNumber = companion.sample('receipt').receipt_number ?? companion.prefills?.receipt_number ?? 'TEST-OR-MICRO';
         for (const [group, number] of [['general', receiptNumber]]) {
             if (recordingDriver === 'pgsql') {
                 const retryProof = execFileSync('php', [path.join(__dirname, 'postgres-receipt-retries.php'), id, number, today], {
@@ -668,7 +702,7 @@ async function verifyMeasuredInvoice({ owner, id }, scenario, directory) {
         await preparer.goto(base + '/admin/permit-release');
         await applicationRow(preparer, applicant.businessName).getByRole('link', { name: 'View', exact: true }).click();
         await preparer.locator('#app[data-v-app]').waitFor({ state: 'attached' });
-        await fill(preparer, 'authorization_reference', 'TEST-STAFF-APPROVAL');
+        await fill(preparer, 'authorization_reference', companion.prefills?.authorization_reference ?? 'TEST-STAFF-APPROVAL');
         await preparer.locator('[name="requirements_confirmed"]').check();
         await advance(preparer, 'authorization', () => button(preparer, 'Record authorization').click());
         try {
@@ -681,7 +715,7 @@ async function verifyMeasuredInvoice({ owner, id }, scenario, directory) {
         await owner.goto(application);
         await owner.getByText('Waiting for the permitting office to issue the permit.', { exact: true }).waitFor();
         for (const [field, value] of Object.entries({
-            permit_number: 'TEST-STAFF-PERMIT', municipality: manifest.municipalityName || 'TEST ONLY',
+            permit_number: companion.prefills?.permit_number ?? 'TEST-STAFF-PERMIT', municipality: manifest.municipalityName || 'TEST ONLY',
             signatory_name: 'TEST ONLY', signatory_title: 'SIMULATED',
             heading: 'TEST PERMIT', issued_on: today,
             valid_from: today, valid_until: '2099-12-31',
@@ -693,13 +727,15 @@ async function verifyMeasuredInvoice({ owner, id }, scenario, directory) {
             .filter(field => !field.validity.valid)
             .map(field => ({ field: field.name, message: field.validationMessage, value: field.value })));
         assert.deepEqual(invalid, [], 'The issuance form is incomplete.');
-        await advance(preparer, 'issue');
-        const permitNumber = await preparer.locator('[name="permit_number"]').inputValue();
-        const [issueResponse] = await Promise.all([
-            preparer.waitForResponse(response => response.request().method() === 'POST' && response.url().endsWith('/issue'), { timeout: 10000 }),
-            issue.click(),
-        ]);
-        assert.equal(issueResponse.status(), 302, await issueResponse.text().catch(() => ''));
+        let permitNumber;
+        await advance(preparer, 'issue', async () => {
+            permitNumber = await preparer.locator('[name="permit_number"]').inputValue();
+            const [issueResponse] = await Promise.all([
+                preparer.waitForResponse(response => response.request().method() === 'POST' && response.url().endsWith('/issue'), { timeout: 10000 }),
+                issue.click(),
+            ]);
+            assert.equal(issueResponse.status(), 302, await issueResponse.text().catch(() => ''));
+        });
         await preparer.waitForLoadState();
         const releaseControl = button(preparer, 'Record release');
         if (!(await releaseControl.count())) {
@@ -727,11 +763,13 @@ async function verifyMeasuredInvoice({ owner, id }, scenario, directory) {
         await owner.screenshot({ path: output + '/12 Permit available in account.png' });
         await inbox(owner, 1);
         await owner.screenshot({path:output + '/12b Inbox permit released.png'});
-        await advance(owner, 'permit-download');
-        const [opened] = await Promise.all([
-            owner.waitForResponse(response => response.request().method() === 'POST' && response.url().includes('/business-permits/inbox/permit/')),
-            button(owner, 'Open business permit').click(),
-        ]);
+        let opened;
+        await advance(owner, 'permit-download', async () => {
+            [opened] = await Promise.all([
+                owner.waitForResponse(response => response.request().method() === 'POST' && response.url().includes('/business-permits/inbox/permit/')),
+                button(owner, 'Open business permit').click(),
+            ]);
+        });
         assert.equal(opened.status(), 302);
         const permit = { url: new URL(await opened.headerValue('location'), base).href };
         const issuedPdf = await owner.context().request.get(permit.url);

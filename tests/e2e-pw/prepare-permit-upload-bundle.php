@@ -1,10 +1,16 @@
 <?php
 
+use Symfony\Component\Yaml\Yaml;
+
 $root = dirname(__DIR__, 2);
 $fixture = $root.'/tests/Fixtures/blank-store-commissioning';
 require $root.'/vendor/autoload.php';
 
-$manifest = Symfony\Component\Yaml\Yaml::parseFile($fixture.'/companion.yaml')['inputs'];
+$script = getenv('PERMIT_COMPANION_SCRIPT') ?: 'companion.yaml';
+if (! preg_match('/\A[a-z][a-z0-9.-]*\.yaml\z/D', $script)) {
+    throw new InvalidArgumentException('Select a walkthrough YAML fixture.');
+}
+$manifest = Yaml::parseFile($fixture.'/'.$script)['inputs'];
 $files = [
     '01-catalogue.csv' => 'catalogue',
     '02-classifications.xlsx' => 'classifications',
@@ -15,6 +21,7 @@ $files = [
     '07-ipil-reference-artwork.pdf' => 'permitArtwork',
     '08-sample-business-registration.pdf' => 'registrationDocument',
     '09-sample-proof-of-premises.pdf' => 'premisesDocument',
+    '10-sample-signature.png' => 'sampleSignature',
 ];
 $output = $argv[1] ?? '';
 if ($output === '' || file_exists($output) || is_link($output)) {
@@ -31,7 +38,7 @@ foreach ($files as $name => $input) {
     }
 }
 $zip->addFile($fixture.'/walkthrough.yaml', 'walkthrough.yaml');
-$zip->addFile($fixture.'/companion.yaml', 'companion.yaml');
+$zip->addFile($fixture.'/'.$script, 'companion.yaml');
 $zip->addFromString('README.txt', <<<'GUIDE'
 New Business Permit walkthrough · local rehearsal only
 

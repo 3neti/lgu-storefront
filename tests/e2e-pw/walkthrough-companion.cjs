@@ -2,6 +2,7 @@ const assert = require('node:assert/strict');
 const { execFileSync } = require('node:child_process');
 const fs = require('node:fs/promises');
 const path = require('node:path');
+const { commissioning, validateCompanion } = require('./companion-script.cjs');
 const BrowserCompanionBridge = require('./browser-companion-bridge.cjs');
 
 class Restart extends Error {}
@@ -19,20 +20,13 @@ class Companion {
         this.mode = mode;
         this.index = 0;
         this.events = [];
-        this.panelState = { position: null, tutorialOpen: false };
+        this.panelState = { position: null, tutorialOpen: null };
         if (!mode) return;
+        const filename = process.env.PERMIT_COMPANION_SCRIPT || 'companion.yaml';
+        assert.match(filename, /^[a-z][a-z0-9.-]*\.yaml$/, 'Use a rehearsal script from the fixture directory.');
         const yaml = require('node:fs').readFileSync(path.resolve(__dirname,
-            '../Fixtures/blank-store-commissioning/companion.yaml'), 'utf8');
-        const definition = Companion.parse(yaml);
-        assert.equal(definition.version, 1);
-        assert.ok(definition.inputs && Array.isArray(definition.steps) && definition.steps.length);
-        for (const step of definition.steps) {
-            assert.match(step.id, /^[a-z][a-z-]*$/);
-            assert.ok(step.title && step.actor);
-            assert.ok(typeof step.tutorial === 'string' && step.tutorial.trim());
-            assert.ok(!step.start_over || ['welcome', 'finished'].includes(step.id));
-        }
-        assert.equal(new Set(definition.steps.map(step => step.id)).size, definition.steps.length);
+            '../Fixtures/blank-store-commissioning', filename), 'utf8');
+        const definition = validateCompanion(Companion.parse(yaml));
         this.browserView = new BrowserCompanionBridge(process.env.PERMIT_COMPANION_VIEW_SOCKET);
         this.inputs = definition.inputs;
         this.actors = definition.actors;
@@ -52,21 +46,57 @@ class Companion {
         await new Promise(resolve => setTimeout(resolve, 750));
     }
 
-    async advance(page, id, action = async () => {}) {
-        if (!this.mode) return action();
+    async commission(operations) {
+        const order = this.mode
+            ? this.steps.map(step => step.next.action).filter(action => commissioning.includes(action))
+            : Object.keys(operations);
+        const completed = new Set();
+        for (const action of order) {
+            const operation = operations[action];
+            if (!completed.has(operation)) {
+                await operation();
+                completed.add(operation);
+            }
+        }
+    }
+
+    sample(action) {
+        return this.steps?.find(step => step.next.action === action)?.inputs ?? {};
+    }
+
+    assets(action) {
+        return this.steps?.find(step => step.next.action === action)?.assets ?? {};
+    }
+
+    async advance(page, action, perform = async () => {}) {
+        if (!this.mode) return perform();
+        while (this.steps[this.index]?.next.action === 'pause') await this.present(page);
+        assert.equal(this.steps[this.index]?.next.action, action, 'Unexpected next action in the rehearsal script.');
+        await this.present(page);
+        return perform();
+    }
+
+    async present(page) {
         const step = this.steps[this.index];
-        assert.equal(step?.id, id, 'The runner and companion YAML disagree about the next step.');
+        const id = step.id;
         const key = 'permit-walkthrough-companion';
         const panel = page.locator('#' + key);
         if (this.mode === 'manual') await page.bringToFront();
         await page.evaluate(({ key, step, steps, index, panelState, canRestart }) => {
             document.getElementById(key)?.remove();
             const panel = document.createElement('aside');
+            const { panel: layout, controls } = step.ui;
             panel.id = key;
             panel.dataset.step = step.id;
             panel.dataset.reset = String(canRestart);
             panel.setAttribute('aria-label', 'Walkthrough Companion');
             panel.style.cssText = 'position:fixed;right:20px;bottom:20px;z-index:99999;width:min(370px,calc(100vw - 16px));max-height:calc(100dvh - 16px);overflow:auto;box-sizing:border-box;padding:16px;background:#10233c;color:#fff;border-radius:12px;box-shadow:0 8px 30px #0005;font:14px/1.5 system-ui';
+            const [vertical, horizontal] = layout.placement.split('-');
+            panel.style.inset = 'auto';
+            panel.style[vertical] = panel.style[horizontal] = layout.offset_px + 'px';
+            const margin = Math.max(16, layout.offset_px * 2);
+            panel.style.width = `min(${layout.width_px}px, calc(100vw - ${margin}px))`;
+            panel.style.maxHeight = `calc(100dvh - ${margin}px)`;
             const add = (tag, text) => {
                 const element = document.createElement(tag);
                 element.textContent = text;
@@ -74,6 +104,7 @@ class Companion {
                 return element;
             };
             const handle = add('button', 'Walkthrough Companion · Move panel');
+            handle.hidden = !layout.draggable;
             handle.type = 'button';
             handle.setAttribute('aria-label', 'Move Walkthrough Companion with arrow keys');
             handle.style.cssText = 'display:block;width:100%;text-align:left;font-weight:700;cursor:grab;touch-action:none;user-select:none;padding-bottom:6px';
@@ -102,6 +133,7 @@ class Companion {
                     move(event.clientX - drag.x, event.clientY - drag.y);
                 }
             });
+            if (!layout.draggable) handle.style.display = 'none';
             handle.addEventListener('lostpointercapture', () => {
                 drag = null;
                 handle.style.cursor = 'grab';
@@ -117,7 +149,7 @@ class Companion {
             add('p', step.title);
             if (step.instruction) add('p', step.instruction);
             const tutorial = add('details', '');
-            tutorial.open = panelState.tutorialOpen;
+            tutorial.open = panelState.tutorialOpen ?? controls.guidance_open;
             tutorial.style.cssText = 'margin:8px 0;padding:8px 10px;background:#ffffff14;border-radius:6px';
             const tutorialToggle = document.createElement('summary');
             tutorialToggle.style.cursor = 'pointer';
@@ -127,6 +159,7 @@ class Companion {
             guidance.textContent = step.tutorial;
             tutorial.append(tutorialToggle, guidance);
             const outline = add('details', '');
+            outline.hidden = !controls.show_outline;
             outline.append(document.createElement('summary'));
             outline.firstChild.textContent = 'All tasks';
             const list = document.createElement('ol');
@@ -139,21 +172,22 @@ class Companion {
                 list.append(item);
             });
             outline.append(list);
-            const control = (name, handler) => {
+            const control = (key, name, handler) => {
                 const button = add('button', name);
                 button.type = 'button';
+                button.dataset.companionControl = key;
                 button.style.cssText = 'margin:8px 8px 0 0;padding:6px 12px;border-radius:6px;background:#fff;color:#10233c;font-weight:600';
                 button.addEventListener('click', handler);
                 return button;
             };
-            control(index === steps.length - 1 ? 'Finish' : 'Next', () => { panel.dataset.choice = 'next'; });
+            control('next', index === steps.length - 1 ? controls.finish : controls.next, () => { panel.dataset.choice = 'next'; });
             if (canRestart) {
-                const warning = add('p', 'Discard this rehearsal store and start with a fresh one?');
+                const warning = add('p', controls.confirmation);
                 warning.hidden = true;
-                const confirm = control('Confirm start over', () => { panel.dataset.choice = 'restart'; });
-                const cancel = control('Cancel', () => { warning.hidden = confirm.hidden = cancel.hidden = true; });
+                const confirm = control('confirm', controls.confirm, () => { panel.dataset.choice = 'restart'; });
+                const cancel = control('cancel', controls.cancel, () => { warning.hidden = confirm.hidden = cancel.hidden = true; });
                 confirm.hidden = cancel.hidden = true;
-                control('Start over', () => { warning.hidden = confirm.hidden = cancel.hidden = false; });
+                control('restart', controls.restart, () => { warning.hidden = confirm.hidden = cancel.hidden = false; });
             }
             document.body.append(panel);
             const keepVisible = () => {
@@ -166,37 +200,38 @@ class Companion {
             resize.observe(panel);
             resize.observe(document.documentElement);
             panel.addEventListener('companion-close', () => resize.disconnect(), { once: true });
-            if (panelState.position) move(panelState.position.x, panelState.position.y);
-        }, { key, step, steps: this.steps, index: this.index, panelState: this.panelState, canRestart: !!step.start_over || !!this.browserView.server });
+            if (layout.draggable && layout.remember_position && panelState.placement === layout.placement && panelState.position) move(panelState.position.x, panelState.position.y);
+        }, { key, step, steps: this.steps, index: this.index, panelState: this.panelState, canRestart: step.ui.controls.show_restart && (!!step.start_over || !!this.browserView.server) });
 
         await this.browserView.show(page, null, step);
 
         if (this.mode === 'verify') {
-            if (id === 'welcome' || id === 'finished') {
+            if (id === 'welcome' || step.next.action === 'finished') {
                 await page.screenshot({ path: path.join(process.env.PERMIT_RECORDING_DIR, 'Companion ' + id + '.png') });
             }
-            if (id === 'fee-draft' && process.env.PERMIT_COMPANION_EDIT_FEE === '1') {
+            if (step.next.action === 'fee-draft' && process.env.PERMIT_COMPANION_EDIT_FEE === '1') {
                 const editor = page.locator('[name="draft_yaml"]');
                 const original = await editor.inputValue();
-                assert.match(original, /\bminor: 30000\b/);
-                await editor.fill(original.replace(/\bminor: 30000\b/, 'minor: 32500'));
+                const sampleRate = new RegExp('\\bminor: ' + this.inputs.amountMinor + '\\b');
+                assert.match(original, sampleRate);
+                await editor.fill(original.replace(sampleRate, 'minor: ' + (this.inputs.amountMinor + 2500)));
                 await page.screenshot({ path: path.join(process.env.PERMIT_RECORDING_DIR, 'Edited fee draft.png') });
             }
-            if (id === 'finished' && process.env.PERMIT_COMPANION_RESTART === '1') {
-                await panel.getByRole('button', { name: 'Start over', exact: true }).click();
-                await panel.getByRole('button', { name: 'Cancel', exact: true }).click();
+            if (step.next.action === 'finished' && process.env.PERMIT_COMPANION_RESTART === '1') {
+                await panel.locator('[data-companion-control=restart]').click();
+                await panel.locator('[data-companion-control=cancel]').click();
                 assert.equal(await panel.getAttribute('data-choice'), null);
-                await panel.getByRole('button', { name: 'Start over', exact: true }).click();
-                await panel.getByRole('button', { name: 'Confirm start over', exact: true }).click();
+                await panel.locator('[data-companion-control=restart]').click();
+                await panel.locator('[data-companion-control=confirm]').click();
             } else {
-                await panel.getByRole('button', { name: id === 'finished' ? 'Finish' : 'Next', exact: true }).click();
+                await panel.locator('[data-companion-control=next]').click();
             }
         }
 
         await page.waitForFunction(key => document.getElementById(key)?.dataset.choice, key,
             { timeout: this.mode === 'manual' ? 0 : 10000 });
         const choice = await panel.getAttribute('data-choice');
-        this.events.push({ id, actor: step.actor, choice });
+        this.events.push({ id, action: step.next.action, actor: step.actor, choice });
         await fs.writeFile(path.join(process.env.PERMIT_RECORDING_DIR, 'companion-steps.json'),
             JSON.stringify(this.events, null, 2) + '\n');
         this.panelState = await panel.evaluate(element => {
@@ -208,10 +243,10 @@ class Companion {
             element.remove();
             return state;
         });
+        this.panelState.placement = step.ui.panel.placement;
         if (choice === 'restart') throw new Restart();
         await this.browserView.show(page, 'Continuing to the next step…');
         this.index++;
-        return action();
     }
 }
 

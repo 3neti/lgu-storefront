@@ -53,6 +53,9 @@ class BrowserCompanionBridge {
                     response.setHeader('X-Walkthrough-' + field, encodeURIComponent(active.guidance[field]));
                 }
             }
+            if (active.guidance) response.setHeader('X-Walkthrough-Controls', encodeURIComponent(JSON.stringify({
+                ...active.guidance.ui.controls, final: active.guidance.next.action === 'finished',
+            })));
             response.setHeader('Content-Type', 'image/jpeg');
             return response.end(picture);
         }
@@ -70,10 +73,10 @@ class BrowserCompanionBridge {
 
     async interact(page, input) {
         const controls = {
-            next: 'Next', finish: 'Finish', restart: 'Start over', confirm: 'Confirm start over', cancel: 'Cancel',
+            next: 'next', finish: 'next', restart: 'restart', confirm: 'confirm', cancel: 'cancel',
         };
         if (Object.hasOwn(controls, input.action)) {
-            return page.locator('#permit-walkthrough-companion').getByRole('button', { name: controls[input.action], exact: true }).click({ timeout: 2000 });
+            return page.locator('#permit-walkthrough-companion').locator('[data-companion-control=' + controls[input.action] + ']').click({ timeout: 2000 });
         }
         if (['down', 'move', 'up', 'wheel'].includes(input.action)) {
             if (!Number.isFinite(input.x) || !Number.isFinite(input.y)) throw new Error('Invalid pointer coordinates.');
