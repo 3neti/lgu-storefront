@@ -7,6 +7,7 @@ const {execFileSync} = require('node:child_process');
 const fs = require('node:fs/promises');
 const path = require('node:path');
 const Companion = require('./walkthrough-companion.cjs');
+const waitForPaymentQr = require('./rehearsal-payment-qr.cjs');
 const companion = new Companion(process.env.PERMIT_WALKTHROUGH_MODE);
 const advance = companion.advance.bind(companion);
 const publishWorkflow = require('./workflow-publication.cjs');
@@ -653,10 +654,8 @@ async function verifyMeasuredInvoice({ owner, id }, scenario, directory) {
             await button(owner, 'Open assessment').click();
             await owner.locator('.civic-fee-card__amount').getByText(amount, { exact: true }).waitFor();
             await advance(owner, 'qr', () => button(owner, /Generate QR Ph/).click());
-            await owner.getByRole('img', { name: 'QR Ph payment instructions' }).waitFor();
-            if (companion.steps?.find(step => step.next.action === 'payment')?.show_document) {
-                await owner.getByRole('img', { name: 'QR Ph payment instructions' }).scrollIntoViewIfNeeded();
-            }
+            const revealPaymentQr = Boolean(companion.steps?.find(step => step.next.action === 'payment')?.show_document);
+            await waitForPaymentQr(owner, { reveal: revealPaymentQr });
             await owner.screenshot({ path: captureDirectory + '/08 Simulated QR Ph.png' });
             await advance(owner, 'payment', () => button(owner, /Check payment status/).click());
             await owner.getByText('Payment confirmed by the provider', { exact: false }).waitFor();
