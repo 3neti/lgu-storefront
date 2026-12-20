@@ -6,6 +6,8 @@ The current catalogue focuses on Mayor’s Permit fees organized by business cla
 
 For local Composer bootstrap and per-LGU setup, see [Getting Started](GETTING-STARTED.md) and the [deployment implementation plan](DEPLOYMENT-PLAN.md).
 
+See the [documentation home](docs/index.md) for operator guides and instructions for building the MkDocs site.
+
 ## Install a tagged release
 
 From the parent directory where you want the new instance, run:

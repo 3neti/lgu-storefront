@@ -1,0 +1,25 @@
+site_name: LGU Storefront
+site_description: Commissioning, operating, and developing the municipal services storefront.
+repo_url: https://github.com/3neti/lgu-storefront
+edit_uri: edit/main/docs/
+strict: true
+
+theme:
+  name: material
+  features:
+    - navigation.tabs
+    - navigation.top
+    - content.code.copy
+
+plugins:
+  - search
+
+markdown_extensions:
+  - tables
+  - pymdownx.superfences
+
+nav:
+  - Home: index.md
+  - Getting started: getting-started.md
+  - Operator guide: operating.md
+  - Documentation development: documentation-development.md
