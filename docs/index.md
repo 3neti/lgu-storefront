@@ -42,6 +42,18 @@ Use the Composer installer to bring up a local SQLite demo with simulated QR Ph.
 
 [See the fee setup steps](operating.md#prepare-the-inputs-in-order)
 
+### Customize the permit your LGU issues
+
+![Permit templates editor showing the blank permit artwork, signature thumbnail, and sample permit data](assets/home/permit-templates-editor.webp)
+
+*In **Permit templates**, staff can replace the blank artwork and signature image, adjust field placement, and merge sample permit data to check the layout before publication.*
+
+![Merged Ipil permit specimen with sample business details, signatory, receipt reference, and verification QR placement](assets/home/merged-permit-preview.webp)
+
+*The merged PDF shows how the data sits on the artwork. This Ipil specimen uses sample details and a sample signature. Staff can review the placement, then publish and select their LGU’s reviewed template for issuance.*
+
+[See the permit template setup steps](operating.md#prepare-the-inputs-in-order)
+
 ## Run permitting the way your LGU works
 
 - **New and renewed business permits.** Take signed applications and supporting documents online. Carry forward details from eligible prior permits for renewal.
