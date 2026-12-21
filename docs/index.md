@@ -30,6 +30,18 @@ Use the Composer installer to bring up a local SQLite demo with simulated QR Ph.
 
 [See Guided Commissioning](operating.md)
 
+### Import your permit catalogue and lines of business
+
+![Bagisto catalogue import result showing 60 records created in the rehearsal](assets/home/catalogue-import.webp)
+
+*Open **Catalogue imports** from Guided Commissioning to load the LGU’s catalogue into Bagisto. Review the result after import. This rehearsal created 60 catalogue records.*
+
+![Lines of Business workbook preview showing classification codes, names, status, and proposed changes](assets/commissioning/import-preview.webp)
+
+*In **Lines of Business**, preview the workbook to see which classifications are proposed for creation or update and what their status will be. Check the rows before selecting **Apply reviewed import**. Active classifications are available for applicants to choose.*
+
+[See the catalogue and classification import steps](operating.md#prepare-the-inputs-in-order)
+
 ### Set up offices and assign staff
 
 ![Permit Offices in Bagisto Admin showing the BPLO and Engineering office records and a Staff assignments link](assets/home/permit-offices.webp)
