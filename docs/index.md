@@ -68,6 +68,18 @@ The **split-receipt walkthrough** follows a staff-reviewed application through a
 
 *One assessment and one payment. The invoice shows both charges, and each receipt group gets its own official receipt.*
 
+![Engineering official receipt for ₱50.00 with receipt number TEST-OR-ENGINEERING](assets/companion-325/engineering-receipt.webp)
+
+*The Engineering receipt records the ₱50.00 share of the same payment under **TEST-OR-ENGINEERING**.*
+
+![Treasury official receipt for ₱275.00 with receipt number TEST-OR-TREASURY](assets/companion-325/treasury-receipt.webp)
+
+*The Treasury receipt records the ₱275.00 Mayor’s Permit fee under **TEST-OR-TREASURY**. The two receipts add up to the ₱325.00 paid invoice.*
+
+![Released business permit footer showing both official receipt numbers and the public verification QR](assets/companion-325/permit-or-and-qr.webp)
+
+*The released permit shows **TEST-OR-ENGINEERING** and **TEST-OR-TREASURY**. Scanning the permit QR opens its public verification page.*
+
 **[Follow the split-receipt demo from setup to release](companion-325.md)** · [Run the demo with the ACME presenter guide](acme-presenter.md)
 
 [Admin navigation](admin-navigation.md) · [Architecture](architecture.md) · [Documentation development](documentation-development.md)
