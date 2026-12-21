@@ -307,9 +307,28 @@ async function verifyMeasuredInvoice({ owner, id }, scenario, directory) {
             await preparer.locator('#app[data-v-app]').waitFor({state:'attached'});
             await preparer.screenshot({path: output + '/00 Blank Bagisto catalogue.png'});
             await companion.preview(preparer, 'Blank Bagisto catalogue');
-            await preparer.goto(base + '/admin/settings/data-transfer/imports/create');
-            await preparer.locator('#app[data-v-app]').waitFor({state:'attached'});
-            await preparer.locator('select[name="type"]').selectOption('products');
+            const importUrl = base + '/admin/settings/data-transfer/imports/create';
+            const productImport = preparer.locator('#import-type').filter({
+                has: preparer.locator('option[value="products"]'),
+            });
+            for (let attempt = 1; attempt <= 2; attempt++) {
+                const response = await preparer.goto(importUrl, {waitUntil:'domcontentloaded'});
+                if (preparer.url() !== importUrl || !response?.ok()) {
+                    throw new Error(`Unable to open the catalogue import form (HTTP ${response?.status() ?? 'unknown'}, path ${new URL(preparer.url()).pathname}).`);
+                }
+                try {
+                    // Vue can mount the admin shell before the import control is ready.
+                    await productImport.selectOption('products', {timeout:15000});
+                    break;
+                } catch (error) {
+                    if (error.name !== 'TimeoutError') throw error;
+                    if (attempt === 2) {
+                        await preparer.screenshot({path: output + '/Catalogue import form diagnostic.png'}).catch(() => {});
+                        throw new Error('The catalogue import form did not initialize after reopening it.', {cause:error});
+                    }
+                    console.warn('The catalogue import form did not initialize. Reopening it before uploading the workbook.');
+                }
+            }
             await preparer.locator('label:has(> input[name="image_source"][value="url"])').click();
             await preparer.locator('input[name="file"]').setInputFiles(input('catalogue'));
             await preparer.locator('select[name="action"]').selectOption('append');
