@@ -57,7 +57,7 @@ steps:
     tutorial: >-
       Guided Commissioning is the setup checklist for this store. The catalogue, municipal rules,
       staff workflow and document template start blank or unselected. Open All tasks to see the
-      whole rehearsal. Next opens the catalogue import.
+      whole rehearsal. Select Play to open the catalogue import and start the walkthrough.
     start_over: true
   - id: catalogue
     next: { action: catalogue }
@@ -65,7 +65,7 @@ steps:
     actor: Commissioning operator
     tutorial: >-
       Bagisto’s catalogue provides the storefront entry and sale items. The CSV is already attached
-      with import validation enabled. Next imports it into the rehearsal store.
+      with import validation enabled. The walkthrough imports it into the rehearsal store.
   - id: starter-roles
     next: { action: starter-roles }
     title: Import starter offices and roles
@@ -79,7 +79,7 @@ steps:
     actor: Commissioning operator
     tutorial: >-
       The classification register describes business activities applicants can declare. The reviewed
-      workbook supplies these choices for the permit application. Next applies the previewed rows.
+      workbook supplies these choices for the permit application. The walkthrough applies the previewed rows.
   - id: workflow
     next: { action: workflow }
     title: Review and publish the staff workflow YAML
@@ -95,7 +95,7 @@ steps:
     actor: Commissioning operator
     tutorial: >-
       The fee draft sets the Micro Industry amount in centavos. Change 30000 to 32500 to rehearse a
-      ₱325.00 case. Next saves the draft for preview. Publication comes in the following step.
+      ₱325.00 case. The walkthrough saves the draft for preview. Publication comes in the following step.
     instruction: Edit the amount in centavos in the Fee rules YAML field. The default is 30000.
   - id: fee-publish
     next: { action: fee-publish }
@@ -114,7 +114,7 @@ steps:
     actor: Commissioning operator
     tutorial: >-
       The permit artwork is the background for the issued PDF. The layout places application fields
-      and the sample facsimile on it. Next publishes the reviewed template and selects it for
+      and the sample facsimile on it. The walkthrough publishes the reviewed template and selects it for
       issuance.
   - id: questions
     next: { action: questions }
@@ -122,21 +122,21 @@ steps:
     actor: Commissioning operator
     tutorial: >-
       Question rules control which facts the application asks for. Review the imported workbook and
-      its classification mappings. Next publishes the revision and selects it for the storefront.
+      its classification mappings. The walkthrough publishes the revision and selects it for the storefront.
   - id: staffing
     next: { action: staffing }
     requires: [workflow, fee-publish, template, questions]
     title: Publish the reviewed commissioning settings
     actor: Commissioning operator
     tutorial: >-
-      Review the workflow version, fee and question selections, and issuance template together. Next
+      Review the workflow version, fee and question selections, and issuance template together. The walkthrough
       publishes the staffing settings for new applications using the independent assessment roles.
   - id: service
     next: { action: service }
     title: Choose New Business Permit
     actor: Applicant
     tutorial: >-
-      The storefront lists commissioned services. Next opens New Business Permit and selects the Micro Industry classification for this rehearsal.
+      The storefront lists commissioned services. The walkthrough opens New Business Permit and selects the Micro Industry classification for this rehearsal.
   - id: answers
     next: { action: answers }
     title: Check the prefilled answers
@@ -157,7 +157,7 @@ steps:
     actor: Applicant
     tutorial: >-
       The draft carries the storefront answers into the paper-style form. Check the business and
-      contact details before saving. Next then opens the review and signature screen.
+      contact details before saving. The review and signature screen opens after saving.
   - id: documents
     next: { action: documents }
     assets:
@@ -166,7 +166,7 @@ steps:
     title: Attach supporting documents
     actor: Applicant
     tutorial: >-
-      The two sample PDFs are already attached to the application. Next opens the sample signature for review. The rehearsal retains both files with the signed submission.
+      The two sample PDFs are already attached to the application. The walkthrough opens the sample signature for review. The rehearsal retains both files with the signed submission.
   - id: submit
     next: { action: submit }
     ui:
@@ -181,7 +181,7 @@ steps:
     title: Open the review notification
     actor: Assessment preparer
     tutorial: >-
-      The preparer is signed into Bagisto Admin. Next opens the pending review from the notification and starts work on the signed application.
+      The preparer is signed into Bagisto Admin. The walkthrough opens the pending review from the notification and starts work on the signed application.
   - id: review
     next: { action: review }
     title: Complete application review
@@ -194,14 +194,14 @@ steps:
     title: Submit and lock the assessment
     actor: Assessment preparer
     tutorial: >-
-      The assessment explains the amount the applicant will owe. Next submits and locks the
+      The assessment explains the amount the applicant will owe. The walkthrough submits and locks the
       assessment snapshot for independent verification. Checkout remains unavailable.
   - id: verification-notice
     next: { action: verification-notice }
     title: Open the verification notification
     actor: Assessment verifier
     tutorial: >-
-      A second officer signs in and receives the locked assessment. Next opens their verification queue.
+      A second officer signs in and receives the locked assessment. The walkthrough opens their verification queue.
   - id: verification
     next: { action: verification }
     title: Verify the approved inputs and amounts
@@ -214,7 +214,7 @@ steps:
     title: Open the approval notification
     actor: Assessment approver
     tutorial: >-
-      A third officer signs in and receives the verified assessment. Next opens their approval queue.
+      A third officer signs in and receives the verified assessment. The walkthrough opens their approval queue.
   - id: approval
     next: { action: approval }
     title: Approve the assessment
@@ -227,20 +227,20 @@ steps:
     title: Send the approved assessment to the applicant
     actor: Assessment approver
     tutorial: >-
-      Next prepares the payment request for the pinned amount. The applicant signs back in and sees the assessment in their inbox.
+      The walkthrough prepares the payment request for the pinned amount. The applicant signs back in and sees the assessment in their inbox.
   - id: assessment-notice
     next: { action: assessment-notice }
     title: Open the assessment from the applicant inbox
     actor: Applicant
     tutorial: >-
-      The inbox shows that the assessment is ready. Next opens the itemized amount and the QR Ph payment action.
+      The inbox shows that the assessment is ready. The walkthrough opens the itemized amount and the QR Ph payment action.
   - id: qr
     next: { action: qr }
     requires: [approval, payment-request]
     title: Generate the simulated QR Ph
     actor: Applicant
     tutorial: >-
-      The applicant opens the assessment from the inbox and reviews the approved amount. Next
+      The applicant opens the assessment from the inbox and reviews the approved amount. The walkthrough
       generates a rehearsal QR Ph code for that amount in the disposable store.
   - id: payment
     show_document: payment_request
@@ -252,7 +252,7 @@ steps:
     title: Review the payment request and QR Ph
     actor: Applicant
     tutorial: >-
-      Use Check payment status through Next. The rehearsal simulator confirms the approved amount,
+      Playback checks the payment status automatically. The rehearsal simulator confirms the approved amount,
       allowing the Bagisto invoice and Treasury work to proceed.
   - id: invoice
     show_document: paid_invoice
@@ -263,7 +263,7 @@ steps:
     title: Inspect the paid Bagisto invoice
     actor: Applicant
     tutorial: >-
-      The simulated provider confirmed the exact assessed amount. Bagisto recorded one invoice for the payment. Next routes the case to Treasury for collection and official receipting.
+      The simulated provider confirmed the exact assessed amount. Bagisto recorded one invoice for the payment. The walkthrough routes the case to Treasury for collection and official receipting.
   - id: collection
     next: { action: collection }
     title: Record the reconciled collection
@@ -301,7 +301,7 @@ steps:
     title: Issue the official permit PDF
     actor: Permit officer
     tutorial: >-
-      Check the permit number, signatory, and validity dates in the form. Next merges these details
+      Check the permit number, signatory, and validity dates in the form. The walkthrough merges these details
       with the selected template and preserves the issued PDF.
   - id: release
     next: { action: release }
@@ -327,6 +327,6 @@ steps:
     title: Review the completed walkthrough
     actor: Commissioning operator
     tutorial: >-
-      The rehearsal is complete. Finish closes the disposable store. Start over creates a fresh
-      blank rehearsal store and keeps the files from this run.
+      At completion, select Start over, then Confirm start over. The same standard staff-reviewed
+      script opens at blank commissioning in a fresh disposable store in the same viewer tab.
     start_over: true

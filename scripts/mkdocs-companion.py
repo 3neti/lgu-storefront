@@ -92,7 +92,7 @@ BASELINE_SCREENSHOTS = {
     ),
     "payment": (
         ("simulated-qr-ph", "Approved ₱300.00 amount with the simulated QR Ph code",
-         "Show the ₱300.00 assessment and simulated QR Ph. Select Check payment status to record the simulated confirmation."),
+         "Show the ₱300.00 assessment and simulated QR Ph. Playback checks the payment status and records the simulated confirmation."),
     ),
     "invoice": (
         ("paid-invoice", "Bagisto invoice showing one Mayor’s Permit fee of ₱300.00",
@@ -112,7 +112,7 @@ BASELINE_SCREENSHOTS = {
     "finished": (
         ACME_SCREENSHOTS["finished"][0],
         ("start-over", "Blank Guided Commissioning after resetting the baseline rehearsal",
-         "After confirming Start over, the same ₱300.00 baseline returns to step 1 with blank commissioning."),
+         "After confirming Start over, the same standard staff-reviewed script returns to blank commissioning in the same viewer tab."),
     ),
 }
 
@@ -142,6 +142,16 @@ def rehearsal_page(title, summary, script, screenshots, asset_directory):
             "At **Review the template before publishing**, inspect the specimen and select **Play** "
             "again. After the receipts and permit, choose **Start over → Confirm start over**. "
             "The same script opens at blank commissioning. Keep the live pilot and live QR Ph off.",
+            "",
+        ])
+    else:
+        lines.extend([
+            "In ACME Guided Commissioning, select **Standard staff-reviewed walkthrough** and choose "
+            "**Launch Walkthrough Companion**. Select **Play** to run from catalogue import through "
+            "staff approval, simulated QR Ph, the paid invoice, the General receipt, and permit release. "
+            "Playback continues through template review and stops at completion. "
+            "Choose **Start over → Confirm start over** to reopen the same script at blank commissioning "
+            "in the same tab. Keep the live pilot and live QR Ph off.",
             "",
         ])
     for number, step in enumerate(steps, start=1):
