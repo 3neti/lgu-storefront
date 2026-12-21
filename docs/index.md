@@ -56,6 +56,10 @@ Use the Composer installer to bring up a local SQLite demo with simulated QR Ph.
 
 ### Set up offices and assign staff
 
+![Starter import preview listing proposed municipal offices and Bagisto role templates, with the existing Engineering office marked Skip](assets/home/starter-offices-roles-preview.webp)
+
+*Start with **Import starter offices and roles**. The preview shows which offices and Bagisto role templates will be created and which existing records will be skipped. Confirm the import after review, then assign roles and memberships to staff separately.*
+
 ![Permit Offices in Bagisto Admin showing the BPLO and Engineering office records and a Staff assignments link](assets/home/permit-offices.webp)
 
 *In **Permit Offices**, the commissioning operator sets up the offices that will receive permit work. After checking the office names and active status, open **Staff assignments**.*
