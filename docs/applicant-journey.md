@@ -9,7 +9,33 @@ Use your LGU’s Municipal Services storefront to apply for a business permit, t
 3. Review the prefilled details, complete the required fields, and attach the supporting documents listed on your application. Save the draft and check the paper-style application before signing.
 4. Where the form asks for a signature, confirm the declaration, draw your signature with a mouse, trackpad, or touchscreen, then select **Sign and submit**. Check **My Applications** for the submitted status.
 
+![New Business Permit picker with Micro industry selected](assets/home/choose-line-of-business.webp)
+
+*Choose the lines of business that describe your activities. This example shows Micro industry selected.*
+
+![Employee count question and Continue application button](assets/home/permit-questions.webp)
+
+*Answer the questions shown for your selected activities, then select **Continue application**. In this example, the applicant enters the employee count.*
+
+![Customer sign-in with an option to create an account](assets/home/applicant-sign-in.webp)
+
+*Sign in or create an account. Your selections and saved answers carry forward to the draft.*
+
 ![Paper-style application with the applicant’s details, line of business, and saved answers](assets/home/paper-application.webp)
+
+*Review your prefilled business details and answers on the paper-style application.*
+
+![Supporting documents section with sample registration and proof-of-premises PDFs selected](assets/home/supporting-documents.webp)
+
+*Attach the files requested by your LGU. This example shows business registration and proof of premises selected.*
+
+![Applicant declaration and signature pad with a sample signature and Sign and submit button](assets/home/signature-pad.webp)
+
+*Confirm the declaration, draw your signature, then select **Sign and submit**.*
+
+![Application showing the submission confirmation and Submitted status](assets/applicant-journey/new-permit-submitted.webp)
+
+*The confirmation says the application was submitted for review. Return to **My Applications** to track its progress.*
 
 ## Renew an existing business permit
 
