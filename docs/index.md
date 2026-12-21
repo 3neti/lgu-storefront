@@ -39,6 +39,10 @@ Use the Composer installer to bring up a local SQLite demo with simulated QR Ph.
 
 *The applicant attaches any required documents, confirms the declaration, and signs directly on the screen with a mouse, trackpad, or touchscreen. **Sign and submit** sends the application for review.*
 
+![My Applications showing a released renewal, a submitted Demolition Permit, View links, and unread Permit inbox updates](assets/home/my-applications.webp)
+
+*After submitting, applicants return to **My Applications** to see the status of each request. Choose **View** to check what the application is waiting for or what to do next, and open **Permit inbox** for new updates.*
+
 ![Applicant assessment itemizing the ₱275.00 Mayor’s Permit fee and ₱50.00 Engineering review fee](assets/home/applicant-assessment.webp)
 
 *The applicant can review each approved charge before paying. In the split-receipt rehearsal, the Mayor’s Permit fee and Engineering review fee add up to ₱325.00.*
