@@ -28,6 +28,14 @@ Use the Composer installer to bring up a local SQLite demo with simulated QR Ph.
 | **Cross-service reconciliation** | Trace an application across its pinned fee revision, approved assessment, QR Ph status, Bagisto invoice, official receipt groups, and permit release. See where a case is still waiting. |
 | **Treasury exceptions** | Find amount mismatches, missing invoices, and incomplete receipt groups. Open the case, review its evidence, and resolve the issue before it advances. |
 
+![Cross-service reconciliation showing a released Business Permit Renewal and a Demolition Permit awaiting payment](assets/home/cross-service-reconciliation.webp)
+
+*Cross-service reconciliation brings the assessment, payment, invoice, receipts, and release into one row per application. In this rehearsal, the renewal is released and the Demolition Permit is still waiting for payment.*
+
+![Treasury exceptions showing ₱925.00 requested, ₱924.99 reported, and release pending payment](assets/home/treasury-exceptions.webp)
+
+*Treasury exceptions flags the one-centavo shortfall on the same Demolition Permit. Staff can open the Treasury record to review the payment evidence while release remains on hold.*
+
 [Find the Treasury reports in Admin](admin-navigation.md#daily-permit-operations)
 
 ## See one payment produce two official receipts
