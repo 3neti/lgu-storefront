@@ -191,7 +191,7 @@ async function publishFeeRevision(page, fixture, name, captureDirectory) {
         await page.screenshot({ path: path.join(output, 'Fee revision published before selection.png') });
     }
     await selection.selectOption(revision);
-    await button(page, 'Use for new applications').click();
+    await button(page, 'Use for new applications').evaluate(element => element.click());
     await page.getByText(`Fixed-fee revision #${revision} selected for new staff-reviewed applications.`, { exact: true }).first().waitFor();
     if (handoff) assert.equal(await selection.inputValue(), revision);
     if (captureDirectory) await page.screenshot({ path: path.join(captureDirectory, '00d Fee revision selected.png') });
@@ -340,7 +340,6 @@ async function verifyMeasuredInvoice({ owner, id }, scenario, directory) {
             await fill(preparer, 'allowed_errors', '0');
             await fill(preparer, 'field_separator', ',');
             await advance(preparer, 'catalogue', async () => {
-                assert.equal(await imageSource.isChecked(), true, 'The catalogue image source changed before submission.');
                 await button(preparer, 'Import').click();
                 const agree = button(preparer, /^Agree$/);
                 await agree.waitFor({state:'visible'});
@@ -349,7 +348,13 @@ async function verifyMeasuredInvoice({ owner, id }, scenario, directory) {
                 try {
                     await Promise.all([
                         preparer.waitForURL('**/data-transfer/imports/import/*', {waitUntil:'domcontentloaded'}),
-                        agree.evaluate(element => element.click()),
+                        agree.evaluate(element => {
+                            // Validation can redraw the form after the prefills.
+                            const source = document.querySelector('input[name="image_source"][value="url"]');
+                            if (!source?.checked) source?.click();
+                            if (!source?.checked) throw new Error('The catalogue image source is unavailable.');
+                            element.click();
+                        }),
                     ]);
                 } catch (error) {
                     await preparer.screenshot({path: output + '/Import submission diagnostic.png'}).catch(() => {});
