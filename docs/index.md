@@ -105,6 +105,18 @@ Use the Composer installer to bring up a local SQLite demo with simulated QR Ph.
 
 *In **Workflow definitions**, LGU staff can edit who handles each step and where each outcome sends the application. The live flowchart previews those changes before staff review, publish, and select the version for new applications.*
 
+### Check readiness before publishing
+
+![Guided Commissioning readiness checks showing that a single-officer draft cannot meet independent assessment requirements](assets/commissioning/readiness-issues.webp)
+
+*Guided Commissioning shows what needs attention before staffing settings can be published. In this rehearsal, the selected staff workflow requires independent assessment decisions, so the operator changes the draft to multiple-officer staffing.*
+
+![Guided Commissioning pre-publish preview comparing Published and After publishing and listing selected revisions and template](assets/commissioning/staffing-draft.webp)
+
+*Compare **Published** with **After publishing** to see which workflow and staffing mode would apply to new applications. Also check the selected question revision, fee revision, and permit template before publishing the staffing settings.*
+
+[See the readiness and publication steps](operating.md#review-and-publish)
+
 [Compare the workflow profiles](workflow-yaml.md) · [See the staff handoffs](operator-handbook.md)
 
 ## What applicants see
