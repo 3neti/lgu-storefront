@@ -47,9 +47,13 @@ Use the Composer installer to bring up a local SQLite demo with simulated QR Ph.
 
 *Before signing, the applicant reviews their business details, selected line of business, and saved answers on a form laid out like a paper application.*
 
+![Supporting documents section with sample business registration and proof-of-premises PDFs selected](assets/home/supporting-documents.webp)
+
+*The application lists the documents required for the selected service. In this rehearsal, the applicant selects two PDFs, one for business registration and one for proof of premises, before signing.*
+
 ![Applicant declaration and signature pad with a sample drawn signature and the Sign and submit button](assets/home/signature-pad.webp)
 
-*The applicant attaches any required documents, confirms the declaration, and signs directly on the screen with a mouse, trackpad, or touchscreen. **Sign and submit** sends the application for review.*
+*The applicant confirms the declaration and signs directly on the screen with a mouse, trackpad, or touchscreen. **Sign and submit** sends the application for review.*
 
 ![My Applications showing a released renewal, a submitted Demolition Permit, View links, and unread Permit inbox updates](assets/home/my-applications.webp)
 
