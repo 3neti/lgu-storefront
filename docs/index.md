@@ -30,6 +30,18 @@ Use the Composer installer to bring up a local SQLite demo with simulated QR Ph.
 
 [See Guided Commissioning](operating.md)
 
+### Set up offices and assign staff
+
+![Permit Offices in Bagisto Admin showing the BPLO and Engineering office records and a Staff assignments link](assets/home/permit-offices.webp)
+
+*In **Permit Offices**, the commissioning operator sets up the offices that will receive permit work. After checking the office names and active status, open **Staff assignments**.*
+
+![Staff assignments showing the concerned-office Bagisto role and an assigned Engineering membership on a sample account](assets/home/staff-assignments.webp)
+
+*In **Staff assignments**, choose and save a Bagisto role to grant the account’s permissions. Assign office membership separately to identify which office’s work the account may handle. This rehearsal shows an officer with the concerned-office role and Engineering membership.*
+
+[See the offices and staff setup steps](admin-navigation.md#commissioning-and-maintenance)
+
 ### Configure and preview your fee schedule
 
 ![Bagisto Admin Fee rules editor with the configured LGU and approved fee source](assets/admin-navigation/fee-rules.webp)
