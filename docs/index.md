@@ -123,6 +123,14 @@ Use the Composer installer to bring up a local SQLite demo with simulated QR Ph.
 
 [Compare the workflow profiles](workflow-yaml.md) · [See the staff handoffs](operator-handbook.md)
 
+### Rehearse with the Walkthrough Companion
+
+![Walkthrough Companion viewer controls in two states. Both show Next and Start over. The idle state shows Play, and the playing state shows Pause.](assets/home/walkthrough-companion-controls.webp)
+
+*Use **Next** to advance one step or **Play** to run the demo automatically. While it runs, that button becomes **Pause**. **Start over** opens a fresh disposable rehearsal store after confirmation. The walkthrough uses simulated QR Ph.*
+
+[See the Companion walkthrough instructions](getting-started.md#5-run-the-end-to-end-walkthrough)
+
 ## What applicants see
 
 ![Municipal storefront with New Business, Building, Excavation, and Demolition Permit options](assets/home/citizen-storefront.webp)
