@@ -133,6 +133,14 @@ Use the Composer installer to bring up a local SQLite demo with simulated QR Ph.
 
 *Use **Next** to advance one step or **Play** to run the demo automatically. While it runs, that button becomes **Pause**. **Start over** opens a fresh disposable rehearsal store after confirmation. The walkthrough uses simulated QR Ph.*
 
+![Walkthrough Companion showing the Start over prompt with Confirm start over and Cancel](assets/home/walkthrough-start-over-confirmation.webp)
+
+*Choose **Start over** to see what will be reset. Select **Confirm start over** to discard the current disposable rehearsal store, or **Cancel** to keep working in it.*
+
+![Guided Commissioning open again at step one of a fresh rehearsal with the live pilot inactive](assets/home/walkthrough-fresh-store.webp)
+
+*The Companion returns to Guided Commissioning in a fresh store with the same script. The LGU’s main store is separate from the rehearsal, and any evidence from the prior run stays in its local evidence folder.*
+
 [See the Companion walkthrough instructions](getting-started.md#5-run-the-end-to-end-walkthrough)
 
 ## What applicants see
