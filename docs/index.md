@@ -80,6 +80,10 @@ The **split-receipt walkthrough** follows a staff-reviewed application through a
 
 *The released permit shows **TEST-OR-ENGINEERING** and **TEST-OR-TREASURY**. Scanning the permit QR opens its public verification page.*
 
+![Public Business permit record confirming the rehearsal permit was issued and released, with its permit number and recorded validity dates](assets/home/public-permit-verification.webp)
+
+*Scanning the permit QR opens this public record without signing in. It shows whether the permit was recorded as issued and released, along with the permit number, issue date, and recorded validity dates.*
+
 **[Follow the split-receipt demo from setup to release](companion-325.md)** · [Run the demo with the ACME presenter guide](acme-presenter.md)
 
 [Admin navigation](admin-navigation.md) · [Architecture](architecture.md) · [Documentation development](documentation-development.md)
