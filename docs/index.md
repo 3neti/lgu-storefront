@@ -51,6 +51,18 @@ Use the Composer installer to bring up a local SQLite demo with simulated QR Ph.
 
 *The signed-in applicant receives updates as the application progresses. In this rehearsal, the inbox offers the official receipt and the released permit as separate actions.*
 
+## How staff review and approve an application
+
+![BPLO review actions in Bagisto Admin with a review note and the Request changes and Complete review buttons](assets/operator-handbook/complete-review.webp)
+
+*The Business Permits and Licensing Office (BPLO) reviews the signed application and supporting documents. Staff can request a correction with a note the applicant can see, or complete review to move the case forward.*
+
+![Independent assessment approval panel showing the approver requirements and Approve assessment button](assets/operator-handbook/approve-assessment.webp)
+
+*In the staff-reviewed workflow, one officer prepares the assessment, another verifies it, and a third approves the verified amounts. The approved total is then used for the applicant’s payment request.*
+
+[See the staff review and approval steps](operator-handbook.md#2-bplo-reviewer-review-the-submission)
+
 ## Treasury reconciliation and reports
 
 | Available in Bagisto Admin | What staff can see and do |
