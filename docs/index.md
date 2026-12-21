@@ -137,6 +137,10 @@ Use the Composer installer to bring up a local SQLite demo with simulated QR Ph.
 
 *Expand **Step tutorial** for instructions for the current task. Open **All tasks** to see the rehearsal sequence and scroll the list to see what comes next. The panel shows the current step number and who acts.*
 
+![Split-receipt Companion paused at template review with Continue review, Play, and Start over visible](assets/companion-325/template-review-pause.webp)
+
+*The split-receipt walkthrough pauses before template publication. Open the specimen PDF to check how the artwork and permit details fit together, then choose **Continue review** to advance or **Play** to resume automatic playback.*
+
 ![Completed Walkthrough Companion at the final step with Finish and Start over buttons](assets/companion-325/rehearsal-finished.webp)
 
 *At the final step, choose **Finish** to close the disposable rehearsal or **Start over** to run the same script again. Guided Commissioning shows that the rehearsal permit has been released.*
