@@ -115,6 +115,10 @@ Use the Composer installer to bring up a local SQLite demo with simulated QR Ph.
 
 *Compare **Published** with **After publishing** to see which workflow and staffing mode would apply to new applications. Also check the selected question revision, fee revision, and permit template before publishing the staffing settings.*
 
+![Guided Commissioning showing the published Multiple officers workflow, selected question and fee revisions, and selected permit template](assets/commissioning/staffing-published.webp)
+
+*After publication, **Published** shows the staffing mode and workflow version that apply to new applications. **Selected revisions and template** shows the question revision, fee revision, and permit template currently in use.*
+
 [See the readiness and publication steps](operating.md#review-and-publish)
 
 [Compare the workflow profiles](workflow-yaml.md) · [See the staff handoffs](operator-handbook.md)
