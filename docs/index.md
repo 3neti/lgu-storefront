@@ -125,6 +125,10 @@ Use the Composer installer to bring up a local SQLite demo with simulated QR Ph.
 
 ### Rehearse with the Walkthrough Companion
 
+![The Walkthrough script dropdown shown with each option selected, Standard staff-reviewed walkthrough and Split-receipt walkthrough](assets/home/walkthrough-script-dropdown.webp)
+
+*In **Guided Commissioning**, choose **Standard staff-reviewed walkthrough** for the ₱300.00 example with one General receipt, or **Split-receipt walkthrough** for the ₱325.00 example with separate Treasury and Engineering receipts. Then select **Launch Walkthrough Companion**.*
+
 ![Walkthrough Companion viewer controls in two states. Both show Next and Start over. The idle state shows Play, and the playing state shows Pause.](assets/home/walkthrough-companion-controls.webp)
 
 *Use **Next** to advance one step or **Play** to run the demo automatically. While it runs, that button becomes **Pause**. **Start over** opens a fresh disposable rehearsal store after confirmation. The walkthrough uses simulated QR Ph.*
