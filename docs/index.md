@@ -164,6 +164,8 @@ In **Guided Commissioning**, choose a walkthrough and select **Launch Walkthroug
 
 ## What applicants see
 
+[Follow the applicant journey from application or renewal through payment and downloads](applicant-journey.md).
+
 ![Municipal storefront with New Business, Building, Excavation, and Demolition Permit options](assets/home/citizen-storefront.webp)
 
 *Applicants start on the storefront and choose a permit service that is accepting online applications. The storefront reflects the services the LGU has made available.*

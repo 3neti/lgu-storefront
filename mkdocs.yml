@@ -38,6 +38,7 @@ watch:
 
 nav:
   - Home: index.md
+  - Applicant journey: applicant-journey.md
   - Getting started: getting-started.md
   - Operators:
       - Bagisto Admin navigation: admin-navigation.md
