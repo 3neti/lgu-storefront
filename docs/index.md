@@ -30,6 +30,18 @@ Use the Composer installer to bring up a local SQLite demo with simulated QR Ph.
 
 [See Guided Commissioning](operating.md)
 
+### Configure and preview your fee schedule
+
+![Bagisto Admin Fee rules editor with the configured LGU and approved fee source](assets/admin-navigation/fee-rules.webp)
+
+*In the **Fee rules editor**, staff enter the LGU’s approved fee source, set default charges, and review which rules apply to each classification before publishing a revision.*
+
+![Admin assessment estimate showing seven fee lines and an estimated total of ₱3,975.00](assets/home/itemized-fee-estimate.webp)
+
+*The itemized preview shows each charge, how it was calculated, the responsible office, and the estimated total. This seven-line BPLS sample totals **₱3,975.00**. LGUs commission their own rates and rules.*
+
+[See the fee setup steps](operating.md#prepare-the-inputs-in-order)
+
 ## Run permitting the way your LGU works
 
 - **New and renewed business permits.** Take signed applications and supporting documents online. Carry forward details from eligible prior permits for renewal.
