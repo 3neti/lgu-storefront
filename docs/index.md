@@ -31,6 +31,14 @@ Use the Composer installer to bring up a local SQLite demo with simulated QR Ph.
 
 *Applicants start on the storefront and choose a permit service that is accepting online applications. The storefront reflects the services the LGU has made available.*
 
+![Paper-style Application for Business Permit showing the applicant’s details, line of business, and saved answers](assets/home/paper-application.webp)
+
+*Before signing, the applicant reviews their business details, selected line of business, and saved answers on a form laid out like a paper application.*
+
+![Applicant declaration and signature pad with a sample drawn signature and the Sign and submit button](assets/home/signature-pad.webp)
+
+*The applicant attaches any required documents, confirms the declaration, and signs directly on the screen with a mouse, trackpad, or touchscreen. **Sign and submit** sends the application for review.*
+
 ![Applicant assessment itemizing the ₱275.00 Mayor’s Permit fee and ₱50.00 Engineering review fee](assets/home/applicant-assessment.webp)
 
 *The applicant can review each approved charge before paying. In the split-receipt rehearsal, the Mayor’s Permit fee and Engineering review fee add up to ₱325.00.*
