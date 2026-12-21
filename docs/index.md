@@ -133,6 +133,10 @@ Use the Composer installer to bring up a local SQLite demo with simulated QR Ph.
 
 *Use **Next** to advance one step or **Play** to run the demo automatically. While it runs, that button becomes **Pause**. **Start over** opens a fresh disposable rehearsal store after confirmation. The walkthrough uses simulated QR Ph.*
 
+![Completed Walkthrough Companion at the final step with Finish and Start over buttons](assets/companion-325/rehearsal-finished.webp)
+
+*At the final step, choose **Finish** to close the disposable rehearsal or **Start over** to run the same script again. Guided Commissioning shows that the rehearsal permit has been released.*
+
 ![Walkthrough Companion showing the Start over prompt with Confirm start over and Cancel](assets/home/walkthrough-start-over-confirmation.webp)
 
 *Choose **Start over** to see what will be reset. Select **Confirm start over** to discard the current disposable rehearsal store, or **Cancel** to keep working in it.*
