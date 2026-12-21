@@ -6,6 +6,20 @@ Bring your **Business Permits and Licensing System (BPLS)** online with one dedi
 
 **[See the split-receipt demo](companion-325.md)** · **[Explore deployment and setup](getting-started.md)**
 
+## How LGU Storefront works
+
+Bagisto gives applicants a familiar storefront and account. The LGU controls assessment, review, receipting, and release. The approved charges become the Bagisto order. The applicant pays the approved total by QR Ph, Treasury records collection and official receipts, and the permitting office releases the permit with a QR for public verification.
+
+```mermaid
+flowchart LR
+    A[Apply online] --> B[Municipal assessment]
+    B --> C[Bagisto order and QR Ph]
+    C --> D[Treasury collection and receipts]
+    D --> E[Permit release and verification]
+```
+
+[See the system architecture](architecture.md) · [Deploy and commission an instance](getting-started.md)
+
 ## Start with a demo. Commission for your LGU.
 
 Use the Composer installer to bring up a local SQLite demo with simulated QR Ph. For a hosted instance, the deployment guide covers Laravel Cloud with MySQL or PostgreSQL. **Guided Commissioning** takes your team through the catalogue, classifications, fees, document requirements, offices, staff permissions, workflows, and permit templates. Operators can preview imports and see which published versions will apply before putting new settings into use.

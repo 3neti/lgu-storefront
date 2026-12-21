@@ -8,6 +8,14 @@ For local Composer bootstrap and per-LGU setup, see [Getting Started](GETTING-ST
 
 See the [documentation home](docs/index.md) for operator guides and instructions for building the MkDocs site.
 
+## Why we chose Bagisto
+
+Bagisto provides a catalogue, customer accounts, staff permissions, an Admin panel, and native orders and invoices. Applicants get a familiar storefront for municipal services. The project can build on those commerce features and focus on the work specific to LGUs.
+
+The municipal assessment owns the amount due. Its approved charges become the Bagisto order lines, and the invoice records the same amount after confirmed payment. A later catalogue price change leaves approved checkout amounts intact.
+
+LGU Storefront adds signed permit intake and fee rules, versioned YAML workflows informed by Stash, QR Ph and settlement confirmation through x-change, Treasury reconciliation and receipt groups, and permit PDF mail merge informed by the EMS template workflow. Guided Commissioning lets each LGU select its own settings. See the [architecture guide](ARCHITECTURE.md) for how those components work together.
+
 ## Install a tagged release
 
 From the parent directory where you want the new instance, run:
