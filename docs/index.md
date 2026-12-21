@@ -39,6 +39,10 @@ Use the Composer installer to bring up a local SQLite demo with simulated QR Ph.
 
 *The selected activity determines which questions appear. Here the applicant enters the required employee count, then selects **Continue application**. The answers carry forward to the application for review and signing.*
 
+![Applicant sign-in page with the option to create an account](assets/home/applicant-sign-in.webp)
+
+*After answering the permit questions, the applicant signs in or creates an account. The selected activity and answers carry into a new draft in **My Applications**. In this rehearsal, the answer of **4 employees** appears again on the paper application below.*
+
 ![Paper-style Application for Business Permit showing the applicant’s details, line of business, and saved answers](assets/home/paper-application.webp)
 
 *Before signing, the applicant reviews their business details, selected line of business, and saved answers on a form laid out like a paper application.*
