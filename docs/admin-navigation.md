@@ -4,6 +4,10 @@ Sign in at `/admin` on your LGU's instance. Open a municipal item in the Bagisto
 
 Role names describe typical assignments. The permissions on the signed-in Bagisto role govern which pages and actions appear. Municipal office membership, delegated authority, application status, and independent assessment checks also govern who can act on a specific record.
 
+![Municipal entries in the Bagisto Admin sidebar](assets/admin-navigation/sidebar.webp)
+
+*The municipal sidebar starts at Business permits. Open Permit Workflow for configuration or Permit Offices for office and staff maintenance.*
+
 ## Commissioning and maintenance
 
 | Where to go in Admin | Who can access it | What to do there |
@@ -12,7 +16,7 @@ Role names describe typical assignments. The permissions on the signed-in Bagist
 | **Commissioning guide → Catalogue imports** or **Settings → Data Transfer → Imports** | Catalogue operator with the applicable Bagisto import permissions | Import the service catalogue. Use **Catalog → Products** with catalogue permissions to inspect the products and SKUs. [Catalogue setup](operating.md#prepare-the-inputs-in-order) |
 | **Permit Workflow → Setup & maintenance → Lines of Business** | Commissioning operator with `permit-commissioning` | Create, edit, retire, or preview and import classifications. [Classification setup](operating.md#prepare-the-inputs-in-order) |
 | **Permit Workflow → Setup & maintenance → Application questions** | Commissioning operator with `permit-commissioning` | Preview a question workbook, then review, publish, and select its revision. [Application questions setup](operating.md#prepare-the-inputs-in-order) |
-| **Permit Workflow → Setup & maintenance → Fee rules editor** or **Advanced rule entry** | Commissioning operator with `permit-commissioning` | Preview itemized fees and coverage, review rules, and publish and select the applicable revision. For renewals, open **Renewal fee rules** from the editor. [Fee setup](operating.md#prepare-the-inputs-in-order) · [Renewal readiness](operating.md#commission-additional-services) |
+| **Permit Workflow → Setup & maintenance → Fee rules editor** or **Advanced rule entry** | Commissioning operator with `permit-commissioning` | Preview itemized fees and coverage, review rules, and publish and select the applicable revision. For renewals, use **Commissioning guide → Renewal readiness → Edit renewal fee rules**. [Fee setup](operating.md#prepare-the-inputs-in-order) · [Renewal readiness](operating.md#commission-additional-services) |
 | **Commissioning guide → Renewal readiness → Import prior permits** | Commissioning operator with `permit-commissioning` | Preview and import a prior-permit CSV, then review pending matches and approve the verified customer match. [Renewal readiness](operating.md#commission-additional-services) |
 | **Permit Workflow → Setup & maintenance → Permit templates** | Commissioning operator with `permit-commissioning` | Manage artwork, field placement and signature, preview a merged PDF, then publish and select the template. [Template setup](operating.md#prepare-the-inputs-in-order) |
 | **Permit Workflow → Workflow definitions** (also a workspace tab) | Commissioning operator with `permit-commissioning` | Edit and validate YAML, inspect the flowchart, and publish a version. [Create or update a workflow](workflow-yaml.md#create-or-update-a-workflow) |
@@ -20,6 +24,16 @@ Role names describe typical assignments. The permissions on the signed-in Bagist
 | **Permit Workflow → Setup & maintenance → Import starter offices and roles** | Commissioning operator with `permit-commissioning`. Import can grant only permissions the operator holds. | Preview and import the starter offices and Bagisto roles. Assign staff separately. [Offices and roles setup](operating.md#prepare-the-inputs-in-order) |
 | **Permit Offices → Staff assignments** (or **Offices & staff** in the workspace) | Staff administrator with `permit-maintenance`, subject to role-grant permissions | Maintain offices and delegations, assign existing Bagisto roles, and manage office memberships. Use **Settings → Users** and **Settings → Roles** with the applicable Bagisto permissions to maintain accounts and role definitions. [Offices and roles setup](operating.md#prepare-the-inputs-in-order) |
 | **Commissioning guide → Walkthrough Scripts** or **Launch Walkthrough Companion** | Demo Admin with all permissions, where the rehearsal viewer is enabled and both live switches are off | Validate and preview a walkthrough script or launch a disposable rehearsal. [Standard staff-reviewed walkthrough](companion-300.md) · [Split-receipt walkthrough](companion-325.md) |
+
+### Commissioning screens
+
+![Commissioning guide panel listing seven setup steps and their readiness](assets/admin-navigation/setup-order.webp)
+
+*Setup order links to each commissioning screen. Configured and Review needed show which inputs are ready and which still need attention.*
+
+![Fee rules editor with the Permit workspace tabs and LGU-wide fee fields](assets/admin-navigation/fee-rules.webp)
+
+*The Fee rules editor starts with the approved fee source and LGU-wide rules. Use Jump to fee preview to check the estimate.*
 
 ## Daily permit operations
 
@@ -36,3 +50,27 @@ Role names describe typical assignments. The permissions on the signed-in Bagist
 | **Permit release → View** (workspace **Issuance & release**) | Permitting officer with `permit-release` for the queue and the appropriate action permission (`permit-release.authorize`, `permit-release.issue`, or `permit-release.release`) | Check holds and prerequisites, record authorization, issue the PDF, or record handover. [Authorize, issue, and release](operator-handbook.md#8-permitting-officer-authorize-issue-and-release) |
 
 If a menu is missing, check the assigned Bagisto role in **Offices & staff → Staff assignments** with your staff administrator. If the queue is visible and an action is missing, check the action permission, the case status, the office assignment, and any hold displayed on the record.
+
+### Staff queue screens
+
+The screenshots show an Admin view. Your account may show fewer workspace tabs based on its assigned permissions.
+
+![Applications tab selected on the Business permit review queue](assets/admin-navigation/applications.webp)
+
+*Open Applications to review submissions and request corrections. This demo queue has no applications waiting for review.*
+
+![Office inbox tab selected on the Permit office inbox](assets/admin-navigation/office-inbox.webp)
+
+*Use Office inbox for assigned office reviews and certifications. The queue shows how many tasks are open.*
+
+![Assessments tab with the Business, Selected classification, Assessment, and Action columns](assets/admin-navigation/assessments.webp)
+
+*In Assessments, use the Assessment status to find work ready for preparation, verification, or approval.*
+
+![Treasury tab with Cross-service reconciliation and Treasury exceptions buttons](assets/admin-navigation/treasury.webp)
+
+*Permit treasury links to Cross-service reconciliation and Treasury exceptions above the queue.*
+
+![Issuance and release tab with Official receipt, Status, and Action columns](assets/admin-navigation/release.webp)
+
+*Issuance & release lists applications with recorded receipts. Use the case status to check where authorization, issuance, or handover stands.*
