@@ -64,7 +64,7 @@ steps:
       action: welcome
     title: 'Review Guided Commissioning in a blank store'
     actor: 'Commissioning operator'
-    tutorial: 'Guided Commissioning is the setup checklist for this store. The catalogue, municipal rules, staff workflow and document template start blank or unselected. Open All tasks to see the whole rehearsal. Next opens the catalogue import.'
+    tutorial: 'Guided Commissioning is the setup checklist for this store. The catalogue, municipal rules, staff workflow and document template start blank or unselected. Open All tasks to see the whole rehearsal. Select Play to start the walkthrough and open the catalogue import.'
     start_over: true
   -
     id: catalogue
@@ -72,7 +72,7 @@ steps:
       action: catalogue
     title: 'Import the service catalogue'
     actor: 'Commissioning operator'
-    tutorial: 'Bagisto’s catalogue provides the storefront entry and sale items. The CSV is already attached with import validation enabled. Next imports it into the rehearsal store.'
+    tutorial: 'Bagisto’s catalogue provides the storefront entry and sale items. The CSV is already attached with import validation enabled. Playback imports it into the rehearsal store.'
   -
     id: starter-roles
     next:
@@ -86,12 +86,12 @@ steps:
       action: classifications
     title: 'Import lines of business'
     actor: 'Commissioning operator'
-    tutorial: 'The classification register describes business activities applicants can declare. The reviewed workbook supplies these choices for the permit application. Next applies the previewed rows.'
+    tutorial: 'The classification register describes business activities applicants can declare. The reviewed workbook supplies these choices for the permit application. The walkthrough applies the previewed rows.'
   -
     id: review-pause
     actor: 'Commissioning operator'
     title: 'Review the template before publishing'
-    tutorial: 'Pause to inspect the configured artwork and select Continue review.'
+    tutorial: 'Playback pauses before template publication. Inspect the permit specimen, then select Play to resume.'
     next:
       action: pause
     ui:
@@ -111,7 +111,7 @@ steps:
       signature: sampleSignature
     title: 'Publish the permit template and signature'
     actor: 'Commissioning operator'
-    tutorial: 'The permit artwork is the background for the issued PDF. The layout places application fields and the sample facsimile on it. Next publishes the reviewed template and selects it for issuance.'
+    tutorial: 'The permit artwork is the background for the issued PDF. The layout places application fields and the sample facsimile on it. The walkthrough publishes the reviewed template and selects it for issuance.'
     ui:
       panel:
         width_px: 440
@@ -123,7 +123,7 @@ steps:
       - classifications
     title: 'Preview the editable fee rules YAML'
     actor: 'Commissioning operator'
-    tutorial: 'The fee draft sets the Micro Industry amount in centavos. This variant starts at 32500 centavos. Next saves the draft for preview. Publication comes in the following step.'
+    tutorial: 'The fee draft sets the Micro Industry amount in centavos. This variant starts at 32500 centavos. The walkthrough saves the draft for preview. Publication comes in the following step.'
     instruction: 'Edit the amount in centavos in the Fee rules YAML field. The default is 32500.'
     ui:
       controls:
@@ -148,7 +148,7 @@ steps:
       action: questions
     title: 'Publish the application questions'
     actor: 'Commissioning operator'
-    tutorial: 'Question rules control which facts the application asks for. Review the imported workbook and its classification mappings. Next publishes the revision and selects it for the storefront.'
+    tutorial: 'Question rules control which facts the application asks for. Review the imported workbook and its classification mappings. The walkthrough publishes the revision and selects it for the storefront.'
   -
     id: staffing
     next:
@@ -160,14 +160,14 @@ steps:
       - questions
     title: 'Publish the reviewed commissioning settings'
     actor: 'Commissioning operator'
-    tutorial: 'Review the workflow version, fee and question selections, and issuance template together. Next publishes the staffing settings for new applications using the independent assessment roles.'
+    tutorial: 'Review the workflow version, fee and question selections, and issuance template together. The walkthrough publishes the staffing settings for new applications using the independent assessment roles.'
   -
     id: service
     next:
       action: service
     title: 'Choose New Business Permit'
     actor: Applicant
-    tutorial: 'The storefront lists commissioned services. Next opens New Business Permit and selects the Micro Industry classification for this rehearsal.'
+    tutorial: 'The storefront lists commissioned services. The walkthrough opens New Business Permit and selects the Micro Industry classification for this rehearsal.'
   -
     id: answers
     next:
@@ -190,7 +190,7 @@ steps:
       action: application
     title: 'Save the paper application'
     actor: Applicant
-    tutorial: 'The draft carries the storefront answers into the paper-style form. Check the business and contact details before saving. Next then opens the review and signature screen.'
+    tutorial: 'The draft carries the storefront answers into the paper-style form. Check the business and contact details before saving. The review and signature screen opens after saving.'
   -
     id: documents
     next:
@@ -200,7 +200,7 @@ steps:
       premises: premisesDocument
     title: 'Attach supporting documents'
     actor: Applicant
-    tutorial: 'The two sample PDFs are already attached to the application. Next opens the sample signature for review. The rehearsal retains both files with the signed submission.'
+    tutorial: 'The two sample PDFs are already attached to the application. The walkthrough opens the sample signature for review. The rehearsal retains both files with the signed submission.'
   -
     id: submit
     next:
@@ -217,7 +217,7 @@ steps:
       action: review-notice
     title: 'Open the review notification'
     actor: 'Assessment preparer'
-    tutorial: 'The preparer is signed into Bagisto Admin. Next opens the pending review from the notification and starts work on the signed application.'
+    tutorial: 'The preparer is signed into Bagisto Admin. The walkthrough opens the pending review from the notification and starts work on the signed application.'
   -
     id: review
     next:
@@ -231,14 +231,14 @@ steps:
       action: assessment
     title: 'Submit and lock the assessment'
     actor: 'Assessment preparer'
-    tutorial: 'The assessment explains the amount the applicant will owe. Next submits and locks the assessment snapshot for independent verification. Checkout remains unavailable.'
+    tutorial: 'The assessment explains the amount the applicant will owe. The walkthrough submits and locks the assessment snapshot for independent verification. Checkout remains unavailable.'
   -
     id: verification-notice
     next:
       action: verification-notice
     title: 'Open the verification notification'
     actor: 'Assessment verifier'
-    tutorial: 'A second officer signs in and receives the locked assessment. Next opens their verification queue.'
+    tutorial: 'A second officer signs in and receives the locked assessment. The walkthrough opens their verification queue.'
   -
     id: verification
     next:
@@ -252,7 +252,7 @@ steps:
       action: approval-notice
     title: 'Open the approval notification'
     actor: 'Assessment approver'
-    tutorial: 'A third officer signs in and receives the verified assessment. Next opens their approval queue.'
+    tutorial: 'A third officer signs in and receives the verified assessment. The walkthrough opens their approval queue.'
   -
     id: approval
     next:
@@ -266,14 +266,14 @@ steps:
       action: payment-request
     title: 'Send the approved assessment to the applicant'
     actor: 'Assessment approver'
-    tutorial: 'Next prepares the payment request for the pinned amount. The applicant signs back in and sees the assessment in their inbox.'
+    tutorial: 'The walkthrough prepares the payment request for the pinned amount. The applicant signs back in and sees the assessment in their inbox.'
   -
     id: assessment-notice
     next:
       action: assessment-notice
     title: 'Open the assessment from the applicant inbox'
     actor: Applicant
-    tutorial: 'The inbox shows that the assessment is ready. Next opens the itemized amount and the QR Ph payment action.'
+    tutorial: 'The inbox shows that the assessment is ready. The walkthrough opens the itemized amount and the QR Ph payment action.'
   -
     id: qr
     next:
@@ -283,7 +283,7 @@ steps:
       - payment-request
     title: 'Generate the simulated QR Ph'
     actor: Applicant
-    tutorial: 'The applicant opens the assessment from the inbox and reviews the approved amount. Next generates a rehearsal QR Ph code for that amount in the disposable store.'
+    tutorial: 'The applicant opens the assessment from the inbox and reviews the approved amount. The walkthrough generates a rehearsal QR Ph code for that amount in the disposable store.'
   -
     id: payment
     show_document: payment_request
@@ -296,7 +296,7 @@ steps:
       - qr
     title: 'Check the simulated payment'
     actor: Applicant
-    tutorial: 'Use Check payment status through Next. The rehearsal simulator confirms the approved amount, allowing the Bagisto invoice and Treasury work to proceed.'
+    tutorial: 'Playback checks the payment status automatically. The rehearsal simulator confirms the approved amount, allowing the Bagisto invoice and Treasury work to proceed.'
   -
     id: invoice
     show_document: paid_invoice
@@ -307,7 +307,7 @@ steps:
       action: invoice
     title: 'Inspect the paid Bagisto invoice'
     actor: Applicant
-    tutorial: 'The simulated provider confirmed the exact assessed amount. Bagisto recorded one invoice for the payment. Next routes the case to Treasury for collection and official receipting.'
+    tutorial: 'The simulated provider confirmed the exact assessed amount. Bagisto recorded one invoice for the payment. The walkthrough routes the case to Treasury for collection and official receipting.'
   -
     id: collection
     next:
@@ -332,7 +332,7 @@ steps:
       action: receipt-download
     title: 'Open the inbox and download the official receipt'
     actor: Applicant
-    tutorial: 'Review both pages of the official receipt PDF. Treasury recorded separate receipt numbers for the Engineering and Treasury groups. Next continues to permit authorization.'
+    tutorial: 'Review both pages of the official receipt PDF. Treasury recorded separate receipt numbers for the Engineering and Treasury groups. The walkthrough continues to permit authorization.'
   -
     id: authorization
     next:
@@ -349,7 +349,7 @@ steps:
       - authorization
     title: 'Issue the official permit PDF'
     actor: 'Permit officer'
-    tutorial: 'Check the permit number, signatory, and validity dates in the form. Next merges these details with the selected template and preserves the issued PDF.'
+    tutorial: 'Check the permit number, signatory, and validity dates in the form. The walkthrough merges these details with the selected template and preserves the issued PDF.'
   -
     id: release
     next:
@@ -376,5 +376,5 @@ steps:
       action: finished
     title: 'Review the completed walkthrough'
     actor: 'Commissioning operator'
-    tutorial: 'The rehearsal is complete. Finish closes the disposable store. Start over creates a fresh blank rehearsal store and keeps the files from this run.'
+    tutorial: 'Select Start over, then Confirm start over. The same split-receipt script opens at blank commissioning in the same viewer tab. Select Play to run it again.'
     start_over: true

@@ -45,7 +45,7 @@ ACME_SCREENSHOTS = {
     ),
     "review-pause": (
         ("template-review-pause", "The Companion paused at template review",
-         "Playback stops at template review. Inspect the setup, then select Play or Continue review."),
+         "Playback pauses before template publication. Inspect the permit specimen, then select Play to resume."),
     ),
     "submit": (
         ("application-review", "Applicant review screen before submission",
@@ -79,7 +79,7 @@ ACME_SCREENSHOTS = {
         ("rehearsal-finished", "Completed Companion walkthrough with Start over available",
          "At the completion screen, select Start over and confirm the reset."),
         ("start-over", "Blank Guided Commissioning at step 1 after Start over",
-         "After confirming Start over, the same ₱325.00 script returns to step 1 with blank commissioning."),
+         "After confirming Start over, the same split-receipt script returns to blank commissioning in the same viewer tab."),
     ),
 }
 
@@ -135,6 +135,15 @@ def rehearsal_page(title, summary, script, screenshots, asset_directory):
         "See the [ACME presenter guide](acme-presenter.md) for launch, playback, and reset controls.",
         "",
     ]
+    if asset_directory == "companion-325":
+        lines.extend([
+            "In ACME Guided Commissioning, select **Split-receipt walkthrough** and choose "
+            "**Launch Walkthrough Companion**. Select **Play** to run the demo. "
+            "At **Review the template before publishing**, inspect the specimen and select **Play** "
+            "again. After the receipts and permit, choose **Start over → Confirm start over**. "
+            "The same script opens at blank commissioning. Keep the live pilot and live QR Ph off.",
+            "",
+        ])
     for number, step in enumerate(steps, start=1):
         if step["id"] in STAGES:
             lines.extend([f'## {STAGES[step["id"]]}', ""])

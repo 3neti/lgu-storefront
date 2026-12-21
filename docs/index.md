@@ -131,7 +131,7 @@ Use the Composer installer to bring up a local SQLite demo with simulated QR Ph.
 
 ![Walkthrough Companion viewer controls in two states. Both show Next and Start over. The idle state shows Play, and the playing state shows Pause.](assets/home/walkthrough-companion-controls.webp)
 
-*Use **Next** to advance one step or **Play** to run the demo automatically. While it runs, that button becomes **Pause**. **Start over** opens a fresh disposable rehearsal store after confirmation. The walkthrough uses simulated QR Ph.*
+*Select **Play** to run the demo automatically, starting with catalogue import in the split-receipt walkthrough. Use **Pause** to explain a screen, then **Play** to resume. The walkthrough uses simulated QR Ph.*
 
 ![Movable Walkthrough Companion at step 1 with Step tutorial and the scrollable All tasks list expanded](assets/home/walkthrough-expanded-tutorial.webp)
 
@@ -139,11 +139,11 @@ Use the Composer installer to bring up a local SQLite demo with simulated QR Ph.
 
 ![Split-receipt Companion paused at template review with Continue review, Play, and Start over visible](assets/companion-325/template-review-pause.webp)
 
-*The split-receipt walkthrough pauses before template publication. Open the specimen PDF to check how the artwork and permit details fit together, then choose **Continue review** to advance or **Play** to resume automatic playback.*
+*The split-receipt walkthrough pauses at **Review the template before publishing**. Inspect the permit specimen, then select **Play** again to continue through simulated payment, both receipts, and permit release.*
 
 ![Completed Walkthrough Companion at the final step with Finish and Start over buttons](assets/companion-325/rehearsal-finished.webp)
 
-*At the final step, choose **Finish** to close the disposable rehearsal or **Start over** to run the same script again. Guided Commissioning shows that the rehearsal permit has been released.*
+*Playback stops at the completion screen after permit release. Choose **Start over** to rehearse again, or **Finish** to close the disposable store.*
 
 ![Walkthrough Companion showing the Start over prompt with Confirm start over and Cancel](assets/home/walkthrough-start-over-confirmation.webp)
 
@@ -151,7 +151,7 @@ Use the Composer installer to bring up a local SQLite demo with simulated QR Ph.
 
 ![Guided Commissioning open again at step one of a fresh rehearsal with the live pilot inactive](assets/home/walkthrough-fresh-store.webp)
 
-*The Companion returns to Guided Commissioning in a fresh store with the same script. The LGU’s main store is separate from the rehearsal, and any evidence from the prior run stays in its local evidence folder.*
+*After **Confirm start over**, the same script opens at blank Guided Commissioning in the same viewer tab. Select **Play** when you’re ready to run it again. The rehearsal uses a separate disposable store, and the live pilot and live QR Ph stay off.*
 
 [See the Companion walkthrough instructions](getting-started.md#5-run-the-end-to-end-walkthrough)
 
