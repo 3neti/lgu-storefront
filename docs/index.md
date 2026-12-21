@@ -25,6 +25,16 @@ Use the Composer installer to bring up a local SQLite demo with simulated QR Ph.
 
 [Compare the workflow profiles](workflow-yaml.md) · [See the staff handoffs](operator-handbook.md)
 
+## What applicants see
+
+![Municipal storefront with New Business, Building, Excavation, and Demolition Permit options](assets/home/citizen-storefront.webp)
+
+*Applicants start on the storefront and choose a permit service that is accepting online applications. The storefront reflects the services the LGU has made available.*
+
+![Applicant Permit inbox with buttons to open the released business permit and download the official receipt](assets/home/applicant-inbox.webp)
+
+*The signed-in applicant receives updates as the application progresses. In this rehearsal, the inbox offers the official receipt and the released permit as separate actions.*
+
 ## Treasury reconciliation and reports
 
 | Available in Bagisto Admin | What staff can see and do |
