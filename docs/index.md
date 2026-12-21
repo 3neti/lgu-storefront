@@ -127,11 +127,18 @@ Use the Composer installer to bring up a local SQLite demo with simulated QR Ph.
 
 ![The Walkthrough script dropdown shown with each option selected, Standard staff-reviewed walkthrough and Split-receipt walkthrough](assets/home/walkthrough-script-dropdown.webp)
 
-*In **Guided Commissioning**, choose **Standard staff-reviewed walkthrough** for the ₱300.00 example with one General receipt, or **Split-receipt walkthrough** for the ₱325.00 example with separate Treasury and Engineering receipts. Then select **Launch Walkthrough Companion**.*
+In **Guided Commissioning**, choose a walkthrough and select **Launch Walkthrough Companion**. Both were verified on ACME using **Play** from blank commissioning through permit release, followed by **Start over**.
+
+| | [Standard staff-reviewed walkthrough](companion-300.md) | [Split-receipt walkthrough](companion-325.md) |
+| --- | --- | --- |
+| Sample total | ₱300.00 | ₱325.00 |
+| Template review | **Play** continues through template review. | Playback pauses at **Review the template before publishing**. Inspect the permit specimen, then select **Play** again. |
+| Official receipts | One General receipt for ₱300.00. | Separate Engineering (₱50.00) and Treasury (₱275.00) receipts. The permit shows both OR numbers. |
+| Run again | **Start over → Confirm start over** reopens blank commissioning with the standard script in the same tab. | **Start over → Confirm start over** reopens blank commissioning with the split-receipt script in the same tab. |
 
 ![Walkthrough Companion viewer controls in two states. Both show Next and Start over. The idle state shows Play, and the playing state shows Pause.](assets/home/walkthrough-companion-controls.webp)
 
-*Select **Play** to run the demo automatically, starting with catalogue import in the split-receipt walkthrough. Use **Pause** to explain a screen, then **Play** to resume. The walkthrough uses simulated QR Ph.*
+*Select **Play** to run either demo automatically from catalogue import. Use **Pause** to explain a screen, then **Play** to resume. Both walkthroughs use simulated QR Ph.*
 
 ![Movable Walkthrough Companion at step 1 with Step tutorial and the scrollable All tasks list expanded](assets/home/walkthrough-expanded-tutorial.webp)
 
