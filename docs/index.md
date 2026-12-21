@@ -96,6 +96,16 @@ Use the Composer installer to bring up a local SQLite demo with simulated QR Ph.
 
 [Find the Treasury reports in Admin](admin-navigation.md#daily-permit-operations)
 
+### How Treasury records collection and receipts
+
+![Treasury collection panel with the Record collection button](assets/operator-handbook/record-collection.webp)
+
+*The Treasury officer checks the provider confirmation against the approved assessment and paid invoice, then selects **Record collection**.*
+
+![General receipt group showing the receipt number, date, and Record receipt details button](assets/operator-handbook/record-receipt.webp)
+
+*The officer enters the municipality’s official receipt number and date, then selects **Record receipt details**. This rehearsal shows one General receipt group. When payment is allocated across several groups, Treasury records an official receipt for each one.*
+
 ## See one payment produce two official receipts
 
 The **split-receipt walkthrough** follows a staff-reviewed application through assessment, a simulated ₱325.00 QR Ph payment, and a matching paid Bagisto invoice. Treasury records a ₱275.00 receipt for the Mayor’s Permit fee and a ₱50.00 receipt for the Engineering fee. The released permit shows both official receipt numbers and a public verification QR. The amounts are sample charges for the demo.
