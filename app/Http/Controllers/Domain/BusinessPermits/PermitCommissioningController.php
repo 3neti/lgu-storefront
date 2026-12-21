@@ -196,6 +196,7 @@ class PermitCommissioningController
         $html = strtr($template, [
             '<!-- walkthrough-csrf -->' => '<meta name="csrf-token" content="'.e(csrf_token()).'">',
             '<!-- walkthrough-script -->' => e($label),
+            '<!-- walkthrough-description -->' => e(config('permit-workflow.walkthrough_descriptions')[$name] ?? ''),
         ]);
 
         return response($html, 200, [

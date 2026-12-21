@@ -10,11 +10,16 @@
             @enderror
             <a class="permit-admin__back" href="{{ route('admin.permit-commissioning.walkthrough-scripts.index') }}">Walkthrough Scripts</a>
             <p>Choose a rehearsal from blank commissioning to permit delivery. The separate rehearsal store opens in a new tab with editable sample forms and simulated QR Ph.</p>
+            <ul id="walkthrough-script-descriptions" class="list-disc pl-5">
+                @foreach (config('permit-workflow.walkthrough_scripts') as $filename => $label)
+                    <li><strong>{{ $label }}</strong> · {{ config('permit-workflow.walkthrough_descriptions')[$filename] }}</li>
+                @endforeach
+            </ul>
             <div class="flex flex-wrap items-center gap-3">
                 <form method="POST" target="_blank" rel="noopener noreferrer" action="{{ route('admin.permit-commissioning.guide.walkthrough') }}">
                     @csrf
                     <label for="walkthrough-script">Walkthrough script</label>
-                    <select id="walkthrough-script" name="script" class="control">
+                    <select id="walkthrough-script" name="script" class="control" aria-describedby="walkthrough-script-descriptions">
                         @foreach (config('permit-workflow.walkthrough_scripts') as $filename => $label)
                             <option value="{{ $filename }}" @selected(old('script', config('permit-workflow.walkthrough_script')) === $filename)>{{ $label }}</option>
                         @endforeach

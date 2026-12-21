@@ -20,6 +20,13 @@ const { chromium } = require('playwright');
         await page.waitForURL(url => !url.pathname.endsWith('/login'));
         await page.goto(guide);
         await page.getByText('Live pilot inactive', { exact: true }).waitFor();
+        const profiles = page.getByLabel('Walkthrough script', { exact: true });
+        assert.deepEqual(await profiles.locator('option').allTextContents(), [
+            'Standard staff-reviewed walkthrough',
+            'Split-receipt walkthrough',
+        ]);
+        await page.locator('#walkthrough-script-descriptions').getByText(/Sample total ₱300.00/).waitFor();
+        await page.locator('#walkthrough-script-descriptions').getByText(/Sample total ₱325.00/).waitFor();
         await page.getByRole('link', { name: 'Walkthrough Scripts', exact: true }).click();
         await page.waitForURL(editor);
         await page.getByRole('heading', { name: 'Walkthrough Scripts', exact: true }).waitFor();
@@ -61,7 +68,8 @@ const { chromium } = require('playwright');
         });
         await viewer.getByText('Viewer controls', { exact: true }).click();
         await viewer.locator('[role="status"][data-step="welcome"]').waitFor({ timeout: 90000 });
-        await viewer.getByText('₱325.00 · Reordered commissioning and review pause · Validated draft', { exact: true }).waitFor();
+        await viewer.getByText('Split-receipt walkthrough · Validated draft', { exact: true }).waitFor();
+        await viewer.getByText('Sample total ₱325.00 with separate Engineering and Treasury official receipts.', { exact: true }).waitFor();
         await viewer.getByRole('button', { name: 'Begin the edited rehearsal', exact: true }).click();
         await viewer.locator('[role="status"][data-step="catalogue"]').waitFor({ timeout: 90000 });
         await viewer.getByRole('button', { name: 'Next', exact: true }).waitFor();

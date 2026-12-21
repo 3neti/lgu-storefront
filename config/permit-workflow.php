@@ -7,8 +7,12 @@ return [
     'walkthrough_hosted' => env('PERMIT_WALKTHROUGH_HOSTED', false),
     'walkthrough_chromium' => env('PERMIT_WALKTHROUGH_CHROMIUM', env('PUPPETEER_EXECUTABLE_PATH')),
     'walkthrough_scripts' => [
-        'companion.yaml' => '₱300.00 baseline',
-        'companion-325.yaml' => '₱325.00 · Reordered commissioning and review pause',
+        'companion.yaml' => 'Standard staff-reviewed walkthrough',
+        'companion-325.yaml' => 'Split-receipt walkthrough',
+    ],
+    'walkthrough_descriptions' => [
+        'companion.yaml' => 'Sample total ₱300.00 with one General official receipt.',
+        'companion-325.yaml' => 'Sample total ₱325.00 with separate Engineering and Treasury official receipts.',
     ],
     'walkthrough_draft' => env('PERMIT_COMPANION_DRAFT'),
     'walkthrough_script' => env('PERMIT_COMPANION_SCRIPT', 'companion.yaml'),

@@ -3,7 +3,7 @@
 ## Launch
 
 1. Sign in with your ACME demo Admin account and open [Guided Commissioning](https://acme-storefront-staging-lzhb9w.laravel.cloud/admin/permit-workflow/guide).
-2. Under **Walkthrough script**, select **₱325.00 · Reordered commissioning and review pause**. Click **Launch Walkthrough Companion**. The new tab prepares a disposable store. If a different rehearsal is running, check with its presenter before confirming replacement.
+2. Under **Walkthrough script**, select **Split-receipt walkthrough** (sample total ₱325.00). Click **Launch Walkthrough Companion**. The new tab prepares a disposable store. If a different rehearsal is running, check with its presenter before confirming replacement.
 3. To hide the browser chrome, open **Viewer controls → Enter full screen**. Press **Esc** to exit.
 
 ## Present
@@ -16,4 +16,4 @@
 
 ## Reset
 
-Click **Start over → Confirm start over** and wait for the welcome screen. The same ₱325.00 script opens with blank commissioning in a fresh disposable store. Keep the live pilot and live QR Ph off throughout the demo.
+Click **Start over → Confirm start over** and wait for the welcome screen. The same split-receipt script opens with blank commissioning in a fresh disposable store. Keep the live pilot and live QR Ph off throughout the demo.

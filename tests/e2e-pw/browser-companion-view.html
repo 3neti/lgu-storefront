@@ -9,7 +9,7 @@
     main { display: grid; place-items: center; width: 100%; height: 100dvh; }
     h1 { font-size: 1.25rem; margin: 0 0 8px; }
     p { margin: 0 0 12px; }
-    #walkthrough-script:empty { display: none; }
+    #walkthrough-script:empty, #walkthrough-description:empty { display: none; }
     button { margin: 0 8px 12px 0; padding: 8px 14px; }
     #viewer-controls { position: fixed; z-index: 1; top: 8px; left: 8px; max-width: calc(100vw - 16px); max-height: calc(100dvh - 16px); overflow: auto; background: #fff; border-radius: 8px; box-shadow: 0 2px 12px #0003; }
     #viewer-controls > summary { cursor: pointer; padding: 6px 10px; font-size: .875rem; }
@@ -25,6 +25,7 @@
         <section id="viewer-toolbar">
             <h1>Walkthrough Companion</h1>
             <p id="walkthrough-script"><!-- walkthrough-script --></p>
+            <p id="walkthrough-description"><!-- walkthrough-description --></p>
             <p id="status" role="status">Preparing a disposable store…</p>
             <button id="next" disabled>Next</button>
             <button id="playback" disabled>Play</button>
