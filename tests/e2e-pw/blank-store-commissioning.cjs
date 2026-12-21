@@ -329,13 +329,18 @@ async function verifyMeasuredInvoice({ owner, id }, scenario, directory) {
                     console.warn('The catalogue import form did not initialize. Reopening it before uploading the workbook.');
                 }
             }
-            await preparer.locator('label:has(> input[name="image_source"][value="url"])').click();
+            const imageSource = preparer.locator('input[name="image_source"][value="url"]');
+            // The radio lives inside a wide label whose position can change
+            // while the viewer captures frames. Activate the control itself.
+            await imageSource.evaluate(element => element.click());
+            assert.equal(await imageSource.isChecked(), true, 'The catalogue import must use image URLs.');
             await preparer.locator('input[name="file"]').setInputFiles(input('catalogue'));
             await preparer.locator('select[name="action"]').selectOption('append');
             await preparer.locator('select[name="validation_strategy"]').selectOption('stop-on-errors');
             await fill(preparer, 'allowed_errors', '0');
             await fill(preparer, 'field_separator', ',');
             await advance(preparer, 'catalogue', async () => {
+                assert.equal(await imageSource.isChecked(), true, 'The catalogue image source changed before submission.');
                 await button(preparer, 'Import').click();
                 const agree = button(preparer, /^Agree$/);
                 await agree.waitFor({state:'visible'});
@@ -348,7 +353,8 @@ async function verifyMeasuredInvoice({ owner, id }, scenario, directory) {
                     ]);
                 } catch (error) {
                     await preparer.screenshot({path: output + '/Import submission diagnostic.png'}).catch(() => {});
-                    throw new Error(`Catalogue import did not advance from ${new URL(preparer.url()).pathname}: ${(await preparer.locator('main').innerText({timeout:1000}).catch(() => '')).slice(0,2000)}`, {cause:error});
+                    const errors = await preparer.locator('form [class*="text-red"]').allTextContents();
+                    throw new Error(`Catalogue import did not advance from ${new URL(preparer.url()).pathname}: ${errors.map(message => message.trim()).filter(Boolean).join(' | ')}`, {cause:error});
                 }
             });
             try { await preparer.getByText('Congratulations! Your import was successful.').waitFor({timeout:60000}); } catch(e) { await preparer.screenshot({path:output + '/Import diagnostic.png'}); throw new Error(preparer.url() + '\n' + (await preparer.locator('body').innerText()).slice(0,5000), {cause:e}); }
