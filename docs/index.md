@@ -37,6 +37,10 @@ Use the Composer installer to bring up a local SQLite demo with simulated QR Ph.
 - **One account from application to release.** Applicants can check their status, see when action is required, and download each document as it becomes available. A QR on the released permit opens public verification.
 - **Project permits.** Commission Building, Excavation, and Demolition Permits with their own checklists, fees, and templates.
 
+![Bagisto Admin showing the Workflow YAML editor beside the live flowchart, with the approved review path leading to draft assessment](assets/workflow-yaml/live-flowchart.webp)
+
+*In **Workflow definitions**, LGU staff can edit who handles each step and where each outcome sends the application. The live flowchart previews those changes before staff review, publish, and select the version for new applications.*
+
 [Compare the workflow profiles](workflow-yaml.md) · [See the staff handoffs](operator-handbook.md)
 
 ## What applicants see
