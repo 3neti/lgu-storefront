@@ -67,11 +67,19 @@ Open **Permit inbox** to find unread updates and act on them.
 
 ![My Applications showing application statuses, View links, and unread inbox updates](assets/home/my-applications.webp)
 
+![Unread Assessment ready notice in the Permit inbox with an Open assessment button](assets/applicant-journey/assessment-ready.webp)
+
+*When **Assessment ready** appears for your business, select **Open assessment** to see the approved charges before paying.*
+
 ## Pay the approved assessment via QR Ph
 
 1. Open the approved assessment, verify the business and itemized amounts, and open its QR Ph payment instructions.
 2. Scan the QR using a participating banking or wallet app. Check the displayed amount before confirming the payment.
 3. Return to the payment page and choose **Check payment status** if it still shows **Awaiting payment**. If you already paid and the status stays pending, or the instructions have expired, contact the issuing office before attempting another payment.
+
+![Approved assessment listing a ₱275.00 Mayor’s Permit fee and a ₱50.00 Engineering review fee](assets/home/applicant-assessment.webp)
+
+*Review each approved charge and compare the payable total with the amount shown for QR Ph. In this split-receipt new-permit example, the two charges add up to ₱325.00.*
 
 ![Simulated QR Ph screen showing the approved total, QR code, and Check payment status button](assets/applicant-journey/qr-ph-payment.webp)
 
