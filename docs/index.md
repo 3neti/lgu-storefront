@@ -57,6 +57,14 @@ Use the Composer installer to bring up a local SQLite demo with simulated QR Ph.
 
 *The Business Permits and Licensing Office (BPLO) reviews the signed application and supporting documents. Staff can request a correction with a note the applicant can see, or complete review to move the case forward.*
 
+![Permit Office Inbox with an open Building Permit task assigned to Engineering](assets/home/assigned-office-inbox.webp)
+
+*When the published workflow calls for Engineering review, the assigned officer opens the case from the **Office inbox**. This Building Permit rehearsal shows a task waiting for an Engineering outcome.*
+
+![Engineering review panel with submitted PDF links, a replacement request, and Record office outcome](assets/home/engineering-review.webp)
+
+*Engineering can open the submitted site plan and proof of authority, request a replacement, or record the review outcome. In this Building Permit flow, assessment waits until the required Engineering review is complete.*
+
 ![Independent assessment approval panel showing the approver requirements and Approve assessment button](assets/operator-handbook/approve-assessment.webp)
 
 *In the staff-reviewed workflow, one officer prepares the assessment, another verifies it, and a third approves the verified amounts. The approved total is then used for the applicant’s payment request.*
