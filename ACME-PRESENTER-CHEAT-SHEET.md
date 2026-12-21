@@ -3,22 +3,25 @@
 ## Launch
 
 1. Sign in with your ACME demo Admin account and open [Guided Commissioning](https://acme-storefront-staging-lzhb9w.laravel.cloud/admin/permit-workflow/guide).
-2. Under **Walkthrough script**, select **Split-receipt walkthrough** (sample total ₱325.00). Click **Launch Walkthrough Companion**. The new tab prepares a disposable store. If a different rehearsal is running, check with its presenter before confirming replacement.
+2. Under **Walkthrough script**, select one of the two verified Play-only scripts below. Click **Launch Walkthrough Companion**. The new tab prepares a disposable store. If a different rehearsal is running, check with its presenter before confirming replacement.
 3. To hide the browser chrome, open **Viewer controls → Enter full screen**. Press **Esc** to exit.
+
+| Walkthrough | Sample total | At template review | Official receipts |
+| --- | ---: | --- | --- |
+| **Standard staff-reviewed walkthrough** | ₱300.00 | Playback continues automatically. | One General receipt (TEST-OR-MICRO). |
+| **Split-receipt walkthrough** | ₱325.00 | Playback pauses at **Review the template before publishing**. Inspect the permit specimen, then select **Play** again. | Engineering ₱50.00 (TEST-OR-ENGINEERING) and Treasury ₱275.00 (TEST-OR-TREASURY). |
 
 ## Present
 
-1. Click **Play** in the movable Companion panel or under **Viewer controls**. The script runs catalogue import and the following commissioning steps automatically.
-2. At **Review the template before publishing**, playback pauses automatically. Inspect the permit specimen, then click **Play** again to resume.
-3. Let playback continue to the completion screen. You can click **Pause** to explain a screen and **Play** to resume. The full demo can run without using **Next**.
+Select **Play** in the movable Companion panel or under **Viewer controls** to begin with catalogue import. Resume **Play** at the template pause if you chose the split-receipt script. You can also select **Pause** to explain a screen, then **Play** to resume. Both scripts reach the completion screen without using **Next**.
 
 During playback, point out these documents as they appear.
 
-- **Payment request** — Show the ₱325.00 approved total and the simulated QR Ph. The rehearsal simulator confirms the payment.
-- **Paid Bagisto invoice** — Show the two charges and the ₱325.00 total.
-- **Official receipts** — Scroll within the rehearsal to show both pages. Engineering is ₱50.00 (TEST-OR-ENGINEERING) and Treasury is ₱275.00 (TEST-OR-TREASURY).
-- **Released permit** — Point out both OR numbers and the QR for public permit verification.
+- **Payment request** — Show the approved amount and the simulated QR Ph. Playback checks payment status and the simulator confirms the payment.
+- **Paid Bagisto invoice** — Show the single ₱300.00 charge in the standard script or the two charges totaling ₱325.00 in the split-receipt script.
+- **Official receipts** — Show the General receipt in the standard script. In the split-receipt script, scroll within the preview to show the Engineering and Treasury pages.
+- **Released permit** — Point out the official receipt reference and public verification QR. The split-receipt permit shows both OR numbers.
 
 ## Reset
 
-On the completed walkthrough, click **Start over → Confirm start over** and wait for the welcome screen. The same **Split-receipt walkthrough** opens with blank commissioning in a fresh disposable store, in the same viewer tab. Click **Play** when you’re ready to run it again. Keep the live pilot and live QR Ph off throughout the demo.
+On the completed walkthrough, select **Start over → Confirm start over** and wait for the welcome screen. The same script opens at blank commissioning in a fresh disposable store in the same viewer tab. Select **Play** when you’re ready to run it again. Keep the live pilot and live QR Ph off throughout the demo.

@@ -2,7 +2,7 @@
 
 ## Follow the script step by step
 
-Open the [Split-receipt walkthrough](companion-325.md) beside the viewer for the demo above. It follows the running Companion, including the separate Engineering and Treasury receipts. The [Standard staff-reviewed walkthrough](companion-300.md) covers the baseline case with one General receipt. Both use sample fees and simulated payment.
+Keep the illustrated guide for your selected script open beside the viewer. Both guides use sample fees and simulated payment. [Standard staff-reviewed walkthrough](companion-300.md) · [Split-receipt walkthrough](companion-325.md)
 
 ```mermaid
 sequenceDiagram
@@ -11,11 +11,14 @@ sequenceDiagram
     participant Review as Review and assessment staff
     participant Treasury
     participant Release as Permit officer
-    Operator->>Operator: Commission a disposable store
+    Operator->>Operator: Select Play and commission a disposable store
+    opt Split-receipt walkthrough
+        Operator->>Operator: Review the template and select Play again
+    end
     Applicant->>Review: Sign and submit the application
     Review->>Applicant: Approve assessment and send payment request
     Applicant->>Treasury: Confirm simulated QR Ph and view paid invoice
-    Treasury->>Applicant: Record the Engineering and Treasury receipts
-    Release->>Applicant: Release the permit with both OR numbers
+    Treasury->>Applicant: Record the General receipt or the Engineering and Treasury receipts
+    Release->>Applicant: Release the permit with the receipt references and verification QR
     Operator->>Operator: Start over with the same YAML in a blank store
 ```
