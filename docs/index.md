@@ -122,6 +122,22 @@ The **split-receipt walkthrough** follows a staff-reviewed application through a
 
 *The Treasury receipt records the ₱275.00 Mayor’s Permit fee under **TEST-OR-TREASURY**. The two receipts add up to the ₱325.00 paid invoice.*
 
+### How the permitting office authorizes, issues, and releases
+
+These Bagisto Admin screens show the staff actions that follow receipting. The split-receipt permit below shows the resulting document.
+
+![Permit authorization panel showing the authorization reference, clearance confirmation, and Record authorization button](assets/operator-handbook/authorize-permit.webp)
+
+*After checking the recorded receipts, applicable clearances, and any holds, the officer enters the authorization reference and selects **Record authorization**.*
+
+![Permit issuance form showing issue and validity dates and the Issue permit PDF button](assets/operator-handbook/issue-permit.webp)
+
+*The issuing officer checks the permit details, signatory, and validity dates, then selects **Issue permit PDF**.*
+
+![Permit release panel showing the recipient, handover confirmation, and Record release button](assets/operator-handbook/release-permit.webp)
+
+*After handing over the signed permit, the officer records the recipient, confirms the handover, and selects **Record release**. The applicant can then open the released permit from the inbox.*
+
 ![Released business permit footer showing both official receipt numbers and the public verification QR](assets/companion-325/permit-or-and-qr.webp)
 
 *The released permit shows **TEST-OR-ENGINEERING** and **TEST-OR-TREASURY**. Scanning the permit QR opens its public verification page.*
