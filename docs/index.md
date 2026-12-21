@@ -1,12 +1,43 @@
 # LGU Storefront
 
-LGU Storefront gives local government units a service catalogue and an applicant account for submitting applications, paying assessed amounts, and downloading official receipts and issued permits.
+## An easy-to-deploy BPLS with Treasury reconciliation
 
-Each LGU runs its own instance and commissions its own fees, workflows, staff, and document templates.
+Bring your **Business Permits and Licensing System (BPLS)** online with one dedicated instance for your LGU. Applicants can submit and sign applications, pay through QR Ph, and download official receipts and permits from their accounts. Treasury can follow the same application from the approved assessment through payment, invoicing, receipting, and permit release.
 
-- [Getting started](getting-started.md) covers local setup and the path to cloud deployment.
-- [Bagisto Admin navigation](admin-navigation.md) maps municipal screens to menus, staff permissions, and operating instructions.
-- [Guided Commissioning](operating.md) covers setup and readiness. The [Operator Handbook](operator-handbook.md) covers day-to-day staff queues and handoffs. The [ACME presenter guide](acme-presenter.md) links to both step-by-step rehearsals.
-- [Documentation development](documentation-development.md) shows how to build and preview this site.
+**[See the split-receipt demo](companion-325.md)** · **[Explore deployment and setup](getting-started.md)**
 
-For the application design and integration boundaries, see [Architecture](architecture.md).
+## Start with a demo. Commission for your LGU.
+
+Use the Composer installer to bring up a local SQLite demo with simulated QR Ph. For a hosted instance, the deployment guide covers Laravel Cloud with MySQL or PostgreSQL. **Guided Commissioning** takes your team through the catalogue, classifications, fees, document requirements, offices, staff permissions, workflows, and permit templates. Operators can preview imports and see which published versions will apply before putting new settings into use.
+
+[See Guided Commissioning](operating.md)
+
+## Run permitting the way your LGU works
+
+- **New and renewed business permits.** Take signed applications and supporting documents online. Carry forward details from eligible prior permits for renewal.
+- **Workflows that fit your offices.** Choose an authorized self-service path for eligible classifications, independent staff review, or routing to offices such as Engineering. Configure the steps and responsibilities for each service.
+- **One account from application to release.** Applicants can check their status, see when action is required, and download each document as it becomes available. A QR on the released permit opens public verification.
+- **Project permits.** Commission Building, Excavation, and Demolition Permits with their own checklists, fees, and templates.
+
+[Compare the workflow profiles](workflow-yaml.md) · [See the staff handoffs](operator-handbook.md)
+
+## Treasury reconciliation and reports
+
+| Available in Bagisto Admin | What staff can see and do |
+| --- | --- |
+| **Cross-service reconciliation** | Trace an application across its pinned fee revision, approved assessment, QR Ph status, Bagisto invoice, official receipt groups, and permit release. See where a case is still waiting. |
+| **Treasury exceptions** | Find amount mismatches, missing invoices, and incomplete receipt groups. Open the case, review its evidence, and resolve the issue before it advances. |
+
+[Find the Treasury reports in Admin](admin-navigation.md#daily-permit-operations)
+
+## See one payment produce two official receipts
+
+The **split-receipt walkthrough** follows a staff-reviewed application through assessment, a simulated ₱325.00 QR Ph payment, and a matching paid Bagisto invoice. Treasury records a ₱275.00 receipt for the Mayor’s Permit fee and a ₱50.00 receipt for the Engineering fee. The released permit shows both official receipt numbers and a public verification QR. The amounts are sample charges for the demo.
+
+![The paid Bagisto invoice in the split-receipt demo, with separate Mayor’s Permit and Engineering fee lines](assets/companion-325/paid-invoice.webp)
+
+*One assessment and one payment. The invoice shows both charges, and each receipt group gets its own official receipt.*
+
+**[Follow the split-receipt demo from setup to release](companion-325.md)** · [Run the demo with the ACME presenter guide](acme-presenter.md)
+
+[Admin navigation](admin-navigation.md) · [Architecture](architecture.md) · [Documentation development](documentation-development.md)
