@@ -7,8 +7,13 @@ import yaml
 
 
 REHEARSALS = (
-    ("companion-325.yaml", "companion-325.md", "₱325.00 ACME rehearsal"),
-    ("companion.yaml", "companion-300.md", "₱300.00 baseline rehearsal"),
+    ("companion-325.yaml", "companion-325.md", "Split-receipt walkthrough",
+     "Follow a staff-reviewed permit with separate Engineering and Treasury receipts. "
+     "The simulated assessment totals ₱325.00: ₱275.00 for Treasury and ₱50.00 for Engineering. "
+     "These are sample charges for this rehearsal."),
+    ("companion.yaml", "companion-300.md", "Standard staff-reviewed walkthrough",
+     "Follow a staff-reviewed permit with one charge and one General receipt. "
+     "The ₱300.00 assessment is a sample amount for simulated checkout."),
 )
 
 STAGES = {
@@ -117,10 +122,12 @@ SCREENSHOTS = {
 }
 
 
-def rehearsal_page(title, script, screenshots, asset_directory):
+def rehearsal_page(title, summary, script, screenshots, asset_directory):
     steps = script["steps"]
     lines = [
         f"# {title}",
+        "",
+        summary,
         "",
         f"Follow all {len(steps)} screens in order. The actor below each title "
         "matches the role the Companion uses for that step.",
@@ -159,12 +166,12 @@ def rehearsal_page(title, script, screenshots, asset_directory):
 
 def on_files(files, config):
     fixtures = Path(config.config_file_path).parent / "tests" / "Fixtures" / "blank-store-commissioning"
-    for source, page, title in REHEARSALS:
+    for source, page, title, summary in REHEARSALS:
         script = yaml.safe_load((fixtures / source).read_text(encoding="utf-8"))
         screenshots = SCREENSHOTS[page]
         unknown_steps = screenshots.keys() - {step["id"] for step in script["steps"]}
         if unknown_steps:
             raise ValueError(f"Screenshot captions reference unknown rehearsal steps: {sorted(unknown_steps)}")
-        content = rehearsal_page(title, script, screenshots, Path(page).stem)
+        content = rehearsal_page(title, summary, script, screenshots, Path(page).stem)
         files.append(File.generated(config, page, content=content))
     return files

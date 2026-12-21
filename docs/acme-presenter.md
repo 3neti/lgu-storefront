@@ -2,7 +2,7 @@
 
 ## Follow the script step by step
 
-Open the [₱325.00 ACME script](companion-325.md) beside the viewer. It follows the same order and actor handoffs as the running Companion. The [₱300.00 baseline](companion-300.md) is also available in Guided Commissioning.
+Open the [Split-receipt walkthrough](companion-325.md) beside the viewer for the demo above. It follows the running Companion, including the separate Engineering and Treasury receipts. The [Standard staff-reviewed walkthrough](companion-300.md) covers the baseline case with one General receipt. Both use sample fees and simulated payment.
 
 ```mermaid
 sequenceDiagram

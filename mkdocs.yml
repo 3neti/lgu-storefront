@@ -44,7 +44,7 @@ nav:
       - Workflow YAML: workflow-yaml.md
       - Operator Handbook: operator-handbook.md
       - ACME presenter guide: acme-presenter.md
-      - ₱325.00 step-by-step: companion-325.md
-      - ₱300.00 step-by-step: companion-300.md
+      - Standard staff-reviewed walkthrough: companion-300.md
+      - Split-receipt walkthrough: companion-325.md
   - Architecture: architecture.md
   - Documentation development: documentation-development.md
