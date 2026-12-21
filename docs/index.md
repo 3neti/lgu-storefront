@@ -31,6 +31,14 @@ Use the Composer installer to bring up a local SQLite demo with simulated QR Ph.
 
 *Applicants start on the storefront and choose a permit service that is accepting online applications. The storefront reflects the services the LGU has made available.*
 
+![New Business Permit activity picker with Micro industry selected as the line of business](assets/home/choose-line-of-business.webp)
+
+*Under **New Business Permit**, the applicant chooses their line of business from the LGU’s published list. In this rehearsal, the selected activity is Micro industry.*
+
+![Application questions showing the required employee count filled in and the Continue application button](assets/home/permit-questions.webp)
+
+*The selected activity determines which questions appear. Here the applicant enters the required employee count, then selects **Continue application**. The answers carry forward to the application for review and signing.*
+
 ![Paper-style Application for Business Permit showing the applicant’s details, line of business, and saved answers](assets/home/paper-application.webp)
 
 *Before signing, the applicant reviews their business details, selected line of business, and saved answers on a form laid out like a paper application.*
