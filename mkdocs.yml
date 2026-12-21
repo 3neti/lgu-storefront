@@ -40,6 +40,7 @@ nav:
   - Home: index.md
   - Getting started: getting-started.md
   - Operators:
+      - Bagisto Admin navigation: admin-navigation.md
       - Guided Commissioning: operating.md
       - Workflow YAML: workflow-yaml.md
       - Operator Handbook: operator-handbook.md

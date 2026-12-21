@@ -2,7 +2,7 @@
 
 Use this handbook to take a **staff-reviewed New Business Permit** from submission through release. Start with a commissioned store. [Guided Commissioning](operating.md) covers the catalogue, questions, fee revision, roles, workflow, and template selection.
 
-Staff sign in to Bagisto Admin with their assigned accounts. The applicant signs in to the storefront. Search by business name and check the classification before acting. If the expected action is missing, check the case status and your role or office membership with the commissioning operator.
+Staff sign in to Bagisto Admin with their assigned accounts. Use the [Admin navigation guide](admin-navigation.md#daily-permit-operations) to find each queue and its required permissions. The applicant signs in to the storefront. Search by business name and check the classification before acting. If the expected action is missing, check the case status and your role or office membership with the commissioning operator.
 
 ```mermaid
 flowchart LR
