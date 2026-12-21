@@ -46,6 +46,42 @@ Applications keep the definition ID and hash they were pinned to. A new selectio
 
 To get comfortable editing a definition, trace one case from start to finish, then trace a correction loop, then rehearse a different profile. If the change is about price, use the fee rules. If it is about a person’s permission or office membership, use staff maintenance. Change the workflow when the sequence, assignment, or outcome changes. A new municipal action, guard, or approval policy requires implementation and verification before the YAML can use it.
 
+### Follow an example in Monaco
+
+These screenshots use the **Staff review · Ipil rehearsal** starter in a disposable store. The example saves and publishes version 3.
+
+Place the cursor inside a step and press **Ctrl+Space** to open schema suggestions. The list depends on where the cursor is.
+
+![Monaco suggests fields under the review step](assets/workflow-yaml/fields.webp)
+
+*On a blank line under `review`, Monaco suggests fields such as `action`, `assigned_to`, and `transitions`.*
+
+![Monaco suggests review_application as an action value](assets/workflow-yaml/action-values.webp)
+
+*After `action:`, choose a supported action. The review step uses `review_application`.*
+
+![Monaco suggests bplo as an assigned_to value](assets/workflow-yaml/role-values.webp)
+
+*After `assigned_to:`, choose a supported role. The review step uses `bplo`.*
+
+![The Monaco editor and live flowchart show the updated draft_assessment transition](assets/workflow-yaml/live-flowchart.webp)
+
+*The review step’s `approved` outcome now points to `draft_assessment`. Check the renamed step in the live flowchart, then choose **Save and review draft**.*
+
+### Review and publish the draft
+
+![The review page lists each step, action, assignment, and outcome](assets/workflow-yaml/transition-table.webp)
+
+*On the saved draft, read **Steps and transitions** to confirm the action, role, and destination for each outcome. The review step should still send requested changes back to the applicant.*
+
+![The Publication panel shows Validation passed and the publish button](assets/workflow-yaml/publish-review.webp)
+
+*Once the draft passes validation and you’ve checked the paths, click **Publish workflow definition**.*
+
+![The published version provides an Open Permit Workflow link](assets/workflow-yaml/published.webp)
+
+*Use **Open Permit Workflow** to select the published version. Review and publish the staffing settings when you want new applications to use it.*
+
 ## Working profile 1 · Instant checkout
 
 **Definition `instant_permit` v2.** Use this for eligible fixed-fee services with an authorized system actor and automatic fulfillment configured. Commission the fixed fee, QR Ph, receipt stock and template, permit template and signatory, and numbering. The applicant supplies the details and pays. The system records the approved assessment, waits for confirmation, and fulfills the documents when all checks pass.
