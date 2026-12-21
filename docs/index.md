@@ -10,6 +10,10 @@ Bring your **Business Permits and Licensing System (BPLS)** online with one dedi
 
 Use the Composer installer to bring up a local SQLite demo with simulated QR Ph. For a hosted instance, the deployment guide covers Laravel Cloud with MySQL or PostgreSQL. **Guided Commissioning** takes your team through the catalogue, classifications, fees, document requirements, offices, staff permissions, workflows, and permit templates. Operators can preview imports and see which published versions will apply before putting new settings into use.
 
+![Guided Commissioning Setup order with seven steps, from service catalogue to workflow settings](assets/commissioning/setup-order.webp)
+
+*After deployment, open **Guided Commissioning** in Bagisto Admin. The **Setup order** links to each task, from importing the service catalogue and lines of business to configuring staff, questions, fees, permit templates, and workflows. **Review needed** marks steps that still need attention.*
+
 [See Guided Commissioning](operating.md)
 
 ## Run permitting the way your LGU works
