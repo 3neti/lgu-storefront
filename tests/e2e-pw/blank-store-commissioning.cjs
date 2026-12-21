@@ -335,9 +335,22 @@ async function verifyMeasuredInvoice({ owner, id }, scenario, directory) {
             await preparer.locator('select[name="validation_strategy"]').selectOption('stop-on-errors');
             await fill(preparer, 'allowed_errors', '0');
             await fill(preparer, 'field_separator', ',');
-            await advance(preparer, 'catalogue', () => button(preparer, 'Import').click());
-            await button(preparer, /^Agree$/).click();
-            await preparer.waitForURL('**/data-transfer/imports/import/*');
+            await advance(preparer, 'catalogue', async () => {
+                await button(preparer, 'Import').click();
+                const agree = button(preparer, /^Agree$/);
+                await agree.waitFor({state:'visible'});
+                // Activate the confirmation on the element so viewer frames and
+                // the modal transition cannot interfere with pointer delivery.
+                try {
+                    await Promise.all([
+                        preparer.waitForURL('**/data-transfer/imports/import/*', {waitUntil:'domcontentloaded'}),
+                        agree.evaluate(element => element.click()),
+                    ]);
+                } catch (error) {
+                    await preparer.screenshot({path: output + '/Import submission diagnostic.png'}).catch(() => {});
+                    throw new Error(`Catalogue import did not advance from ${new URL(preparer.url()).pathname}: ${(await preparer.locator('main').innerText({timeout:1000}).catch(() => '')).slice(0,2000)}`, {cause:error});
+                }
+            });
             try { await preparer.getByText('Congratulations! Your import was successful.').waitFor({timeout:60000}); } catch(e) { await preparer.screenshot({path:output + '/Import diagnostic.png'}); throw new Error(preparer.url() + '\n' + (await preparer.locator('body').innerText()).slice(0,5000), {cause:e}); }
             await preparer.screenshot({path: output + '/00b Product catalogue imported.png'});
             await companion.preview(preparer, 'Catalogue import completed');
