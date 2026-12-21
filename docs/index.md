@@ -65,6 +65,14 @@ Use the Composer installer to bring up a local SQLite demo with simulated QR Ph.
 
 *Engineering can open the submitted site plan and proof of authority, request a replacement, or record the review outcome. In this Building Permit flow, assessment waits until the required Engineering review is complete.*
 
+![Assessment preparation panel with charge, amount, and source fields and the Submit and lock for verification button](assets/operator-handbook/submit-assessment.webp)
+
+*The preparer checks each charge, its source, and its receipt group. **Submit and lock for verification** freezes those amounts for an independent check.*
+
+![Independent verification panel with the Verify snapshot button](assets/operator-handbook/verify-assessment.webp)
+
+*A different officer checks the locked charges and their sources against the signed application and supporting evidence. **Verify snapshot** sends the verified assessment to the approver.*
+
 ![Independent assessment approval panel showing the approver requirements and Approve assessment button](assets/operator-handbook/approve-assessment.webp)
 
 *In the staff-reviewed workflow, one officer prepares the assessment, another verifies it, and a third approves the verified amounts. The approved total is then used for the applicant’s payment request.*
