@@ -42,6 +42,18 @@ Use the Composer installer to bring up a local SQLite demo with simulated QR Ph.
 
 [See the catalogue and classification import steps](operating.md#prepare-the-inputs-in-order)
 
+### Import and publish application questions
+
+![Imported Application questions workbook marked Draft, with the Fresh Fish Retailer questions and Publish question revision control](assets/home/question-workbook-draft.webp)
+
+*In **Application questions**, preview the workbook and select **Import as draft**. Review the questions each classification will ask, including which answers are required. Confirm the review, then select **Publish question revision**.*
+
+![Application questions screen confirming publication and prompting staff to select the revision for the storefront](assets/home/question-revision-published.webp)
+
+*Publication makes the revision available for selection. Choose **Use on storefront** to apply the reviewed questions to new applications.*
+
+[See the application question setup steps](operating.md#prepare-the-inputs-in-order)
+
 ### Set up offices and assign staff
 
 ![Permit Offices in Bagisto Admin showing the BPLO and Engineering office records and a Staff assignments link](assets/home/permit-offices.webp)
