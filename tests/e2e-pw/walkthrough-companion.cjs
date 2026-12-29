@@ -35,6 +35,14 @@ class Companion {
         this.steps = definition.steps;
     }
 
+    shouldRecord(hosted) {
+        return !hosted && this.mode !== 'manual';
+    }
+
+    get choiceTimeoutMs() {
+        return this.mode === 'manual' ? 30 * 60 * 1000 : 10000;
+    }
+
     complete() {
         assert.equal(this.index, this.steps.length, 'The walkthrough must consume every configured step.');
     }
@@ -260,7 +268,7 @@ class Companion {
         }
 
         await page.waitForFunction(key => document.getElementById(key)?.dataset.choice, key,
-            { timeout: this.mode === 'manual' ? 0 : 10000 });
+            { timeout: this.choiceTimeoutMs });
         const choice = await panel.getAttribute('data-choice');
         this.events.push({ id, action: step.next.action, actor: step.actor, choice });
         await fs.writeFile(path.join(process.env.PERMIT_RECORDING_DIR, 'companion-steps.json'),

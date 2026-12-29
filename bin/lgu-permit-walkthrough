@@ -49,6 +49,7 @@ if [[ "$PERMIT_WALKTHROUGH_MODE" == verify ]]; then
     fi
     run edited-325 1 0
 else
+    echo 'Interactive walkthrough: video off. Choose an action within 30 minutes at each step or the session ends.'
     while true; do
         result=0
         run manual 0 0 || result=$?

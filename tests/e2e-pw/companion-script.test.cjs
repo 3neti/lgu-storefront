@@ -75,3 +75,19 @@ test('document previews are available only on their registered step', () => {
     steps.find(step => step.id === 'payment').show_document = 'issued_permit';
     assert.throws(() => validateCompanion(script), /Unsupported document preview: payment/);
 });
+
+test('interactive walkthroughs wait at most 30 minutes per choice without recording video', () => {
+    const manual = new Companion('manual');
+    assert.equal(manual.shouldRecord(false), false);
+    assert.equal(manual.shouldRecord(true), false);
+    assert.equal(manual.choiceTimeoutMs, 1800000);
+});
+
+test('automated local runs retain video and hosted sessions never record', () => {
+    for (const mode of [undefined, 'verify']) {
+        const companion = new Companion(mode);
+        assert.equal(companion.shouldRecord(false), true);
+        assert.equal(companion.shouldRecord(true), false);
+        assert.equal(companion.choiceTimeoutMs, 10000);
+    }
+});

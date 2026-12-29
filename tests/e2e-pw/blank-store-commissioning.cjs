@@ -50,7 +50,7 @@ async function openPage(browser, record = false) {
     const viewport = { width: 1280, height: 800 };
     const context = await browser.newContext({
         viewport, acceptDownloads: true,
-        ...(record && !hosted ? { recordVideo: { dir: output, size: viewport } } : {}),
+        ...(record && companion.shouldRecord(hosted) ? { recordVideo: { dir: output, size: viewport } } : {}),
     });
     await context.route('**/*', route => new URL(route.request().url()).origin === base ? route.continue() : route.abort());
     return context.newPage();
@@ -528,9 +528,7 @@ async function verifyMeasuredInvoice({ owner, id }, scenario, directory) {
             assert.equal(await preparer.getByRole('columnheader', { name: 'After publishing' }).count(), 0);
             await preparer.getByText('Live pilot inactive', { exact: true }).waitFor();
             await preparer.screenshot({ path: path.join(output, 'Commissioning guide published.png') });
-            const video = preparer.video();
-            await preparer.context().close();
-            await fs.rename(await video.path(), path.join(output, 'Operator handoff.webm'));
+            await saveRecording(preparer, output, 'Operator handoff');
             console.log(`PASS: Invalid workbook blocked without writes; corrected workbook imported ${manifest.classificationCount} rows; draft, published and selected states verified.`);
             console.log('Operator handoff evidence: ' + output);
             return;
@@ -945,7 +943,7 @@ async function verifyMeasuredInvoice({ owner, id }, scenario, directory) {
         }
         console.log('PASS: The Admin-published staff YAML ID and hash matched from application review through permit release.');
         console.log(`PASS: Three independent assessment actors, ${amount} confirmed, receipt and permit downloads, public verification, and cross-account denial.`);
-        if (!hosted) {
+        if (companion.shouldRecord(hosted)) {
             console.log('VIDEO=' + output + '/Applicant walkthrough.webm');
             console.log('Recordings, published YAML and test PDFs saved in ' + output);
         }
